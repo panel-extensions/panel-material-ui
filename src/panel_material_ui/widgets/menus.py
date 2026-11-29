@@ -331,6 +331,82 @@ class TabMenu(MenuBase):
     _item_keys = ['label', 'icon', 'avatar', 'href', 'target', 'tooltip']
 
 
+class NavigationRail(MenuBase):
+    """
+    The `NavigationRail` component shows an app's top-level destinations as a
+    vertical column of icons with their labels below, following the Material 3
+    navigation rail. It is designed to fill the `rail` of a `Page`.
+
+    The active destination is highlighted with a filled icon inside a tinted
+    pill. Each destination can carry a badge, such as a count of unread items.
+
+    Rail items can be strings or objects with properties:
+
+    - `label`: The label of the destination (required)
+    - `icon`: The icon of the destination, rendered outlined unless the destination is active (optional)
+    - `active_icon`: The icon to show while the destination is active, defaults to `icon` (optional)
+    - `badge`: A number or short text shown as a badge on the icon; numbers above `badge_max` are shown as e.g. `99+` and `0` hides the badge (optional)
+    - `href`: Link to navigate to when the destination is clicked (optional)
+    - `target`: Link target (e.g. `"_blank"`) (optional)
+    - `tooltip`: The tooltip text shown on hover (optional)
+    - `selectable`: Whether clicking the destination makes it active (optional)
+
+    A `None` item (or `{'label': '---'}`), the divider used by the other menus,
+    becomes a spacer in the rail which pushes the items after it to the
+    bottom, e.g. to keep Settings at the bottom of the rail.
+
+    :References:
+
+    - https://panel-material-ui.holoviz.org/reference/menus/NavigationRail.html
+    - https://m3.material.io/components/navigation-rail/overview
+
+    :Example:
+
+    >>> pmui.NavigationRail(items=[
+    ...     {'label': 'Home', 'icon': 'home'},
+    ...     {'label': 'Inbox', 'icon': 'inbox', 'badge': 4},
+    ...     None,
+    ...     {'label': 'Settings', 'icon': 'settings'},
+    ... ], active=0)
+    """
+
+    badge_color: ColorType = param.Selector(
+        objects=COLORS, default="error", doc="The color of the badges."
+    )  # type: ignore[assignment]
+
+    badge_max = param.Integer(default=99, bounds=(1, None), doc="""
+        The largest badge count shown as is; larger counts are shown as e.g. '99+'.""")
+
+    color: ColorType = param.Selector(
+        objects=COLORS, default="primary", doc="The color of the active destination."
+    )  # type: ignore[assignment]
+
+    width = param.Integer(default=None, bounds=(0, None), allow_None=True, doc="""
+        The width of the rail. By default the rail fills its container, e.g. the
+        `rail` of a `Page`.""")
+
+    _esm_base = "NavigationRail.jsx"
+    _item_keys = ['label', 'icon', 'active_icon', 'badge', 'href', 'target', 'tooltip', 'selectable']
+
+    def __init__(self, **params):
+        if not any(p in params for p in ('sizing_mode', 'width', 'height')):
+            params['sizing_mode'] = 'stretch_both'
+        super().__init__(**params)
+
+    @staticmethod
+    def _is_spacer(item):
+        return item is None or (isinstance(item, dict) and item.get('label') == '---')
+
+    def _items_equal(self, item1, item2):
+        # A changing badge must not break the lookup of the active item.
+        if self._is_spacer(item1) or self._is_spacer(item2):
+            return False
+        if isinstance(item1, dict) and isinstance(item2, dict):
+            item1 = {k: v for k, v in item1.items() if k != 'badge'}
+            item2 = {k: v for k, v in item2.items() if k != 'badge'}
+        return super()._items_equal(item1, item2)
+
+
 class StepperMenu(MenuBase):
     """
     The `StepperMenu` displays progress through a sequence of numbered steps
@@ -1407,6 +1483,7 @@ __all__ = [
     "MenuButton",
     "MenuList",
     "MenuToggle",
+    "NavigationRail",
     "NestedBreadcrumbs",
     "Pagination",
     "SpeedDial",
