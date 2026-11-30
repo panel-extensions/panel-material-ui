@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from panel_material_ui.layout import Drawer, Popup
 
 
@@ -57,3 +59,36 @@ async def test_drawer_on_transition_async_callback():
     drawer._handle_msg({'type': 'transition', 'open': True})
     await asyncio.sleep(0.05)
     assert events == [True]
+
+
+@pytest.mark.parametrize('anchor', ['left', 'right', 'top', 'bottom'])
+def test_drawer_inline_again_after_temporary_clears_zero_size(anchor):
+    drawer = Drawer('Content', variant='persistent', inline=True, anchor=anchor)
+    drawer.param.update(variant='temporary', inline=False)
+    assert (drawer.width, drawer.height, drawer.sizing_mode) == (0, 0, 'fixed')
+    drawer.param.update(variant='persistent', inline=True)
+    assert drawer.width is None
+    assert drawer.height is None
+    assert drawer.sizing_mode == ('stretch_height' if anchor in ('left', 'right') else 'stretch_width')
+
+
+def test_drawer_inline_keeps_explicit_size():
+    drawer = Drawer('Content', variant='persistent', inline=True, width=200)
+    drawer.anchor = 'right'
+    assert drawer.width == 200
+
+
+def test_drawer_inline_again_after_temporary_restores_explicit_size():
+    drawer = Drawer('Content', variant='persistent', inline=True, width=200)
+    drawer.param.update(variant='temporary', inline=False)
+    drawer.anchor = 'right'
+    assert drawer.width == 0
+    drawer.param.update(variant='persistent', inline=True)
+    assert drawer.width == 200
+    assert drawer.height is None
+
+
+def test_drawer_inline_keeps_explicit_zero_size():
+    drawer = Drawer('Content', variant='persistent', inline=True, height=0)
+    drawer.anchor = 'right'
+    assert drawer.height == 0

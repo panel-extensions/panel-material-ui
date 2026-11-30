@@ -97,3 +97,22 @@ def test_drawer_transition_callback(page):
 
     widget.open = False
     wait_until(lambda: events == [True, False], page)
+
+
+def test_drawer_inline_after_temporary_shows_paper_in_its_slot(page):
+    widget = Drawer("Drawer Content", variant="persistent", inline=True, anchor="right", open=True, size=300)
+    serve_component(page, Row(Column("Main", sizing_mode="stretch_width"), widget, sizing_mode="stretch_width"))
+
+    paper = page.locator(".MuiDrawer-paper")
+    expect(paper).to_contain_text("Drawer Content")
+    expect(paper).to_have_css("width", "300px")
+    x = paper.bounding_box()["x"]
+
+    widget.param.update(variant="temporary", inline=False)
+    expect(page.locator(".MuiBackdrop-root")).to_have_count(1)
+    widget.param.update(variant="persistent", inline=True)
+    expect(page.locator(".MuiBackdrop-root")).to_have_count(0)
+
+    expect(paper).to_be_visible()
+    expect(paper).to_have_css("width", "300px")
+    wait_until(lambda: abs((paper.bounding_box() or {"x": float("nan")})["x"] - x) < 1, page)

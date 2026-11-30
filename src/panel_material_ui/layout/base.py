@@ -1341,6 +1341,7 @@ class Drawer(MaterialListLike):
 
     def __init__(self, *objects, **params):
         self._on_transition_callbacks: list[Callable[[bool], t.Any]] = []
+        self._forced_size: tuple[int | None, int | None] | None = None
         super().__init__(*objects, **params)
 
     def on_transition(self, callback: Callable[[bool], t.Any]) -> None:
@@ -1376,12 +1377,22 @@ class Drawer(MaterialListLike):
     def _force_zero_dimensions(self):
         if not self.inline:
             if self.variant in ("temporary", "docked"):
+                if self._forced_size is None:
+                    self._forced_size = (self.width, self.height)
                 self.param.update(width=0, height=0, sizing_mode="fixed")
         else:
+            # Restore the size the drawer had before it was forced to zero while
+            # temporary or docked, in the same update so the frontend re-sizes the
+            # host along with inline.
+            reset = {}
+            if self._forced_size is not None:
+                width, height = self._forced_size
+                reset = {"width": width, "height": height}
+                self._forced_size = None
             if self.anchor in ("left", "right"):
-                self.param.update(sizing_mode="stretch_height")
+                self.param.update(sizing_mode="stretch_height", **reset)
             else:
-                self.param.update(sizing_mode="stretch_width")
+                self.param.update(sizing_mode="stretch_width", **reset)
 
     def create_toggle(
         self,
