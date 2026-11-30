@@ -1378,10 +1378,13 @@ class Drawer(MaterialListLike):
             if self.variant in ("temporary", "docked"):
                 self.param.update(width=0, height=0, sizing_mode="fixed")
         else:
+            # Undo the zero size forced while the drawer was temporary or docked,
+            # in the same update so the frontend re-sizes the host along with inline.
+            reset = {"width": None, "height": None} if self.width == 0 or self.height == 0 else {}
             if self.anchor in ("left", "right"):
-                self.param.update(sizing_mode="stretch_height")
+                self.param.update(sizing_mode="stretch_height", **reset)
             else:
-                self.param.update(sizing_mode="stretch_width")
+                self.param.update(sizing_mode="stretch_width", **reset)
 
     def create_toggle(
         self,
