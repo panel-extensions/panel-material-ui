@@ -1377,7 +1377,10 @@ function base_theme_config(props, dark_theme) {
                 style: {
                   borderColor: "var(--mui-palette-default-main)",
                   color: "var(--mui-palette-default-main)",
-                  "&:hover": {
+                  // default.light is a near-white grey in dark mode, so outlined and text buttons hover with the action tint there
+                  "&:hover": dark_theme ? {
+                    backgroundColor: "var(--mui-palette-action-hover)",
+                  } : {
                     backgroundColor: "var(--mui-palette-default-light)",
                     color: "var(--mui-palette-default-dark)"
                   },
@@ -1387,7 +1390,6 @@ function base_theme_config(props, dark_theme) {
                 props: {variant: "text", color: "default"},
                 style: {
                   color: "var(--mui-palette-default-main)",
-                  // default.light is a near-white grey in dark mode, so a text button hovers with the action tint there
                   "&:hover": dark_theme ? {
                     backgroundColor: "var(--mui-palette-action-hover)",
                   } : {
