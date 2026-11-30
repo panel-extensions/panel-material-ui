@@ -31,6 +31,15 @@ const PAGE_APPBAR_PAPER_SX = {
 }
 const INLINE_MODAL_SX = {position: "absolute"}
 const PAGE_RAIL_CONTENT_SX = {flexGrow: 1, display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto"}
+// Stacked above the sidebar the rail keeps its content height, so rail
+// components that stretch in height neither collapse nor push the sidebar to
+// the bottom of the drawer.
+const PAGE_DRAWER_RAIL_SX = {
+  flexShrink: 0,
+  display: "flex",
+  flexDirection: "column",
+  "& > .child-wrapper > *": {flex: "0 0 auto", height: "auto"},
+}
 
 // A null href means there is nowhere sensible to link (see Page._get_model),
 // while "" is a valid link to the current app.
@@ -472,7 +481,7 @@ export function render({model, view}) {
         <Typography variant="h5">&nbsp;</Typography>
       </Toolbar>
       <Box sx={{flexGrow: 1, display: "flex", flexDirection: "column"}}>
-        {rail_in_drawer && render_rail()}
+        {rail_in_drawer && <Box sx={sidebar.length > 0 ? PAGE_DRAWER_RAIL_SX : PAGE_RAIL_CONTENT_SX}>{render_rail()}</Box>}
         {rail_in_drawer && sidebar.length > 0 && <Divider />}
         {sidebar.map((object, index) => {
           apply_flex(view.get_child_view(model.sidebar[index]), "column")
