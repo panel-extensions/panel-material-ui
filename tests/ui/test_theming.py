@@ -315,7 +315,6 @@ def test_dark_primary_text_can_be_overridden(page):
     _expect_primary_colors(page, "rgb(255, 0, 255)", PRIMARY_RGB)
 
 
-
 @pytest.mark.parametrize('dark, hover_bg, hover_color', [
     (False, "rgb(245, 245, 245)", "rgb(117, 117, 117)"),
     (True, "rgba(255, 255, 255, 0.08)", "rgb(158, 158, 158)"),

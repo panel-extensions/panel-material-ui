@@ -115,4 +115,4 @@ def test_drawer_inline_after_temporary_shows_paper_in_its_slot(page):
 
     expect(paper).to_be_visible()
     expect(paper).to_have_css("width", "300px")
-    wait_until(lambda: abs(paper.bounding_box()["x"] - x) < 1, page)
+    wait_until(lambda: abs((paper.bounding_box() or {"x": float("nan")})["x"] - x) < 1, page)

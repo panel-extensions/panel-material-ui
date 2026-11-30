@@ -76,3 +76,19 @@ def test_drawer_inline_keeps_explicit_size():
     drawer = Drawer('Content', variant='persistent', inline=True, width=200)
     drawer.anchor = 'right'
     assert drawer.width == 200
+
+
+def test_drawer_inline_again_after_temporary_restores_explicit_size():
+    drawer = Drawer('Content', variant='persistent', inline=True, width=200)
+    drawer.param.update(variant='temporary', inline=False)
+    drawer.anchor = 'right'
+    assert drawer.width == 0
+    drawer.param.update(variant='persistent', inline=True)
+    assert drawer.width == 200
+    assert drawer.height is None
+
+
+def test_drawer_inline_keeps_explicit_zero_size():
+    drawer = Drawer('Content', variant='persistent', inline=True, height=0)
+    drawer.anchor = 'right'
+    assert drawer.height == 0
