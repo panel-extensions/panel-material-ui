@@ -55,6 +55,7 @@ export function render({model, view}) {
   const [title] = model.useState("title")
   const [scroll] = model.useState("scroll")
   const [show_close_button] = model.useState("show_close_button")
+  const [sizing_mode] = model.useState("_sizing_mode")
   const [sx] = model.useState("sx")
   const [title_variant] = model.useState("title_variant")
   const [width_option] = model.useState("width_option")
@@ -65,7 +66,7 @@ export function render({model, view}) {
   // Dividers mark the edges of the content only while it scrolls inside the paper.
   const dividers = useOverflow(content) && scroll === "paper"
 
-  const fullWidth = view.model.sizing_mode === "stretch_width" || view.model.sizing_mode === "stretch_both"
+  const fullWidth = sizing_mode === "stretch_width" || sizing_mode === "stretch_both"
   const has_header = Boolean(title) || show_close_button
   const has_actions = actions.length > 0
 
