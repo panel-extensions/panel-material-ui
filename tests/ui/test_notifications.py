@@ -43,6 +43,45 @@ def test_notifications(page):
     expect(page.locator('.MuiAlert-message')).to_have_text('MyError')
 
 
+@pytest.mark.parametrize('position', ['center-center', 'center-left', 'center-right'])
+def test_notifications_center_position(page, position):
+    def callback(event):
+        state.notifications.error('MyError')
+
+    def app():
+        config.notifications = True
+        state.notifications.position = position
+        button = Button(label='Display error')
+        button.on_click(callback)
+        return button
+
+    serve_component(page, app)
+
+    page.click('.MuiButton-root')
+
+    alert = page.locator('.MuiAlert-root')
+    expect(alert).to_have_text('MyError')
+    viewport = page.viewport_size
+
+    def is_placed():
+        box = alert.bounding_box()
+        if box is None:
+            return False
+        center_x = box['x'] + box['width'] / 2
+        center_y = box['y'] + box['height'] / 2
+        if abs(center_y - viewport['height'] / 2) > 5:
+            return False
+        if position == 'center-center':
+            return abs(center_x - viewport['width'] / 2) < 5
+        elif position == 'center-left':
+            return box['x'] < viewport['width'] / 4
+        return box['x'] + box['width'] > viewport['width'] * 3 / 4
+
+    wait_until(is_placed, page)
+    page.wait_for_timeout(1000)
+    assert is_placed()
+
+
 def test_notifications_clear(page):
     def callback(event):
         state.notifications.error('MyError', duration=0)
