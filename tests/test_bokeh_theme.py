@@ -28,7 +28,7 @@ def run(script):
     """
     result = subprocess.run(
         [NODE, '--no-warnings', '--input-type=module', '-e',
-         f'import {{apply_plot_theme}} from {json.dumps(MODULE.as_uri())};{setup}{script}'],
+         f'import {{apply_plot_theme, custom_theme_props, model_classes}} from {json.dumps(MODULE.as_uri())};{setup}{script}'],
         capture_output=True, text=True, check=True,
     )
     return json.loads(result.stdout)
@@ -96,3 +96,60 @@ def test_default_color_and_alpha_follow_theme_switches():
       apply_plot_theme(p, {outline_line_color: 'black', outline_line_alpha: 0})
       console.log(JSON.stringify([p.outline_line_color, p.outline_line_alpha]))
     """) == ['black', 0]
+
+
+def test_unknown_properties_and_empty_updates_are_skipped():
+    assert run("""
+      const p = model({color: 'red'}, ['color'])
+      let calls = 0
+      const setv = p.setv
+      p.setv = function(updates) { calls++; setv.call(this, updates) }
+      const updates = apply_plot_theme(p, {color: 'black', missing: 1})
+      console.log(JSON.stringify([updates, calls, 'missing' in p]))
+    """) == [{}, 0, False]
+
+
+def test_normalized_values_are_not_mistaken_for_external_changes():
+    assert run("""
+      const p = model({color: 'white'})
+      const setv = p.setv
+      p.setv = function(updates) {
+        setv.call(this, Object.fromEntries(Object.entries(updates).map(([k, v]) => [k, v.toUpperCase()])))
+      }
+      for (const color of ['black', 'white']) { apply_plot_theme(p, {color}) }
+      console.log(JSON.stringify(p.color))
+    """) == 'WHITE'
+
+
+def test_custom_theme_props_only_skip_named_properties():
+    assert run("""
+      const p = model({text_font: 'helvetica', text_color: 'black'})
+      apply_plot_theme(p, {text_font: 'Roboto', text_color: 'white'}, new Set(['text_font']))
+      console.log(JSON.stringify([p.text_font, p.text_color]))
+    """) == ['helvetica', 'white']
+
+
+def test_custom_theme_color_keeps_its_alpha():
+    assert run("""
+      const p = model({axis_line_color: 'red', axis_line_alpha: 1})
+      apply_plot_theme(p, {axis_line_color: 'grey', axis_line_alpha: 0}, new Set(['axis_line_color']))
+      console.log(JSON.stringify([p.axis_line_color, p.axis_line_alpha]))
+    """) == ['red', 1]
+
+
+def test_custom_theme_matches_base_classes():
+    assert run("""
+      class HasProps {}
+      class Axis extends HasProps {}
+      class ContinuousAxis extends Axis {}
+      class LinearAxis extends ContinuousAxis {}
+      const axis = new LinearAxis()
+      const theme = {Axis: ['axis_label_text_font'], LinearAxis: ['major_label_text_font'], Title: ['text_font']}
+      console.log(JSON.stringify([
+        model_classes(axis), [...custom_theme_props(axis, theme)].sort(), custom_theme_props(axis, {}).size
+      ]))
+    """) == [
+        ['LinearAxis', 'ContinuousAxis', 'Axis'],
+        ['axis_label_text_font', 'major_label_text_font'],
+        0,
+    ]

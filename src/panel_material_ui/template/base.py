@@ -37,6 +37,18 @@ _INTERNAL_DIRS = tuple(
 
 SIDEBAR_VARIANTS = ["persistent", "temporary", "permanent", "auto"]
 
+
+def custom_bokeh_theme(doc: Document | None, design) -> dict[str, list[str]]:
+    """
+    The properties a Bokeh theme set on the document assigns, by model class,
+    which the browser-side plot theming leaves alone. The design's own Bokeh
+    theme does not count as custom.
+    """
+    if doc is None or (design is not None and doc.theme is design.theme.bokeh_theme):
+        return {}
+    return {name: sorted(attrs) for name, attrs in doc.theme._json.get("attrs", {}).items()}
+
+
 @functools.cache
 def parse_template(tmpl, *args, **kwargs):
     if os.path.isfile(tmpl):
@@ -193,7 +205,7 @@ class Page(MaterialComponent, ResourceComponent):
 
     title = param.String(doc="Title of the application.")
 
-    _custom_theme = param.List(default=[])
+    _custom_theme = param.Dict(default={})
 
     _syncing_header_width = False
 
@@ -345,8 +357,7 @@ class Page(MaterialComponent, ResourceComponent):
         preprocess: bool = True
     ) -> Model:
         root = super().get_root(doc, comm, preprocess)
-        if doc and doc.theme is not self._design.theme.bokeh_theme:
-            root.data._custom_theme = list(doc.theme._json.get("attrs", {}))
+        root.data._custom_theme = custom_bokeh_theme(doc, self._design)
         return root
 
     def _get_model(
@@ -437,9 +448,19 @@ class ThemeToggle(MaterialWidget):
 
     width = param.Integer(default=None, doc="The width of the theme toggle.")
 
+    _custom_theme = param.Dict(default={})
+
     _esm_base = "ThemeToggle.jsx"
     _esm_transforms = [ThemedTransform]
     _rename = {"theme_toggle": None}
+
+    def _get_model(
+        self, doc: Document, root: Model | None = None,
+        parent: Model | None = None, comm: Comm | None = None
+    ) -> Model:
+        model = super()._get_model(doc, root, parent, comm)
+        model.data._custom_theme = custom_bokeh_theme(doc, self._design)
+        return model
 
     def __init__(self, **params):
         explicit = 'value' in params or 'theme' in params

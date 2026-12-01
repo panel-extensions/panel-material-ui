@@ -3,6 +3,8 @@ import pytest
 pytest.importorskip('playwright')
 
 from bokeh.plotting import figure
+from bokeh.themes import Theme
+from panel.io.state import state
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
@@ -92,3 +94,32 @@ def test_plot_style_updated_after_render_survives_theme_switch(page):
 
     switch_theme(page)
     assert_custom_style(page)
+
+
+def test_partial_document_theme_keeps_theming_other_properties(page):
+    def app():
+        # Both values equal Bokeh's defaults, so they are only known from the theme.
+        state.curdoc.theme = Theme(json={'attrs': {'Axis': {
+            'axis_label_text_font': 'helvetica', 'axis_label_text_font_style': 'italic'
+        }}})
+        plot = figure(name='default-plot', x_axis_label='x')
+        plot.line([0, 1], [0, 1])
+        return Page(main=[plot])
+
+    serve_component(page, app)
+    expect(page.locator('.bk-Figure')).to_have_count(1)
+
+    def axis_style():
+        return page.evaluate("""() => {
+          const plot = [...Bokeh.documents[0].all_models].find(m => m.name === 'default-plot')
+          const axis = plot.below[0]
+          return [axis.axis_label_text_font, axis.axis_label_text_font_style, axis.axis_label_text_color]
+        }""")
+
+    wait_until(lambda: axis_style()[2] != '#444444', page)
+    font, style, color = axis_style()
+    assert (font, style) == ('helvetica', 'italic')
+
+    switch_theme(page)
+    wait_until(lambda: axis_style()[2] != color, page)
+    assert axis_style()[:2] == ['helvetica', 'italic']
