@@ -10,6 +10,51 @@ function standardize_color(str) {
   return ctx.fillStyle
 }
 
+// notistack only lays out and animates "top" and "bottom" anchors, so the
+// "center" anchors Panel allows get their own container styles and slide in
+// from the nearest edge (or from above when centered on both axes).
+const CENTER_STYLE_ID = "pmui-notistack-center"
+const CENTER_CSS = `
+.notistack-SnackbarContainer.pmui-notistack-center {
+  top: 50%;
+  bottom: auto;
+  flex-direction: column;
+}
+.notistack-SnackbarContainer.pmui-notistack-center-center {
+  left: 50%;
+  right: auto;
+  transform: translate(-50%, -50%);
+  align-items: center;
+}
+.notistack-SnackbarContainer.pmui-notistack-center-left {
+  left: 20px;
+  right: auto;
+  transform: translateY(-50%);
+  align-items: flex-start;
+}
+.notistack-SnackbarContainer.pmui-notistack-center-right {
+  left: auto;
+  right: 20px;
+  transform: translateY(-50%);
+  align-items: flex-end;
+}
+`
+const CENTER_CLASSES = {
+  containerAnchorOriginCenterCenter: "pmui-notistack-center pmui-notistack-center-center",
+  containerAnchorOriginCenterLeft: "pmui-notistack-center pmui-notistack-center-left",
+  containerAnchorOriginCenterRight: "pmui-notistack-center pmui-notistack-center-right",
+}
+
+function ensure_center_styles() {
+  if (document.getElementById(CENTER_STYLE_ID) != null) {
+    return
+  }
+  const style = document.createElement("style")
+  style.id = CENTER_STYLE_ID
+  style.textContent = CENTER_CSS
+  document.head.appendChild(style)
+}
+
 function NotificationArea({model, view}) {
   const {enqueueSnackbar, closeSnackbar} = useSnackbar()
   const [position] = model.useState("position")
@@ -37,6 +82,7 @@ function NotificationArea({model, view}) {
     const [vertical, horizontal] = position.split("-")
     enqueueSnackbar(notification.message, {
       anchorOrigin: {vertical, horizontal},
+      ...(position === "center-center" ? {TransitionProps: {direction: "down"}} : {}),
       autoHideDuration: notification.duration,
       content: (
         <Alert
@@ -200,9 +246,10 @@ function NotificationArea({model, view}) {
 
 export function render({model, view}) {
   const [maxSnack] = model.useState("max_notifications")
+  ensure_center_styles()
 
   return (
-    <SnackbarProvider maxSnack={maxSnack}>
+    <SnackbarProvider maxSnack={maxSnack} classes={CENTER_CLASSES}>
       <NotificationArea
         model={model}
         view={view}
