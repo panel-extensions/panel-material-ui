@@ -11,8 +11,10 @@ from panel.io.notifications import Notification as _Notification
 from panel.io.notifications import NotificationAreaBase
 from panel.io.state import _state
 from panel.layout import Column
+from panel.theme.base import Design
 
 from .base import MaterialComponent
+from .theme import MaterialDesign
 from .widgets import Button, ColorPicker, NumberInput, Select, TextInput
 
 if t.TYPE_CHECKING:
@@ -191,5 +193,9 @@ class NotificationArea(MaterialComponent, NotificationAreaBase):
         self._send_msg({'type': 'destroy', 'uuid': event.obj._uuid})
 
 
-_state._notification_type = NotificationArea
+if hasattr(Design, '_notification_area'):
+    MaterialDesign._notification_area = NotificationArea
+else:
+    # Panel versions that cannot select the notification area by design
+    _state._notification_type = NotificationArea
 _DATA_MODELS[MuiNotification] = construct_data_model(MuiNotification, f'MuiNotification{uuid.uuid4().hex}')
