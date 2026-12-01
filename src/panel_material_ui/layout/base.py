@@ -55,6 +55,9 @@ class MaterialLayout(MaterialComponent, SizingModeMixin):
 
     _source_transforms = {"objects": None}
 
+    # Parameters whose changes require re-inferring the sizing from the objects.
+    _sizing_events: t.ClassVar[tuple[str, ...]] = ("objects",)
+
     def __init__(self, *objects, **params):
         if objects:
             params["objects"] = objects
@@ -67,9 +70,14 @@ class MaterialLayout(MaterialComponent, SizingModeMixin):
         model = super()._get_model(doc, root, parent, comm)
         props = dict(model.properties_with_values())
         props["sizing_mode"] = self.sizing_mode
-        sizing_mode = self._compute_sizing_mode(model.data.objects, props)
-        model.update(**sizing_mode)
+        self._apply_sizing(model, props)
         return model
+
+    def _apply_sizing(self, model: Model, props: dict[str, t.Any]) -> None:
+        sizing = self._compute_sizing_mode(model.data.objects, props)
+        changed = {k: v for k, v in sizing.items() if getattr(model, k) != v}
+        if changed:
+            model.update(**changed)
 
     def _update_model(
         self, events: dict[str, param.parameterized.Event], msg: dict[str, t.Any],
@@ -79,16 +87,13 @@ class MaterialLayout(MaterialComponent, SizingModeMixin):
         # children whenever they change, not only on the initial render.
         with hold(doc):
             super()._update_model(events, msg, root, model, doc, comm)
-            if 'objects' not in events:
+            if not any(e in events for e in self._sizing_events):
                 return
             props = {
                 prop: getattr(model, prop)
                 for prop in ('sizing_mode', 'styles', 'width', 'min_width', 'margin')
             }
-            sizing_mode = self._compute_sizing_mode(model.data.objects, props)
-            changed = {k: v for k, v in sizing_mode.items() if getattr(model, k) != v}
-            if changed:
-                model.update(**changed)
+            self._apply_sizing(model, props)
 
 
 class MaterialListLike(MaterialLayout, ListLike):
@@ -1217,7 +1222,50 @@ class Alert(MaterialListLike):
         return super()._process_param_change(params)
 
 
-class Backdrop(MaterialListLike):
+_OVERLAY_HOST = {
+    "sizing_mode": "fixed", "width": 0, "height": 0, "margin": 0, "min_width": None,
+    "min_height": None, "max_width": None, "max_height": None, "aspect_ratio": None,
+}
+
+
+class MaterialOverlay(MaterialListLike):
+    """
+    Baseclass for layouts that render their objects in an overlay.
+
+    The overlay is drawn on top of the page, so the element it is declared
+    in must not take up space in the surrounding layout, nor report the
+    sizes of the objects to it. The layout parameters therefore never reach
+    the host model, which is kept at zero size; the sizing mode inferred
+    from the objects is made available to the overlay as `_sizing_mode`.
+    """
+
+    _sizing_mode = param.String(default=None, allow_None=True, doc="""
+        The sizing mode of the overlay surface.""")
+
+    _sizing_events: t.ClassVar[tuple[str, ...]] = ("objects", "sizing_mode", "width", "height")
+
+    __abstract = True
+
+    def _get_properties(self, doc: Document | None) -> dict[str, t.Any]:
+        props = super()._get_properties(doc)
+        props.update(_OVERLAY_HOST)
+        return props
+
+    def _process_param_change(self, params: dict[str, t.Any]) -> dict[str, t.Any]:
+        # Layout changes are replaced rather than dropped so the update still
+        # reaches _update_model, which re-infers the overlay's sizing mode.
+        params = super()._process_param_change(params)
+        params.update({k: v for k, v in _OVERLAY_HOST.items() if k in params})
+        return params
+
+    def _apply_sizing(self, model: Model, props: dict[str, t.Any]) -> None:
+        props = dict(props, sizing_mode=self.sizing_mode, margin=self.margin)
+        sizing_mode = self._compute_sizing_mode(model.data.objects, props).get("sizing_mode")
+        if model.data._sizing_mode != sizing_mode:
+            model.data._sizing_mode = sizing_mode
+
+
+class Backdrop(MaterialOverlay):
     """
     The `Backdrop` component can be used to create a semi-transparent overlay over the application's UI.
     It is often used to focus attention on a specific part of the interface,
@@ -1241,7 +1289,7 @@ class Backdrop(MaterialListLike):
     _esm_base = "Backdrop.jsx"
 
 
-class Dialog(MaterialListLike):
+class Dialog(MaterialOverlay):
     """
     The `Dialog` can be used to display important content in a modal-like overlay that requires
     user interaction. It is often used for tasks such as confirmations, forms, or displaying
@@ -1421,7 +1469,7 @@ class Drawer(MaterialListLike):
         return toggle
 
 
-class Popup(MaterialListLike):
+class Popup(MaterialOverlay):
     """
     The `Popup` component displays content in an anchored overlay that
     requires user interaction. It is commonly used for contextual

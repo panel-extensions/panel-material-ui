@@ -7,9 +7,12 @@ pytest.importorskip('playwright')
 from panel.layout import Column
 from panel.pane import Markdown
 from panel.tests.util import serve_component, wait_until
-from panel_material_ui.layout import Dialog
-from panel_material_ui.widgets import Button
 from playwright.sync_api import expect
+
+from panel_material_ui.layout import Backdrop, Dialog, Popup, Row
+from panel_material_ui.layout import Column as MuiColumn
+from panel_material_ui.template import Page
+from panel_material_ui.widgets import Button
 
 pytestmark = pytest.mark.ui
 
@@ -288,3 +291,66 @@ def test_dialog_dividers_follow_swapped_objects(page):
 
     replacement.height = 3000
     expect(actions).to_have_css('border-top-width', '1px')
+
+
+def _row_buttons(page):
+    first = page.locator('button', has_text="Button 1")
+    second = page.locator('button', has_text="Button 2")
+    expect(first).to_be_visible()
+    return first, second
+
+@pytest.mark.parametrize('overlay', [Dialog, Popup, Backdrop])
+@pytest.mark.parametrize('open', [False, True])
+def test_overlay_does_not_take_space_in_row(page, overlay, open):
+    wide = Button(label="Wide", width=800)
+    first = Button(label="Button 1", sizing_mode="stretch_width")
+    second = Button(label="Button 2", sizing_mode="stretch_width")
+    widget = Row(first, second, overlay(wide, open=open, sizing_mode="stretch_width"), width=500)
+    serve_component(page, widget)
+
+    first, second = _row_buttons(page)
+    wait_until(lambda: second.bounding_box()['x'] + second.bounding_box()['width'] > 450, page)
+    first_box, second_box = first.bounding_box(), second.bounding_box()
+    assert first_box['x'] >= 0
+    assert second_box['x'] + second_box['width'] <= 500
+    assert abs(first_box['width'] - second_box['width']) <= 1
+    assert first_box['width'] > 200
+
+def test_dialog_objects_do_not_widen_sidebar(page):
+    first = Button(label="Button 1", sizing_mode="stretch_width")
+    second = Button(label="Button 2", sizing_mode="stretch_width")
+    dialog = Dialog(Button(label="Wide", width=800), sizing_mode="stretch_width")
+    sidebar = MuiColumn(Row(first, second), dialog)
+    serve_component(page, Page(sidebar=[sidebar], sidebar_width=300))
+
+    first, second = _row_buttons(page)
+    second_box = second.bounding_box()
+    assert second_box['x'] + second_box['width'] <= 300
+
+    dialog.open = True
+    expect(page.locator('.MuiDialog-paper')).to_be_visible()
+    second_box = second.bounding_box()
+    assert second_box['x'] + second_box['width'] <= 300
+
+def test_dialog_sizing_mode_stretches_paper(page):
+    widget = Dialog("Content", sizing_mode="stretch_width", open=True)
+    serve_component(page, widget)
+
+    expect(page.locator('.MuiDialog-paper')).to_have_class(re.compile('MuiDialog-paperFullWidth'))
+
+def test_dialog_stretch_object_stretches_paper(page):
+    widget = Dialog(Button(label="Stretch", sizing_mode="stretch_width"), open=True)
+    serve_component(page, widget)
+
+    expect(page.locator('.MuiDialog-paper')).to_have_class(re.compile('MuiDialog-paperFullWidth'))
+
+def test_dialog_sizing_mode_update_stretches_paper(page):
+    widget = Dialog("Content", open=True)
+    serve_component(page, widget)
+
+    paper = page.locator('.MuiDialog-paper')
+    expect(paper).to_be_visible()
+    expect(paper).not_to_have_class(re.compile('MuiDialog-paperFullWidth'))
+
+    widget.sizing_mode = "stretch_width"
+    expect(paper).to_have_class(re.compile('MuiDialog-paperFullWidth'))
