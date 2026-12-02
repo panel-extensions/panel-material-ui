@@ -1584,6 +1584,7 @@ export const setup_global_styles = (view, theme, custom_theme={}, scoped=false, 
 
 export const install_theme_hooks = (props) => {
   const [dark_theme, setDarkTheme] = props.model.useState("dark_theme")
+  use_outlined_label_space(props.view)
 
   // ALERT: Unclear why this is needed, the dark_theme state variable
   // on it's own does not seem stable
@@ -2531,9 +2532,34 @@ const SWITCH_TRACK_SX = {"& .MuiSwitch-track": {borderRadius: "999px"}}
 
 // An outlined label floats across the top border, 9px above the input box at
 // every size, which puts it outside the widget's layout box and into whatever
-// sits above it. Reserve that space whenever such a label is rendered.
+// sits above it. Reserve whatever part of that space the component's own top
+// margin does not already leave free.
+const OUTLINED_LABEL_HEIGHT = 9
+const OUTLINED_LABEL_SPACE_VAR = "--pmui-outlined-label-space"
 const OUTLINED_LABEL_SPACE = {
-  "&:has(> .MuiInputLabel-outlined)": {marginTop: "9px"},
+  "&:has(> .MuiInputLabel-outlined)": {marginTop: `var(${OUTLINED_LABEL_SPACE_VAR}, ${OUTLINED_LABEL_HEIGHT}px)`},
+}
+
+function margin_top(margin) {
+  if (margin == null) {
+    return 0
+  }
+  return typeof margin === "number" ? margin : margin[0]
+}
+
+// Every themed component sets the variable on its host, so a nested component
+// never inherits the reserve decided by its parent's margin.
+function use_outlined_label_space(view) {
+  React.useLayoutEffect(() => {
+    const update = () => {
+      const space = Math.max(0, OUTLINED_LABEL_HEIGHT - margin_top(view.model.margin))
+      view.el.style.setProperty(OUTLINED_LABEL_SPACE_VAR, `${space}px`)
+    }
+    update()
+    const signal = view.model.property("margin").change
+    signal.connect(update)
+    return () => { signal.disconnect(update) }
+  }, [view])
 }
 
 export const DENSE_CONTROL_SX = {
