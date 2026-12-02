@@ -117,6 +117,26 @@ def themed_figure():
     return fig
 
 
+def figure_style(page):
+    # Themed values stay in the browser, so read them from the BokehJS models.
+    return page.evaluate("""() => {
+      const fig = [...Bokeh.documents[0].all_models].find(m => m.type === 'Figure')
+      const axis = fig.left[0]
+      return {
+        axis_line_alpha: axis.axis_line_alpha,
+        major_tick_line_alpha: axis.major_tick_line_alpha,
+        minor_tick_line_alpha: axis.minor_tick_line_alpha,
+        outline_line_alpha: fig.outline_line_alpha,
+        title_font_size: fig.title.text_font_size,
+        title_font_style: fig.title.text_font_style,
+      }
+    }""")
+
+
+def wait_for_style(page, **expected):
+    wait_until(lambda: all(figure_style(page)[k] == v for k, v in expected.items()), page)
+
+
 def test_unmanaged_standalone_figure_is_grounded(page):
     strip_theme_managed(page)
     fig = themed_figure()
@@ -125,13 +145,11 @@ def test_unmanaged_standalone_figure_is_grounded(page):
 
     # Axis lines and major ticks are visible by default in Bokeh, so also
     # wait for the properties the theme changes
-    axis = fig.yaxis[0]
-    wait_until(lambda: (
-        axis.axis_line_alpha == 1 and axis.major_tick_line_alpha == 1
-        and axis.minor_tick_line_alpha == 0 and fig.outline_line_alpha == 0.3
-        and fig.title.text_font_size == "1.15em"
-    ), page)
-    assert fig.title.text_font_style == "bold"
+    wait_for_style(
+        page, axis_line_alpha=1, major_tick_line_alpha=1, minor_tick_line_alpha=0,
+        outline_line_alpha=0.3, title_font_size="1.15em",
+    )
+    assert figure_style(page)["title_font_style"] == "bold"
 
 
 def test_unmanaged_explicit_minimal_figure(page):
@@ -140,9 +158,8 @@ def test_unmanaged_explicit_minimal_figure(page):
     serve_component(page, Row(fig, theme_config={"chart_style": "minimal"}))
     expect(page.locator(".bk-Figure")).to_have_count(1)
 
-    axis = fig.yaxis[0]
-    wait_until(lambda: axis.axis_line_alpha == 0 and axis.major_tick_line_alpha == 0, page)
-    assert fig.title.text_font_style == "normal"
+    wait_for_style(page, axis_line_alpha=0, major_tick_line_alpha=0)
+    assert figure_style(page)["title_font_style"] == "normal"
 
 
 def test_page_figure_stays_minimal(page):
@@ -150,9 +167,8 @@ def test_page_figure_stays_minimal(page):
     serve_component(page, Page(main=[fig]))
     expect(page.locator(".bk-Figure")).to_have_count(1)
 
-    axis = fig.yaxis[0]
-    wait_until(lambda: axis.axis_line_alpha == 0 and axis.major_tick_line_alpha == 0, page)
-    assert fig.title.text_font_style == "normal"
+    wait_for_style(page, axis_line_alpha=0, major_tick_line_alpha=0)
+    assert figure_style(page)["title_font_style"] == "normal"
 
 
 def test_page_figure_standard_chart_style(page):
@@ -160,9 +176,8 @@ def test_page_figure_standard_chart_style(page):
     serve_component(page, Page(main=[fig], theme_config={"chart_style": "standard"}))
     expect(page.locator(".bk-Figure")).to_have_count(1)
 
-    axis = fig.yaxis[0]
-    wait_until(lambda: (
-        axis.axis_line_alpha == 1 and axis.major_tick_line_alpha == 1
-        and axis.minor_tick_line_alpha == 0 and fig.title.text_font_size == "1.15em"
-    ), page)
-    assert fig.title.text_font_style == "bold"
+    wait_for_style(
+        page, axis_line_alpha=1, major_tick_line_alpha=1, minor_tick_line_alpha=0,
+        title_font_size="1.15em",
+    )
+    assert figure_style(page)["title_font_style"] == "bold"

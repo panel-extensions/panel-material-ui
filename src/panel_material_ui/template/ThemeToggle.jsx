@@ -13,7 +13,7 @@ export function render({model, view}) {
   const [value, setValue] = model.useState("value")
   const [variant] = model.useState("variant")
 
-  setup_global_styles(view, theme)
+  setup_global_styles(view, theme, model.data._custom_theme)
 
   // On mount the theme hooks decide whether this toggle publishes its value
   // (when it was set explicitly) or adopts the page theme.

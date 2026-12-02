@@ -5,6 +5,7 @@ import {blue, grey} from "@mui/material/colors"
 import {createTheme} from "@mui/material/styles"
 import {deepmerge} from "@mui/utils"
 import {elevated_surface, primary_text_color} from "./theme_colors"
+import {commit_plot_theme, custom_theme_props, model_classes, plot_theme_updates} from "./bokeh_theme"
 
 // Menus, popovers and dialogs sit at elevation 8 or above; the primary text
 // tint must stay readable on them, not only on the page background.
@@ -715,10 +716,6 @@ function apply_plotly_theme(model, theme, dark, font_family) {
   })
 }
 
-function has_custom_theme(custom_theme, ...names) {
-  return names.some(name => custom_theme.includes(name))
-}
-
 function themed_stylesheets(model, key, stylesheet) {
   const marker = `/* ${key} */`
   const next = `${marker}\n${stylesheet}`
@@ -736,14 +733,16 @@ function original_figure_style(model) {
   if (!_original_figure_styles.has(model)) {
     _original_figure_styles.set(model, {
       outline: model.outline_line_color != null,
-      transparent: model.background_fill_alpha === 0,
+      transparent: model.background_fill_alpha === 0 || model.background_fill_color == null,
     })
   }
   return _original_figure_styles.get(model)
 }
 
-function apply_bokeh_theme(model, theme, dark, font_family, custom_theme=[], standalone=false) {
+function apply_bokeh_theme(model, theme, dark, font_family, custom_theme={}, standalone=false) {
   const model_props = {}
+  let plot_model = true
+  let canvas_layer = null
   const model_type = model.type.endsWith("ReactiveESM") ? model.class_name : model.type
   const minimal = theme.chart_style !== "classic"
   // Without an app surface around it a minimal plot has nothing anchoring it,
@@ -756,7 +755,7 @@ function apply_bokeh_theme(model, theme, dark, font_family, custom_theme=[], sta
   const axis = alpha(theme, theme.palette.common.onBackgroundChannel, grounded ? (dark ? 0.55 : 0.5) : (dark ? 0.28 : 0.22))
   const surface = theme.palette.background.paper
 
-  if (model_type.endsWith("Axis") && !has_custom_theme(custom_theme, "Axis")) {
+  if (model_type.endsWith("Axis")) {
     model_props.axis_line_color = axis
     model_props.major_tick_line_color = axis
     model_props.minor_tick_line_color = axis
@@ -786,8 +785,8 @@ function apply_bokeh_theme(model, theme, dark, font_family, custom_theme=[], sta
     model_props.axis_label_text_font_style = "normal"
     model_props.axis_label_standoff = 12
   } else if (model_type == "Rect") {
-    model_props.dilate = dark || model.dilate
-  } else if (model_type.endsWith("Legend") && !has_custom_theme(custom_theme, "Legend")) {
+    model_props.dilate = dark
+  } else if (model_type.endsWith("Legend")) {
     model_props.background_fill_color = surface
 
     if (grounded) {
@@ -816,7 +815,7 @@ function apply_bokeh_theme(model, theme, dark, font_family, custom_theme=[], sta
     model_props.label_standoff = 8
     model_props.glyph_width = 14
     model_props.glyph_height = 14
-  } else if (model_type.endsWith("ColorBar") && !has_custom_theme(custom_theme, "BaseColorBar", "ColorBar")) {
+  } else if (model_type.endsWith("ColorBar")) {
     model_props.background_fill_color = surface
 
     if (minimal) {
@@ -840,17 +839,17 @@ function apply_bokeh_theme(model, theme, dark, font_family, custom_theme=[], sta
     model_props.major_label_text_font = font_family
     model_props.major_label_text_font_size = "0.9em"
     model_props.major_label_text_font_style = "normal"
-  } else if (model_type.endsWith("Title") && !has_custom_theme(custom_theme, "Title")) {
+  } else if (model_type.endsWith("Title")) {
     model_props.text_color = text
     model_props.text_font = font_family
     model_props.text_font_size = grounded ? "1.15em" : "1.05em"
     model_props.text_font_style = grounded ? "bold" : "normal"
-  } else if (model_type.endsWith("Grid") && !has_custom_theme(custom_theme, "Grid")) {
+  } else if (model_type.endsWith("Grid")) {
     if (model.grid_line_color != null) {
       model_props.grid_line_color = grid
       model_props.grid_line_alpha = 1
     }
-  } else if ((model_type.endsWith("Figure") | model_type.endsWith("Figure")) && !custom_theme.includes("Plot") && !custom_theme.includes("Figure")) {
+  } else if (model_classes(model).includes("Plot")) {
     const view = Bokeh.index.find_one_by_id(model.id)
     const elevation = view ? find_on_parent(view, "elevation") : 0
     const original = original_figure_style(model)
@@ -868,15 +867,26 @@ function apply_bokeh_theme(model, theme, dark, font_family, custom_theme=[], sta
       model_props.outline_line_alpha = grounded ? 0.3 : minimal ? (dark ? 0.25 : 0) : 1
     }
     const layer = view?.canvas_view.primary
-    if (layer?.canvas instanceof HTMLCanvasElement && model.border_fill_color !== model_props.border_fill_color) {
-      // BokehJS clears the canvas after its half-pixel translate, so the outermost
-      // pixel row and column keep the previous border fill after a theme change.
-      layer.undo_transform(ctx => ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height))
+    if (layer?.canvas instanceof HTMLCanvasElement) {
+      canvas_layer = layer
     }
     if (view) {
       apply_bokeh_theme(view.canvas_view.model, theme, dark, font_family, custom_theme, standalone)
     }
-  } else if (model_type.endsWith("Toolbar")) {
+  } else {
+    plot_model = false
+  }
+  if (plot_model) {
+    const updates = plot_theme_updates(model, model_props, custom_theme_props(model, custom_theme))
+    if (canvas_layer != null && "border_fill_color" in updates && model.border_fill_color !== updates.border_fill_color) {
+      // BokehJS clears the canvas after its half-pixel translate, so the outermost
+      // pixel row and column keep the previous border fill after a theme change.
+      canvas_layer.undo_transform(ctx => ctx.clearRect(0, 0, canvas_layer.canvas.width, canvas_layer.canvas.height))
+    }
+    commit_plot_theme(model, updates)
+    return
+  }
+  if (model_type.endsWith("Toolbar")) {
     const stylesheet = `.bk-right.bk-active, .bk-above.bk-active {
       --highlight-color: ${theme.palette.primary.main} !important;
     }`
@@ -1493,7 +1503,7 @@ export const apply_global_css = (model, view, theme) => {
 // With scoped=true the styles go into the view's shadow root, so a component
 // that does not own the document (e.g. a Page in a notebook output) cannot
 // restyle the rest of the page.
-export const setup_global_styles = (view, theme, custom_theme=[], scoped=false, standalone=false) => {
+export const setup_global_styles = (view, theme, custom_theme={}, scoped=false, standalone=false) => {
   const doc = view.model.document
   const target = scoped ? view.shadow_el : document.head
   const anchor_el = scoped ? view.container : document.querySelector("#template-styles")
@@ -1506,6 +1516,8 @@ export const setup_global_styles = (view, theme, custom_theme=[], scoped=false, 
   }
   let global_style_el = target.querySelector("#global-styles-panel-mui")
   const theme_ref = React.useRef(theme)
+  const custom_theme_ref = React.useRef(custom_theme)
+  custom_theme_ref.current = custom_theme
   if (!global_style_el) {
     global_style_el = document.createElement("style")
     global_style_el.id = "global-styles-panel-mui"
@@ -1544,6 +1556,7 @@ export const setup_global_styles = (view, theme, custom_theme=[], scoped=false, 
       ) : (
         theme.typography.fontFamily
       )
+      const custom_theme = custom_theme_ref.current
       models.forEach(model => {
         model.references().forEach((ref) => {
           apply_bokeh_theme(ref, theme, dark, font_family, custom_theme, standalone)

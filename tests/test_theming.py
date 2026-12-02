@@ -212,3 +212,21 @@ def test_python_change_only_aligns_current_session():
 
     assert other1.dark_theme
     assert not other2.dark_theme
+
+
+def test_root_component_sends_custom_bokeh_theme():
+    from bokeh.document import Document
+    from bokeh.plotting import figure
+    from bokeh.themes import Theme
+
+    doc = Document()
+    doc.theme = Theme(json={'attrs': {'Axis': {'axis_label_text_font': 'helvetica'}}})
+    root = Column(figure()).get_root(doc)
+    assert root.data._custom_theme == {'Axis': ['axis_label_text_font']}
+
+
+def test_root_component_without_custom_bokeh_theme():
+    from bokeh.document import Document
+
+    root = Column(Button()).get_root(Document())
+    assert root.data._custom_theme == {}

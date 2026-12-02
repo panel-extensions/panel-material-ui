@@ -20,7 +20,15 @@ from param.parameterized import edit_constant
 
 from .. import _utils
 from .._utils import _read_icon
-from ..base import BASE_TEMPLATE, MaterialComponent, ThemedTransform, _env, align_session_theme, aligning_session_theme
+from ..base import (
+    BASE_TEMPLATE,
+    MaterialComponent,
+    ThemedTransform,
+    _env,
+    align_session_theme,
+    aligning_session_theme,
+    custom_bokeh_theme,
+)
 from ..theme import APPLE_ICON_VAR, FAVICON_VAR, THEME_MANAGED_VAR
 from ..widgets.base import MaterialWidget
 
@@ -36,6 +44,7 @@ _INTERNAL_DIRS = tuple(
 )
 
 SIDEBAR_VARIANTS = ["persistent", "temporary", "permanent", "auto"]
+
 
 @functools.cache
 def parse_template(tmpl, *args, **kwargs):
@@ -193,8 +202,6 @@ class Page(MaterialComponent, ResourceComponent):
 
     title = param.String(doc="Title of the application.")
 
-    _custom_theme = param.List(default=[])
-
     _syncing_header_width = False
 
     _esm_base = "Page.jsx"
@@ -340,15 +347,6 @@ class Page(MaterialComponent, ResourceComponent):
         template_variables['resources'] = self.resolve_resources()
         template_variables[THEME_MANAGED_VAR] = template_variables['is_page'] = True
 
-    def get_root(
-        self, doc: Document | None = None, comm: Comm | None = None,
-        preprocess: bool = True
-    ) -> Model:
-        root = super().get_root(doc, comm, preprocess)
-        if doc and doc.theme is not self._design.theme.bokeh_theme:
-            root.data._custom_theme = list(doc.theme._json.get("attrs", {}))
-        return root
-
     def _get_model(
         self, doc: Document, root: Model | None = None,
         parent: Model | None = None, comm: Comm | None = None
@@ -440,6 +438,14 @@ class ThemeToggle(MaterialWidget):
     _esm_base = "ThemeToggle.jsx"
     _esm_transforms = [ThemedTransform]
     _rename = {"theme_toggle": None}
+
+    def _get_model(
+        self, doc: Document, root: Model | None = None,
+        parent: Model | None = None, comm: Comm | None = None
+    ) -> Model:
+        model = super()._get_model(doc, root, parent, comm)
+        model.data._custom_theme = custom_bokeh_theme(doc, self._design)
+        return model
 
     def __init__(self, **params):
         explicit = 'value' in params or 'theme' in params

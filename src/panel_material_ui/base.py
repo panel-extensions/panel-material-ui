@@ -73,6 +73,18 @@ if t.TYPE_CHECKING:
     from bokeh.model import Model
     from pyviz_comms import Comm
 
+
+def custom_bokeh_theme(doc: Document | None, design) -> dict[str, list[str]]:
+    """
+    The properties a Bokeh theme set on the document assigns, by model class,
+    which the browser-side plot theming leaves alone. The design's own Bokeh
+    theme does not count as custom.
+    """
+    if doc is None or (design is not None and doc.theme is design.theme.bokeh_theme):
+        return {}
+    return {name: sorted(attrs) for name, attrs in doc.theme._json.get("attrs", {}).items()}
+
+
 _SYNCED_PARAMS: WeakKeyDictionary[type, tuple[str, ...]] = WeakKeyDictionary()
 
 COLORS = ["default", "primary", "secondary", "error", "info", "success", "warning", "light", "dark", "danger"]
@@ -222,7 +234,7 @@ function {output}Themed(props) {{
     apply_global_css(props.model, props.view, theme)
   }} else if (props.view.is_root && theme_managed == null && props.model.class_name !== "Page") {{
     // Hosts like Jupyter own the document, so the root themes its own output.
-    setup_root_styles(props.view, theme, [], true, true)
+    setup_root_styles(props.view, theme, props.view.model.data._custom_theme ?? {{}}, true, true)
   }}
   return (
     <ThemeProvider theme={{theme}}>
@@ -432,6 +444,10 @@ class MaterialComponent(ReactComponent):
         Whether dark_theme was passed explicitly, such a component sets the
         theme of the whole page when it is rendered.""")
 
+    _custom_theme = param.Dict(default={}, doc="""
+        Properties set by a custom Bokeh document theme, which the browser-side
+        plot theming leaves alone; only populated on root models.""")
+
     theme_config = param.Dict(default=None, nested_refs=True, doc="""
         Options to configure the ThemeProvider.
         See https://mui.com/material-ui/customization/theme-overview/ for more information.""")
@@ -448,6 +464,7 @@ class MaterialComponent(ReactComponent):
     _esm_shared = {
         'utils': BASE_PATH / "utils.js",
         'theme_colors': BASE_PATH / "theme_colors.js",
+        'bokeh_theme': BASE_PATH / "bokeh_theme.js",
         'menu': BASE_PATH / "menu.jsx",
         'description': BASE_PATH / 'description.jsx'
     }
@@ -633,6 +650,15 @@ class MaterialComponent(ReactComponent):
             esm_hash = hashlib.md5(__version__.encode('utf-8')).hexdigest()
             esm += f'?{esm_hash}'
         return esm
+
+    def get_root(
+        self, doc: Document | None = None, comm: Comm | None = None,
+        preprocess: bool = True
+    ) -> Model:
+        root = super().get_root(doc, comm, preprocess)
+        if isinstance(root, BkReactComponent):
+            root.data._custom_theme = custom_bokeh_theme(doc, self._design)
+        return root
 
     def _get_model(
         self, doc: Document, root: Model | None = None,
