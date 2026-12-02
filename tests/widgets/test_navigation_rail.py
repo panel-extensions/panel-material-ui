@@ -1,3 +1,5 @@
+import pytest
+
 from panel_material_ui.widgets import NavigationRail
 
 ITEMS = [
@@ -76,3 +78,103 @@ def test_navigation_rail_sends_rail_item_keys():
     rail = NavigationRail(items=[item, None, {"label": "---"}])
     items = rail._process_param_change({"items": rail.items})["items"]
     assert items == [{k: v for k, v in item.items() if k != "unknown"}, None, {"label": "---"}]
+
+
+MENU_ITEMS = [
+    {"label": "Home", "icon": "home"},
+    {"label": "Reports", "icon": "bar_chart", "items": [
+        {"label": "Sales", "icon": "show_chart"},
+        None,
+        {"label": "New report", "icon": "add", "selectable": False},
+    ]},
+]
+
+
+def test_navigation_rail_sends_sub_destinations():
+    rail = NavigationRail(items=MENU_ITEMS)
+    items = rail._process_param_change({"items": rail.items})["items"]
+    assert items == MENU_ITEMS
+
+
+def test_navigation_rail_click_menu_destination_does_not_select():
+    clicks = []
+    rail = NavigationRail(items=MENU_ITEMS, active=0, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": 1})
+    assert rail.active == 0
+    assert rail.value == MENU_ITEMS[0]
+    assert clicks == [MENU_ITEMS[1]]
+
+
+def test_navigation_rail_click_sub_destination_selects_its_destination():
+    clicks = []
+    rail = NavigationRail(items=MENU_ITEMS, active=0, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": [1, 0]})
+    sales = MENU_ITEMS[1]["items"][0]
+    assert rail.active == 1
+    assert rail.value == sales
+    assert clicks == [sales]
+
+
+def test_navigation_rail_click_unselectable_sub_destination():
+    clicks = []
+    rail = NavigationRail(items=MENU_ITEMS, active=0, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": [1, 2]})
+    assert rail.active == 0
+    assert clicks == [MENU_ITEMS[1]["items"][2]]
+
+
+def test_navigation_rail_sub_destination_value_syncs_active():
+    rail = NavigationRail(items=MENU_ITEMS, value=MENU_ITEMS[1]["items"][0])
+    assert rail.active == 1
+
+
+DUPLICATE_ITEMS = [
+    {"label": "Sales"},
+    {"label": "Dashboards", "items": [{"label": "Overview"}]},
+    {"label": "Reports", "items": [{"label": "Overview"}, {"label": "Sales"}]},
+]
+
+
+@pytest.mark.parametrize("path", [(2, 0), (2, 1)])
+def test_navigation_rail_click_sub_destination_equal_to_another_item(path):
+    clicks = []
+    rail = NavigationRail(items=DUPLICATE_ITEMS, active=0, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": list(path)})
+    sub = DUPLICATE_ITEMS[2]["items"][path[1]]
+    assert rail.active == 2
+    assert rail.value is sub
+    assert clicks == [sub]
+
+
+def test_navigation_rail_setting_active_to_its_destination_keeps_sub_destination():
+    rail = NavigationRail(items=MENU_ITEMS, active=0)
+    rail._handle_msg({"type": "click", "item": [1, 0]})
+    rail.active = 1
+    assert rail.value == MENU_ITEMS[1]["items"][0]
+
+
+def test_navigation_rail_setting_active_elsewhere_replaces_sub_destination():
+    rail = NavigationRail(items=MENU_ITEMS, active=0)
+    rail._handle_msg({"type": "click", "item": [1, 0]})
+    rail.active = 0
+    assert rail.value == MENU_ITEMS[0]
+
+
+@pytest.mark.parametrize("items", [
+    [MENU_ITEMS[0], dict(MENU_ITEMS[1], items=[])],
+    [MENU_ITEMS[0], "Reports"],
+    [MENU_ITEMS[0]],
+], ids=["shrunk", "not-a-menu", "removed"])
+def test_navigation_rail_ignores_stale_sub_destination_click(items):
+    clicks = []
+    rail = NavigationRail(items=items, active=0, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": [1, 2]})
+    rail._handle_msg({"type": "click", "item": [1, 0]})
+    assert rail.active == 0
+    assert clicks == []
+
+
+def test_navigation_rail_does_not_send_nested_sub_destination_items():
+    rail = NavigationRail(items=[{"label": "Reports", "items": [{"label": "Sales", "items": [{"label": "Q1"}]}]}])
+    items = rail._process_param_change({"items": rail.items})["items"]
+    assert items == [{"label": "Reports", "items": [{"label": "Sales"}]}]
