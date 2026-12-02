@@ -243,9 +243,30 @@ def test_navigation_rail_sections_keep_active_indices(page):
     assert rail.value == SECTION_ITEMS[3]
     expect(page.get_by_role("button", name="Dashboards")).to_have_attribute("aria-current", "page")
 
-    rail.active = 6
+    page.get_by_role("button", name="Components").click()
     expect(page.get_by_role("button", name="Components")).to_have_attribute("aria-current", "page")
+    wait_until(lambda: rail.active == 6, page)
+    assert rail.value == SECTION_ITEMS[6]
     expect(page.locator(".pmui-rail-item.active")).to_have_count(1)
+
+
+def test_navigation_rail_skips_empty_sections(page):
+    items = [
+        {"label": "Home", "icon": "home"},
+        {"section": "Empty"},
+        {"section": "Assets"},
+        {"label": "Chats", "icon": "chat"},
+        {"section": "Last"},
+        None,
+        {"label": "Settings", "icon": "settings"},
+        {"section": "End"},
+    ]
+    rail = NavigationRail(items=items, active=0, width=96)
+    serve_component(page, rail)
+
+    expect(page.get_by_role("group", name="Assets").locator(".pmui-rail-label")).to_have_text(["Chats"])
+    expect(page.get_by_role("group")).to_have_count(1)
+    expect(page.get_by_role("button", name="Settings")).to_be_visible()
 
 
 def test_navigation_rail_sections_show_headers_when_wide(page):

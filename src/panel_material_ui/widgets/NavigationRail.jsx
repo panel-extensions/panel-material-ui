@@ -283,7 +283,8 @@ export function render({model, view}) {
   }
 
   // A section groups the destinations after it up to the next section or
-  // spacer, keeping each item's index in items.
+  // spacer, keeping each item's index in items. An empty section is skipped
+  // rather than announced as an empty group.
   const children = []
   let section = null
   const close_section = () => {
@@ -291,6 +292,10 @@ export function render({model, view}) {
       return
     }
     const {item, index, members} = section
+    section = null
+    if (members.length === 0) {
+      return
+    }
     const labelId = `${sectionId}-${index}`
     children.push(
       <Box key={`section-${index}`} className="pmui-rail-section" role="group" aria-labelledby={labelId} sx={SECTION_SX}>
@@ -302,7 +307,6 @@ export function render({model, view}) {
         {members}
       </Box>
     )
-    section = null
   }
   ;(items || []).forEach((item, index) => {
     if (is_section(item)) {

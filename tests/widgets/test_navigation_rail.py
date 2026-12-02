@@ -238,3 +238,32 @@ def test_navigation_rail_ignores_click_on_section():
     rail._handle_msg({"type": "click", "item": 1})
     assert rail.active == 0
     assert clicks == []
+
+
+def test_navigation_rail_none_section_is_a_destination():
+    rail = NavigationRail(items=[{"label": "Home", "section": None}])
+    assert not rail._is_section(rail.items[0])
+    rail.active = 0
+    assert rail.value == {"label": "Home", "section": None}
+
+
+def test_navigation_rail_update_section():
+    items = list(SECTION_ITEMS)
+    rail = NavigationRail(items=items, active=3)
+    rail.update_item(items[1], section="Library", icon="book")
+    assert rail.items[1] == {"section": "Library", "icon": "book"}
+    assert rail.items[4] == {"section": "Data"}
+    assert rail.active == 3
+    assert rail.value == SECTION_ITEMS[3]
+
+
+def test_navigation_rail_update_section_not_in_items():
+    rail = NavigationRail(items=SECTION_ITEMS)
+    with pytest.raises(ValueError):
+        rail.update_item({"section": "Assets", "icon": "folder"}, section="Library")
+
+
+def test_navigation_rail_section_object_is_never_the_value():
+    rail = NavigationRail(items=SECTION_ITEMS, active=0)
+    rail.value = SECTION_ITEMS[1]
+    assert rail.active is None

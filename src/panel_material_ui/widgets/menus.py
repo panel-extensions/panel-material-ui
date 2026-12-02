@@ -345,7 +345,7 @@ class NavigationRail(MenuBase):
 
     Rail items can be strings or objects with properties:
 
-    - `label`: The label of the destination (required)
+    - `label`: The label of the destination (required, except on a section)
     - `icon`: The icon of the destination, rendered outlined unless the destination is active (optional)
     - `active_icon`: The icon to show while the destination is active, defaults to `icon` (optional)
     - `badge`: A number or short text shown as a badge on the icon; numbers above `badge_max` are shown as e.g. `99+` and `0` hides the badge (optional)
@@ -354,6 +354,7 @@ class NavigationRail(MenuBase):
     - `tooltip`: The tooltip text shown on hover (optional)
     - `selectable`: Whether clicking the destination makes it active (optional)
     - `items`: Sub-destinations shown in a menu beside the destination when it is clicked (optional)
+    - `section`: Starts a section with this name instead of a destination; the item may also carry an `icon` (see below)
 
     A destination with `items` opens its menu instead of becoming active. Clicking
     it still calls the `on_click` callbacks with the destination, e.g. to update
@@ -374,7 +375,9 @@ class NavigationRail(MenuBase):
     wide rail, e.g. in the drawer of a `Page` on small screens, shows its label
     as a header above its destinations. Like spacers, sections keep their place
     in `items`, so `active` stays the index of a destination in `items`, but a
-    section is never active and never the `value`.
+    section is never active and never the `value`. A section without any
+    destinations is not rendered. To rename a section or change its icon,
+    pass the section item itself to `update_item`.
 
     :References:
 
@@ -424,7 +427,7 @@ class NavigationRail(MenuBase):
 
     @staticmethod
     def _is_section(item):
-        return isinstance(item, dict) and 'section' in item
+        return isinstance(item, dict) and item.get('section') is not None
 
     def _items_equal(self, item1, item2):
         # A changing badge must not break the lookup of the active item.
@@ -434,6 +437,17 @@ class NavigationRail(MenuBase):
             item1 = {k: v for k, v in item1.items() if k != 'badge'}
             item2 = {k: v for k, v in item2.items() if k != 'badge'}
         return super()._items_equal(item1, item2)
+
+    def update_item(self, item, **updates):
+        # Sections never match in _items_equal, so look them up by identity.
+        if not self._is_section(item):
+            return super().update_item(item, **updates)
+        index = next((i for i, current in enumerate(self.items) if current is item), None)
+        if index is None:
+            raise ValueError(f"Section {item!r} is not one of the rail's items.")
+        items = list(self.items)
+        items[index] = dict(item, **updates)
+        self.items = items
 
     def _filter_item(self, item, keys: list[str], depth: int = 0, children: bool = True):
         # Menus are one level deep, so sub-destinations never carry items.
