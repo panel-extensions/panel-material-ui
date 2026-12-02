@@ -242,6 +242,7 @@ def test_navigation_rail_active_with_sections_is_a_path():
 def test_navigation_rail_section_is_never_the_value():
     rail = NavigationRail(items=SECTION_ITEMS, active=0)
     rail.active = 1
+    assert rail.active is None
     assert rail.value is None
 
     rail.active = 0
@@ -318,3 +319,38 @@ def test_navigation_rail_update_section_not_in_items():
     rail = NavigationRail(items=SECTION_ITEMS)
     with pytest.raises(ValueError):
         rail.update_item({"label": "Assets", "items": []}, label="Library")
+
+
+@pytest.mark.parametrize("active", [1, 3, (1, 5), (0, 0)])
+def test_navigation_rail_active_without_a_destination_resets(active):
+    rail = NavigationRail(items=SECTION_ITEMS)
+    rail.active = active
+    assert rail.active is None
+    assert rail.value is None
+
+
+def test_navigation_rail_nested_item_with_items_is_a_destination():
+    sub = {"label": "Sub", "items": [{"label": "Old"}]}
+    rail = NavigationRail(items=[{"label": "Section", "items": [{"label": "A"}, sub]}])
+    rail._handle_msg({"type": "click", "item": [0, 1]})
+    assert rail.active == (0, 1)
+    assert rail.value is sub
+
+    rail.active = None
+    rail.value = sub
+    assert rail.active == (0, 1)
+
+
+def test_navigation_rail_replaced_items_keep_active_on_value():
+    rail = NavigationRail(items=SECTION_ITEMS, active=(1, 1))
+    dashboards = rail.value
+    rail.items = [SECTION_ITEMS[0], {"label": "New", "items": [{"label": "Q"}]}, *SECTION_ITEMS[1:]]
+    assert rail.active == (2, 1)
+    assert rail.value == dashboards
+
+
+def test_navigation_rail_replaced_items_without_value_reset_active():
+    rail = NavigationRail(items=SECTION_ITEMS, active=(1, 1))
+    rail.items = [SECTION_ITEMS[0], SECTION_ITEMS[4]]
+    assert rail.active is None
+    assert rail.value is None

@@ -75,6 +75,8 @@ const SECTION_HEADER_SX = {
   },
 }
 
+const SECTION_END_SX = {mx: "16px"}
+
 const ITEM_SX = {
   display: "flex",
   flexDirection: "column",
@@ -303,7 +305,7 @@ export function render({model, view}) {
   // A section is a group of its destinations; a section without any is
   // skipped rather than announced as an empty group. Spacers only work at
   // the top level.
-  const render_section = (item, index) => {
+  const render_section = (item, index, first) => {
     const members = item.items
       .map((child, i) => (is_spacer(child) ? null : render_item(child, [index, i])))
       .filter(Boolean)
@@ -313,7 +315,7 @@ export function render({model, view}) {
     const labelId = `${sectionId}-${index}`
     return (
       <Box key={`section-${index}`} className="pmui-rail-section" role="group" aria-labelledby={labelId} sx={SECTION_SX}>
-        <Box className={["pmui-rail-section-header", index === 0 && "first", item.icon && "with-icon"].filter(Boolean).join(" ")} sx={SECTION_HEADER_SX}>
+        <Box className={["pmui-rail-section-header", first && "first", item.icon && "with-icon"].filter(Boolean).join(" ")} sx={SECTION_HEADER_SX}>
           <Divider className="pmui-rail-section-divider" aria-hidden="true"/>
           {item.icon && <span className="pmui-rail-section-icon" aria-hidden="true">{render_icon(item.icon, null, "18px", "18px")}</span>}
           <span id={labelId} className="pmui-rail-section-label" aria-hidden="true">{render_icon_text(item.label)}</span>
@@ -323,9 +325,25 @@ export function render({model, view}) {
     )
   }
 
-  const children = (items || []).map((item, index) => (
-    is_section(item) ? render_section(item, index) : render_item(item, [index])
-  ))
+  // A destination after a section gets a divider of its own, so it does not
+  // read as part of that section.
+  const children = []
+  let previous = null
+  ;(items || []).forEach((item, index) => {
+    if (is_section(item)) {
+      const section = render_section(item, index, children.length === 0)
+      if (section) {
+        children.push(section)
+        previous = "section"
+      }
+      return
+    }
+    if (previous === "section" && !is_spacer(item)) {
+      children.push(<Divider key={`section-end-${index}`} className="pmui-rail-section-end" aria-hidden="true" sx={SECTION_END_SX}/>)
+    }
+    children.push(render_item(item, [index]))
+    previous = is_spacer(item) ? "spacer" : "item"
+  })
 
   return (
     <Box className="pmui-navigation-rail" sx={railSx}>

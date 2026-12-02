@@ -290,6 +290,48 @@ def test_navigation_rail_skips_empty_sections(page):
     expect(page.get_by_role("button", name="Settings")).to_be_visible()
 
 
+@pytest.mark.parametrize("width", [96, 240])
+def test_navigation_rail_destination_after_section_is_set_apart(page, width):
+    items = [
+        {"label": "Home", "icon": "home"},
+        {"label": "Assets", "items": [{"label": "Chats", "icon": "chat"}]},
+        {"label": "Admin", "icon": "settings"},
+    ]
+    rail = NavigationRail(items=items, active=0, width=width, height=600)
+    serve_component(page, rail)
+
+    end = page.locator(".pmui-rail-section-end")
+    expect(end).to_have_count(1)
+    expect(end).to_be_visible()
+    chats = page.get_by_role("button", name="Chats")
+    admin = page.get_by_role("button", name="Admin")
+    end_box = end.bounding_box()
+    assert chats.bounding_box()["y"] + chats.bounding_box()["height"] <= end_box["y"]
+    assert end_box["y"] + end_box["height"] <= admin.bounding_box()["y"]
+    expect(page.get_by_role("group", name="Assets").get_by_role("button", name="Admin")).to_have_count(0)
+
+
+def test_navigation_rail_no_section_end_before_spacer_or_section(page):
+    rail = NavigationRail(items=SECTION_ITEMS, active=0, width=96)
+    serve_component(page, rail)
+
+    expect(page.get_by_role("group")).to_have_count(2)
+    expect(page.locator(".pmui-rail-section-end")).to_have_count(0)
+
+
+def test_navigation_rail_first_rendered_section_hides_its_divider(page):
+    items = [
+        {"label": "Empty", "items": []},
+        {"label": "Assets", "items": [{"label": "Chats", "icon": "chat"}]},
+        {"label": "Data", "items": [{"label": "Data", "icon": "table_chart"}]},
+    ]
+    rail = NavigationRail(items=items, width=96)
+    serve_component(page, rail)
+
+    expect(page.get_by_role("group", name="Assets").locator(".pmui-rail-section-divider")).to_be_hidden()
+    expect(page.get_by_role("group", name="Data").locator(".pmui-rail-section-divider")).to_be_visible()
+
+
 def test_navigation_rail_sections_show_headers_when_wide(page):
     rail = NavigationRail(items=SECTION_ITEMS, active=0, width=240, height=600)
     serve_component(page, rail)

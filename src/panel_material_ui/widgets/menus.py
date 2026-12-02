@@ -361,8 +361,10 @@ class NavigationRail(MenuBase):
     item of a `MenuList`. The narrow rail shows a section as a thin divider,
     while a wide rail, e.g. in the drawer of a `Page` on small screens, shows
     its label (and `icon`) as a header above its destinations. A section is
-    never active and never the `value`, sections do not nest and a section
-    without any destinations is not rendered.
+    never active and never the `value`, and a section without any destinations
+    is not rendered. Sections do not nest: an item with `items` inside a
+    section is an ordinary destination and its `items` are ignored. A
+    top-level destination after a section is set apart from it by a divider.
 
     A destination with a `menu` opens it instead of becoming active. Clicking
     it still calls the `on_click` callbacks with the destination, e.g. to update
@@ -431,8 +433,13 @@ class NavigationRail(MenuBase):
 
     @param.depends('items', watch=True)
     def _sync_items(self):
-        # active may be a path, so it has no bounds.
-        pass
+        # The base class bounds active by the number of items, but active may
+        # be a path here. Re-derive the path from value instead, since the
+        # same path may now address a different item.
+        if self.value is None:
+            return
+        path = self._lookup_path(self.value)
+        self.active = None if path is None else self._to_index(path)
 
     @staticmethod
     def _is_spacer(item):
@@ -469,12 +476,14 @@ class NavigationRail(MenuBase):
         return filtered
 
     def _items_equal(self, item1, item2):
-        if any(self._is_spacer(item) or self._is_section(item) for item in (item1, item2)):
+        if any(self._is_spacer(item) for item in (item1, item2)):
             return False
-        # A changing badge must not break the lookup of the active item.
+        # A changing badge must not break the lookup of the active item, and
+        # items only makes a top-level item a section, which callers exclude
+        # by path; a nested item with items is an ordinary destination.
         if isinstance(item1, dict) and isinstance(item2, dict):
-            item1 = {k: v for k, v in item1.items() if k != 'badge'}
-            item2 = {k: v for k, v in item2.items() if k != 'badge'}
+            item1 = {k: v for k, v in item1.items() if k not in ('badge', 'items')}
+            item2 = {k: v for k, v in item2.items() if k not in ('badge', 'items')}
         return super()._items_equal(item1, item2)
 
     def _walk(self):
@@ -512,7 +521,7 @@ class NavigationRail(MenuBase):
                 kind, children = 'menu', None
         return item, kind
 
-    def _lookup_item(self, index, items=None):
+    def _lookup_item(self, index):
         item, kind = self._resolve(index)
         if kind == 'section' or self._is_spacer(item):
             return None
@@ -520,10 +529,21 @@ class NavigationRail(MenuBase):
             item = {'label': item[0], 'value': item[1]}
         return item
 
-    def _lookup_path(self, item, items=None):
+    def _lookup_path(self, item):
         # Prefer the shallowest match, e.g. a destination over an equal sub-destination.
-        paths = [path for path, current in self._walk() if self._items_equal(current, item)]
+        paths = [
+            path for path, current in self._walk()
+            if self._resolve(path)[1] != 'section' and self._items_equal(current, item)
+        ]
         return min(paths, key=len, default=None)
+
+    @param.depends('active', watch=True)
+    def _sync_active(self):
+        if self.active is not None and self._lookup_item(self.active) is None:
+            # A section, a spacer or a path that addresses nothing.
+            self.active = None
+            return
+        super()._sync_active()
 
     @param.depends('value', watch=True)
     def _sync_value(self):
