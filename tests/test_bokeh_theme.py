@@ -18,10 +18,12 @@ def run(script):
       function model(values, explicit = []) {
         return {
           ...values,
-          properties: Object.fromEntries(Object.keys(values).map(name => [name, {dirty: explicit.includes(name)}])),
+          properties: Object.fromEntries(Object.keys(values).map(name => [name, {dirty: explicit.includes(name), change: []}])),
+          connect(signal, callback) { signal.push(callback) },
           setv(updates) {
             Object.assign(this, updates)
             for (const name of Object.keys(updates)) { this.properties[name].dirty = true }
+            for (const name of Object.keys(updates)) { this.properties[name].change.forEach(cb => cb()) }
           },
         }
       }
@@ -153,3 +155,25 @@ def test_custom_theme_matches_base_classes():
         ['axis_label_text_font', 'major_label_text_font'],
         0,
     ]
+
+
+def test_themed_alpha_is_restored_when_its_color_becomes_custom():
+    assert run("""
+      const p = model({line_color: 'black', line_alpha: 1})
+      apply_plot_theme(p, {line_color: 'grey', line_alpha: 0})
+      p.setv({line_color: 'red'})
+      const restored = p.line_alpha
+      apply_plot_theme(p, {line_color: 'white', line_alpha: 0.5})
+      console.log(JSON.stringify([restored, p.line_color, p.line_alpha]))
+    """) == [1, 'red', 1]
+
+
+def test_theme_updates_do_not_sync():
+    assert run("""
+      const p = model({color: 'white'})
+      let options = null
+      const setv = p.setv
+      p.setv = function(updates, opts) { options = opts; setv.call(this, updates) }
+      apply_plot_theme(p, {color: 'black'})
+      console.log(JSON.stringify(options))
+    """) == {'sync': False}

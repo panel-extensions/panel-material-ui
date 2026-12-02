@@ -1,4 +1,7 @@
 const themed_values = new WeakMap()
+const original_values = new WeakMap()
+const watched_colors = new WeakMap()
+let committing = false
 
 const class_names = new WeakMap()
 const NO_PROPS = new Set()
@@ -51,7 +54,9 @@ export function plot_theme_updates(model, values, custom_props = NO_PROPS) {
   if (previous == null) {
     previous = new Map()
     themed_values.set(model, previous)
+    original_values.set(model, new Map())
   }
+  const originals = original_values.get(model)
   const prior = new Map(previous)
   const updates = {}
   for (const [name, value] of Object.entries(values)) {
@@ -71,20 +76,61 @@ export function plot_theme_updates(model, values, custom_props = NO_PROPS) {
       previous.delete(name)
       continue
     }
+    if (!originals.has(name)) {
+      originals.set(name, model[name])
+    }
     updates[name] = value
   }
   return updates
+}
+
+// Python never sees themed values, so setting an alpha to the value it holds
+// sends nothing. When the paired color is set, the alpha the theme applied
+// goes back to its value from before theming, which Python still holds.
+function watch_color(model, alpha) {
+  const color = alpha.replace(/_alpha$/, "_color")
+  const property = model.properties[color]
+  if (property?.change == null || typeof model.connect !== "function") {
+    return
+  }
+  let watched = watched_colors.get(model)
+  if (watched == null) {
+    watched = new Set()
+    watched_colors.set(model, watched)
+  }
+  if (watched.has(color)) {
+    return
+  }
+  watched.add(color)
+  model.connect(property.change, () => {
+    const previous = themed_values.get(model)
+    if (committing || !previous.has(alpha) || !Object.is(model[alpha], previous.get(alpha))) {
+      return
+    }
+    previous.delete(alpha)
+    model.setv({[alpha]: original_values.get(model).get(alpha)}, {sync: false})
+  })
 }
 
 export function commit_plot_theme(model, updates) {
   if (Object.keys(updates).length === 0) {
     return
   }
-  model.setv(updates)
+  // Themed values stay in the browser; syncing them would make Python, and
+  // every later render of the same object, treat them as user-set.
+  committing = true
+  try {
+    model.setv(updates, {sync: false})
+  } finally {
+    committing = false
+  }
   const previous = themed_values.get(model)
   // Record what the model holds after setv, which may normalize the value.
   for (const name of Object.keys(updates)) {
     previous.set(name, model[name])
+    if (name.endsWith("_alpha")) {
+      watch_color(model, name)
+    }
   }
 }
 

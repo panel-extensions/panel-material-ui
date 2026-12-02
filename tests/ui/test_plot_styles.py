@@ -123,3 +123,21 @@ def test_partial_document_theme_keeps_theming_other_properties(page):
     switch_theme(page)
     wait_until(lambda: axis_style()[2] != color, page)
     assert axis_style()[:2] == ['helvetica', 'italic']
+
+
+def test_themed_plot_values_do_not_sync_to_shared_figure(page):
+    plot = figure(name='default-plot')
+    plot.line([0, 1], [0, 1])
+    original = plot.background_fill_color
+    serve_component(page, Page(main=[plot]))
+    expect(page.locator('.bk-Figure')).to_have_count(1)
+
+    switch_theme(page)
+    page.wait_for_timeout(500)
+    assert plot.background_fill_color == original
+
+    page.reload()
+    expect(page.locator('.bk-Figure')).to_have_count(1)
+    # A figure frozen by synced theme values no longer follows the toggle.
+    switch_theme(page)
+    switch_theme(page)

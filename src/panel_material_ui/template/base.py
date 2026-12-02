@@ -20,7 +20,15 @@ from param.parameterized import edit_constant
 
 from .. import _utils
 from .._utils import _read_icon
-from ..base import BASE_TEMPLATE, MaterialComponent, ThemedTransform, _env, align_session_theme, aligning_session_theme
+from ..base import (
+    BASE_TEMPLATE,
+    MaterialComponent,
+    ThemedTransform,
+    _env,
+    align_session_theme,
+    aligning_session_theme,
+    custom_bokeh_theme,
+)
 from ..theme import APPLE_ICON_VAR, FAVICON_VAR, THEME_MANAGED_VAR
 from ..widgets.base import MaterialWidget
 
@@ -36,17 +44,6 @@ _INTERNAL_DIRS = tuple(
 )
 
 SIDEBAR_VARIANTS = ["persistent", "temporary", "permanent", "auto"]
-
-
-def custom_bokeh_theme(doc: Document | None, design) -> dict[str, list[str]]:
-    """
-    The properties a Bokeh theme set on the document assigns, by model class,
-    which the browser-side plot theming leaves alone. The design's own Bokeh
-    theme does not count as custom.
-    """
-    if doc is None or (design is not None and doc.theme is design.theme.bokeh_theme):
-        return {}
-    return {name: sorted(attrs) for name, attrs in doc.theme._json.get("attrs", {}).items()}
 
 
 @functools.cache
@@ -205,8 +202,6 @@ class Page(MaterialComponent, ResourceComponent):
 
     title = param.String(doc="Title of the application.")
 
-    _custom_theme = param.Dict(default={})
-
     _syncing_header_width = False
 
     _esm_base = "Page.jsx"
@@ -352,14 +347,6 @@ class Page(MaterialComponent, ResourceComponent):
         template_variables['resources'] = self.resolve_resources()
         template_variables[THEME_MANAGED_VAR] = template_variables['is_page'] = True
 
-    def get_root(
-        self, doc: Document | None = None, comm: Comm | None = None,
-        preprocess: bool = True
-    ) -> Model:
-        root = super().get_root(doc, comm, preprocess)
-        root.data._custom_theme = custom_bokeh_theme(doc, self._design)
-        return root
-
     def _get_model(
         self, doc: Document, root: Model | None = None,
         parent: Model | None = None, comm: Comm | None = None
@@ -447,8 +434,6 @@ class ThemeToggle(MaterialWidget):
         doc="Whether to render just an icon or a toggle")  # type: ignore[assignment]
 
     width = param.Integer(default=None, doc="The width of the theme toggle.")
-
-    _custom_theme = param.Dict(default={})
 
     _esm_base = "ThemeToggle.jsx"
     _esm_transforms = [ThemedTransform]
