@@ -297,7 +297,7 @@ export function render({model, view}) {
         <Box className={["pmui-rail-section-header", index === 0 && "first", item.icon && "with-icon"].filter(Boolean).join(" ")} sx={SECTION_HEADER_SX}>
           <Divider className="pmui-rail-section-divider" aria-hidden="true"/>
           {item.icon && <span className="pmui-rail-section-icon" aria-hidden="true">{render_icon(item.icon, null, "18px", "18px")}</span>}
-          <span id={labelId} className="pmui-rail-section-label">{render_icon_text(item.section)}</span>
+          <span id={labelId} className="pmui-rail-section-label" aria-hidden="true">{render_icon_text(item.section)}</span>
         </Box>
         {members}
       </Box>
