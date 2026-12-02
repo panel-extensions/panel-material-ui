@@ -368,6 +368,14 @@ class NavigationRail(MenuBase):
     becomes a spacer in the rail which pushes the items after it to the
     bottom, e.g. to keep Settings at the bottom of the rail.
 
+    A `{'section': 'Assets'}` item (optionally with an `icon`) starts a section
+    grouping the destinations after it, up to the next section, spacer or the
+    end of the rail. The narrow rail shows a section as a thin divider, while a
+    wide rail, e.g. in the drawer of a `Page` on small screens, shows its label
+    as a header above its destinations. Like spacers, sections keep their place
+    in `items`, so `active` stays the index of a destination in `items`, but a
+    section is never active and never the `value`.
+
     :References:
 
     - https://panel-material-ui.holoviz.org/reference/menus/NavigationRail.html
@@ -377,7 +385,9 @@ class NavigationRail(MenuBase):
 
     >>> pmui.NavigationRail(items=[
     ...     {'label': 'Home', 'icon': 'home'},
+    ...     {'section': 'Mail'},
     ...     {'label': 'Inbox', 'icon': 'inbox', 'badge': 4},
+    ...     {'label': 'Sent', 'icon': 'send'},
     ...     None,
     ...     {'label': 'Settings', 'icon': 'settings'},
     ... ], active=0)
@@ -401,7 +411,7 @@ class NavigationRail(MenuBase):
     _clicked_path = None
 
     _esm_base = "NavigationRail.jsx"
-    _item_keys = ['label', 'icon', 'active_icon', 'badge', 'href', 'target', 'tooltip', 'selectable', 'items']
+    _item_keys = ['label', 'icon', 'active_icon', 'badge', 'href', 'target', 'tooltip', 'selectable', 'items', 'section']
 
     def __init__(self, **params):
         if not any(p in params for p in ('sizing_mode', 'width', 'height')):
@@ -412,9 +422,13 @@ class NavigationRail(MenuBase):
     def _is_spacer(item):
         return item is None or (isinstance(item, dict) and item.get('label') == '---')
 
+    @staticmethod
+    def _is_section(item):
+        return isinstance(item, dict) and 'section' in item
+
     def _items_equal(self, item1, item2):
         # A changing badge must not break the lookup of the active item.
-        if self._is_spacer(item1) or self._is_spacer(item2):
+        if any(self._is_spacer(item) or self._is_section(item) for item in (item1, item2)):
             return False
         if isinstance(item1, dict) and isinstance(item2, dict):
             item1 = {k: v for k, v in item1.items() if k != 'badge'}
@@ -424,6 +438,10 @@ class NavigationRail(MenuBase):
     def _filter_item(self, item, keys: list[str], depth: int = 0, children: bool = True):
         # Menus are one level deep, so sub-destinations never carry items.
         return super()._filter_item(item, keys, depth=depth, children=children and depth == 0)
+
+    def _lookup_item(self, index, items=None):
+        item = super()._lookup_item(index, items)
+        return None if self._is_section(item) else item
 
     def _lookup_sub_destination(self, path):
         if not (isinstance(path, tuple) and len(path) == 2):

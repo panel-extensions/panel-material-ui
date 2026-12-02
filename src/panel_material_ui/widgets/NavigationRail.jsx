@@ -32,6 +32,49 @@ const VISUALLY_HIDDEN = {
   border: 0,
 }
 
+const SECTION_SX = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "stretch",
+  gap: "12px",
+}
+
+// The narrow rail shows a section as a divider; a wide one, e.g. in the drawer
+// of a Page on small screens, shows its label as a header instead.
+const SECTION_HEADER_SX = {
+  display: "flex",
+  alignItems: "center",
+  "& .pmui-rail-section-divider": {flexGrow: 1, mx: "16px"},
+  "& .pmui-rail-section-icon": {display: "none"},
+  "& .pmui-rail-section-label": VISUALLY_HIDDEN,
+  "&.first .pmui-rail-section-divider": {visibility: "hidden"},
+  "@container (min-width: 160px)": {
+    gap: "12px",
+    px: "24px",
+    pt: "8px",
+    color: "text.secondary",
+    fontSize: "12px",
+    fontWeight: 500,
+    lineHeight: "16px",
+    letterSpacing: "0.5px",
+    "& .pmui-rail-section-divider": {display: "none"},
+    // An icon sits in the column of the destinations' icons, its label in
+    // the column of their labels.
+    "&.with-icon": {px: "12px"},
+    "& .pmui-rail-section-icon": {display: "inline-flex", justifyContent: "center", width: "56px", flexShrink: 0},
+    "& .pmui-rail-section-label": {
+      position: "static",
+      width: "auto",
+      height: "auto",
+      margin: 0,
+      overflow: "hidden",
+      clip: "auto",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    },
+  },
+}
+
 const ITEM_SX = {
   display: "flex",
   flexDirection: "column",
@@ -96,8 +139,16 @@ const ITEM_SX = {
 const MENU_ANCHOR_ORIGIN = {vertical: "top", horizontal: "right"}
 const MENU_TRANSFORM_ORIGIN = {vertical: "top", horizontal: "left"}
 
+function is_spacer(item) {
+  return item == null || item.label === "---"
+}
+
+function is_section(item) {
+  return item != null && typeof item === "object" && item.section != null
+}
+
 function render_menu_item(item, index, path, model, close) {
-  if (item == null || item.label === "---") {
+  if (is_spacer(item)) {
     return <Divider key={`divider-${index}`}/>
   }
   const isObject = typeof item === "object"
@@ -138,6 +189,7 @@ export function render({model, view}) {
   const [sx] = model.useState("sx")
   const [menu, setMenu] = React.useState(null)
   const menuId = React.useId()
+  const sectionId = React.useId()
 
   const menuItems = menu == null ? null : items?.[menu.index]?.items
   // An empty menu stays closed until on_click fills its items.
@@ -158,7 +210,7 @@ export function render({model, view}) {
   }
 
   const render_item = (item, index) => {
-    if (item == null || item.label === "---") {
+    if (is_spacer(item)) {
       return <Box key={`spacer-${index}`} className="pmui-rail-spacer" sx={SPACER_SX} aria-hidden="true"/>
     }
     const isObject = typeof item === "object"
@@ -230,9 +282,49 @@ export function render({model, view}) {
     return button
   }
 
+  // A section groups the destinations after it up to the next section or
+  // spacer, keeping each item's index in items.
+  const children = []
+  let section = null
+  const close_section = () => {
+    if (section == null) {
+      return
+    }
+    const {item, index, members} = section
+    const labelId = `${sectionId}-${index}`
+    children.push(
+      <Box key={`section-${index}`} className="pmui-rail-section" role="group" aria-labelledby={labelId} sx={SECTION_SX}>
+        <Box className={["pmui-rail-section-header", index === 0 && "first", item.icon && "with-icon"].filter(Boolean).join(" ")} sx={SECTION_HEADER_SX}>
+          <Divider className="pmui-rail-section-divider" aria-hidden="true"/>
+          {item.icon && <span className="pmui-rail-section-icon" aria-hidden="true">{render_icon(item.icon, null, "18px", "18px")}</span>}
+          <span id={labelId} className="pmui-rail-section-label">{render_icon_text(item.section)}</span>
+        </Box>
+        {members}
+      </Box>
+    )
+    section = null
+  }
+  ;(items || []).forEach((item, index) => {
+    if (is_section(item)) {
+      close_section()
+      section = {item, index, members: []}
+      return
+    }
+    if (is_spacer(item)) {
+      close_section()
+    }
+    const node = render_item(item, index)
+    if (section == null) {
+      children.push(node)
+    } else {
+      section.members.push(node)
+    }
+  })
+  close_section()
+
   return (
     <Box className="pmui-navigation-rail" sx={railSx}>
-      {(items || []).map(render_item)}
+      {children}
       <CustomMenu
         anchorEl={menu?.anchor}
         anchorOrigin={MENU_ANCHOR_ORIGIN}

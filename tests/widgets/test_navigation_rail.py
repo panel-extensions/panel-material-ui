@@ -178,3 +178,63 @@ def test_navigation_rail_does_not_send_nested_sub_destination_items():
     rail = NavigationRail(items=[{"label": "Reports", "items": [{"label": "Sales", "items": [{"label": "Q1"}]}]}])
     items = rail._process_param_change({"items": rail.items})["items"]
     assert items == [{"label": "Reports", "items": [{"label": "Sales"}]}]
+
+
+SECTION_ITEMS = [
+    {"label": "Home", "icon": "home"},
+    {"section": "Assets", "icon": "folder"},
+    {"label": "Chats", "icon": "chat"},
+    {"label": "Dashboards", "icon": "dashboard"},
+    {"section": "Data"},
+    {"label": "Data", "icon": "table_chart"},
+    None,
+    {"label": "Settings", "icon": "settings"},
+]
+
+
+def test_navigation_rail_sends_sections():
+    rail = NavigationRail(items=SECTION_ITEMS)
+    items = rail._process_param_change({"items": rail.items})["items"]
+    assert items == SECTION_ITEMS
+
+
+def test_navigation_rail_active_with_sections_indexes_items():
+    rail = NavigationRail(items=SECTION_ITEMS, active=3)
+    assert rail.value == SECTION_ITEMS[3]
+
+    rail.active = 5
+    assert rail.value == SECTION_ITEMS[5]
+
+    rail.value = SECTION_ITEMS[7]
+    assert rail.active == 7
+
+
+def test_navigation_rail_section_is_never_the_value():
+    rail = NavigationRail(items=SECTION_ITEMS, active=0)
+    rail.active = 1
+    assert rail.value is None
+
+    rail.value = {"section": "Assets", "icon": "folder"}
+    assert rail.active is None
+
+
+def test_navigation_rail_section_label_equal_to_a_destination():
+    rail = NavigationRail(items=SECTION_ITEMS, value={"label": "Data", "icon": "table_chart"})
+    assert rail.active == 5
+
+
+def test_navigation_rail_click_with_sections():
+    clicks = []
+    rail = NavigationRail(items=SECTION_ITEMS, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": 2})
+    assert rail.active == 2
+    assert rail.value == SECTION_ITEMS[2]
+    assert clicks == [SECTION_ITEMS[2]]
+
+
+def test_navigation_rail_ignores_click_on_section():
+    clicks = []
+    rail = NavigationRail(items=SECTION_ITEMS, active=0, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": 1})
+    assert rail.active == 0
+    assert clicks == []
