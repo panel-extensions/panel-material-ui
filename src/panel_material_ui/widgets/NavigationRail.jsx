@@ -139,6 +139,18 @@ export function render({model, view}) {
   const [menu, setMenu] = React.useState(null)
   const menuId = React.useId()
 
+  const menuItems = menu == null ? null : items?.[menu.index]?.items
+  // An empty menu stays closed until on_click fills its items.
+  const menuVisible = Array.isArray(menuItems) && menuItems.length > 0 && menu.anchor.isConnected
+  const closeMenu = () => setMenu(null)
+
+  React.useEffect(() => {
+    // The destination's button remounts e.g. when its tooltip changes.
+    if (menu != null && !menu.anchor.isConnected) {
+      setMenu(null)
+    }
+  }, [items])
+
   const railSx = React.useMemo(() => ({...RAIL_SX, ...(sx || {})}), [sx])
   const accentStyle = {
     "--pmui-rail-accent": `var(--mui-palette-${color}-main)`,
@@ -157,9 +169,9 @@ export function render({model, view}) {
     const badge = isObject ? item.badge : null
     const showBadge = badge != null && badge !== false && badge !== "" && badge !== 0
     const badgeText = showBadge ? (typeof badge === "number" && badge > badge_max ? `${badge_max}+` : String(badge)) : null
-    const href = isObject ? item.href : null
     const hasMenu = isObject && Array.isArray(item.items)
-    const menuOpen = hasMenu && menu?.index === index
+    const href = isObject && !hasMenu ? item.href : null
+    const menuOpen = hasMenu && menuVisible && menu.index === index
 
     let iconNode = icon ? render_icon(icon, null, null, null, isActive ? "filled" : "outlined") : null
     if (showBadge) {
@@ -191,8 +203,11 @@ export function render({model, view}) {
         onClick={(event) => {
           if (hasMenu) {
             setMenu({index, anchor: event.currentTarget})
-          } else if (selectable) {
-            setActive(index)
+          } else {
+            setMenu(null)
+            if (selectable) {
+              setActive(index)
+            }
           }
           model.send_msg({type: "click", item: index})
         }}
@@ -215,9 +230,6 @@ export function render({model, view}) {
     return button
   }
 
-  const menuItems = menu == null ? null : items?.[menu.index]?.items
-  const closeMenu = () => setMenu(null)
-
   return (
     <Box className="pmui-navigation-rail" sx={railSx}>
       {(items || []).map(render_item)}
@@ -226,7 +238,7 @@ export function render({model, view}) {
         anchorOrigin={MENU_ANCHOR_ORIGIN}
         listProps={{id: menuId}}
         onClose={closeMenu}
-        open={Array.isArray(menuItems) && menu.anchor.isConnected}
+        open={menuVisible}
         placement="right-start"
         transformOrigin={MENU_TRANSFORM_ORIGIN}
         view={view}

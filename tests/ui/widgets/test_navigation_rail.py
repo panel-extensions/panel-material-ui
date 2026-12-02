@@ -169,3 +169,31 @@ def test_navigation_rail_menu_updates_while_open(page):
     menu = page.get_by_role("menu")
     expect(menu.get_by_role("menuitem", name="Fresh")).to_be_visible()
     expect(menu.get_by_role("menuitem")).to_have_count(1)
+
+
+def test_navigation_rail_empty_menu_opens_once_filled(page):
+    items = [MENU_ITEMS[0], {"label": "Reports", "icon": "bar_chart", "href": "#reports", "items": []}]
+    rail = NavigationRail(items=items)
+    serve_component(page, rail)
+
+    reports = page.get_by_role("button", name="Reports")
+    expect(reports).not_to_have_attribute("href", "#reports")
+    reports.click()
+    page.wait_for_timeout(200)
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(reports).to_have_attribute("aria-expanded", "false")
+
+    rail.items = [MENU_ITEMS[0], dict(items[1], items=[{"label": "Sales"}])]
+    expect(page.get_by_role("menu").get_by_role("menuitem", name="Sales")).to_be_visible()
+    expect(reports).to_have_attribute("aria-expanded", "true")
+
+
+def test_navigation_rail_menu_closes_when_its_destination_remounts(page):
+    rail = NavigationRail(items=MENU_ITEMS)
+    serve_component(page, rail)
+
+    page.get_by_role("button", name="Reports").click()
+    expect(page.get_by_role("menu")).to_be_visible()
+    rail.items = [MENU_ITEMS[0], dict(MENU_ITEMS[1], tooltip="All reports")]
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(page.get_by_role("button", name="Reports")).to_have_attribute("aria-expanded", "false")

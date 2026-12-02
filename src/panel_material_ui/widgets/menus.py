@@ -157,6 +157,9 @@ class MenuBase(MaterialWidget):
         if not isinstance(value, dict) or value.get('selectable', True):
             with _syncing(self, ['active', 'value']):
                 self.param.update(active=index, value=value)
+        self._run_click_callbacks(value)
+
+    def _run_click_callbacks(self, value):
         for fn in self._on_click_callbacks:
             try:
                 state.execute(partial(fn, value))
@@ -357,7 +360,9 @@ class NavigationRail(MenuBase):
     its `items` while the menu opens. Clicking a sub-destination calls them with
     that sub-destination, sets it as the `value` and makes its destination active.
     Sub-destinations support `label`, `icon`, `href`, `target`, `tooltip` and
-    `selectable`, and a `None` sub-destination is shown as a divider.
+    `selectable`, and a `None` sub-destination is shown as a divider. Menus are
+    one level deep, and a destination with `items` ignores its `href`. An empty
+    `items` list opens the menu once `on_click` fills it.
 
     A `None` item (or `{'label': '---'}`), the divider used by the other menus,
     becomes a spacer in the rail which pushes the items after it to the
@@ -393,6 +398,8 @@ class NavigationRail(MenuBase):
         The width of the rail. By default the rail fills its container, e.g. the
         `rail` of a `Page`.""")
 
+    _clicked_path = None
+
     _esm_base = "NavigationRail.jsx"
     _item_keys = ['label', 'icon', 'active_icon', 'badge', 'href', 'target', 'tooltip', 'selectable', 'items']
 
@@ -414,31 +421,67 @@ class NavigationRail(MenuBase):
             item2 = {k: v for k, v in item2.items() if k != 'badge'}
         return super()._items_equal(item1, item2)
 
+    def _filter_item(self, item, keys: list[str], depth: int = 0, children: bool = True):
+        # Menus are one level deep, so sub-destinations never carry items.
+        return super()._filter_item(item, keys, depth=depth, children=children and depth == 0)
+
+    def _lookup_sub_destination(self, path):
+        if not (isinstance(path, tuple) and len(path) == 2):
+            return None
+        i, j = path
+        if not (isinstance(i, int) and isinstance(j, int) and 0 <= i < len(self.items) and j >= 0):
+            return None
+        destination = self.items[i]
+        if not (isinstance(destination, dict) and isinstance(destination.get('items'), list)):
+            return None
+        sub_items = destination['items']
+        return sub_items[j] if j < len(sub_items) else None
+
+    def _value_path(self):
+        # The path the value was clicked at wins over a search by equality,
+        # since sub-destinations in different menus often share a label.
+        path = self._clicked_path
+        if path is not None and self.value is not None:
+            if self._items_equal(self._lookup_sub_destination(path), self.value):
+                return path
+        return None if self.value is None else self._lookup_path(self.value)
+
     @param.depends('active', watch=True)
     def _sync_active(self):
         # Keep a sub-destination as the value while its destination is active.
-        path = None if self.value is None else self._lookup_path(self.value)
+        path = self._value_path()
         if path is not None and path[0] == self.active:
             return
+        self._clicked_path = None
         super()._sync_active()
 
     @param.depends('value', watch=True)
     def _sync_value(self):
         # A sub-destination's value makes the destination holding it active.
-        index = self._lookup_path(self.value)
+        path = None
+        if self._clicked_path is not None and self._lookup_sub_destination(self._clicked_path) is self.value:
+            path = self._clicked_path
+        elif self.value is not None:
+            path = self._lookup_path(self.value)
+        self._clicked_path = path if path is not None and len(path) == 2 else None
         with _syncing(self, ['active']):
-            self.active = None if index is None else index[0]
+            self.active = None if path is None else path[0]
 
     def _process_click(self, msg, index, value):
-        if isinstance(value, dict) and 'items' in value:
-            for fn in self._on_click_callbacks:
-                try:
-                    state.execute(partial(fn, value))
-                except Exception as e:
-                    print(f'NavigationRail on_click handler errored: {e}')  # noqa
-            return
         if isinstance(index, tuple):
-            index = index[0]
+            value = self._lookup_sub_destination(index)
+            if value is None:
+                # A stale click on a menu whose items were replaced or removed.
+                return
+            if not isinstance(value, dict) or value.get('selectable', True):
+                self._clicked_path = index
+            super()._process_click(msg, index[0], value)
+            return
+        if value is None:
+            return
+        if isinstance(value, dict) and 'items' in value:
+            self._run_click_callbacks(value)
+            return
         super()._process_click(msg, index, value)
 
 
