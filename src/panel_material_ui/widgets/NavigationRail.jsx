@@ -1,7 +1,10 @@
 import Badge from "@mui/material/Badge"
 import Box from "@mui/material/Box"
 import ButtonBase from "@mui/material/ButtonBase"
+import Divider from "@mui/material/Divider"
+import MenuItem from "@mui/material/MenuItem"
 import Tooltip from "@mui/material/Tooltip"
+import {CustomMenu} from "./menu"
 import {render_icon, render_icon_text} from "./utils"
 
 const RAIL_SX = {
@@ -42,7 +45,6 @@ const ITEM_SX = {
   fontSize: "12px",
   fontWeight: 500,
   lineHeight: "16px",
-  letterSpacing: "0.03em",
   textAlign: "center",
   textDecoration: "none",
   "& .pmui-rail-pill": {
@@ -91,7 +93,42 @@ const ITEM_SX = {
   },
 }
 
-export function render({model}) {
+const MENU_ANCHOR_ORIGIN = {vertical: "top", horizontal: "right"}
+const MENU_TRANSFORM_ORIGIN = {vertical: "top", horizontal: "left"}
+
+function render_menu_item(item, index, path, model, close) {
+  if (item == null || item.label === "---") {
+    return <Divider key={`divider-${index}`}/>
+  }
+  const isObject = typeof item === "object"
+  const label = isObject ? item.label : item
+  const href = isObject ? item.href : null
+  const menuItem = (
+    <MenuItem
+      key={`menu-item-${index}`}
+      component={href ? "a" : "li"}
+      href={href || undefined}
+      target={(href && item.target) || undefined}
+      onClick={() => {
+        close()
+        model.send_msg({type: "click", item: [path, index]})
+      }}
+    >
+      {isObject && item.icon && render_icon(item.icon, null, null, null, null, {paddingRight: "1.5em"})}
+      {render_icon_text(label)}
+    </MenuItem>
+  )
+  if (isObject && item.tooltip) {
+    return (
+      <Tooltip key={`menu-item-tooltip-${index}`} title={render_icon_text(item.tooltip)} placement="right" disableInteractive>
+        {menuItem}
+      </Tooltip>
+    )
+  }
+  return menuItem
+}
+
+export function render({model, view}) {
   const [active, setActive] = model.useState("active")
   const [badge_color] = model.useState("badge_color")
   const [badge_max] = model.useState("badge_max")
@@ -99,6 +136,8 @@ export function render({model}) {
   const [disabled] = model.useState("disabled")
   const [items] = model.useState("items")
   const [sx] = model.useState("sx")
+  const [menu, setMenu] = React.useState(null)
+  const menuId = React.useId()
 
   const railSx = React.useMemo(() => ({...RAIL_SX, ...(sx || {})}), [sx])
   const accentStyle = {
@@ -119,6 +158,8 @@ export function render({model}) {
     const showBadge = badge != null && badge !== false && badge !== "" && badge !== 0
     const badgeText = showBadge ? (typeof badge === "number" && badge > badge_max ? `${badge_max}+` : String(badge)) : null
     const href = isObject ? item.href : null
+    const hasMenu = isObject && Array.isArray(item.items)
+    const menuOpen = hasMenu && menu?.index === index
 
     let iconNode = icon ? render_icon(icon, null, null, null, isActive ? "filled" : "outlined") : null
     if (showBadge) {
@@ -137,15 +178,20 @@ export function render({model}) {
     const button = (
       <ButtonBase
         key={`item-${index}`}
+        aria-controls={menuOpen ? menuId : undefined}
         aria-current={isActive ? "page" : undefined}
+        aria-expanded={hasMenu ? String(menuOpen) : undefined}
+        aria-haspopup={hasMenu ? "menu" : undefined}
         className={isActive ? "pmui-rail-item active" : "pmui-rail-item"}
         component={href ? "a" : "button"}
         disabled={disabled}
         disableRipple
         href={href || undefined}
         target={(href && item.target) || undefined}
-        onClick={() => {
-          if (selectable) {
+        onClick={(event) => {
+          if (hasMenu) {
+            setMenu({index, anchor: event.currentTarget})
+          } else if (selectable) {
             setActive(index)
           }
           model.send_msg({type: "click", item: index})
@@ -169,9 +215,24 @@ export function render({model}) {
     return button
   }
 
+  const menuItems = menu == null ? null : items?.[menu.index]?.items
+  const closeMenu = () => setMenu(null)
+
   return (
     <Box className="pmui-navigation-rail" sx={railSx}>
       {(items || []).map(render_item)}
+      <CustomMenu
+        anchorEl={menu?.anchor}
+        anchorOrigin={MENU_ANCHOR_ORIGIN}
+        listProps={{id: menuId}}
+        onClose={closeMenu}
+        open={Array.isArray(menuItems) && menu.anchor.isConnected}
+        placement="right-start"
+        transformOrigin={MENU_TRANSFORM_ORIGIN}
+        view={view}
+      >
+        {(menuItems || []).map((item, index) => render_menu_item(item, index, menu.index, model, closeMenu))}
+      </CustomMenu>
     </Box>
   )
 }

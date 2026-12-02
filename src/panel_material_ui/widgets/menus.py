@@ -350,6 +350,14 @@ class NavigationRail(MenuBase):
     - `target`: Link target (e.g. `"_blank"`) (optional)
     - `tooltip`: The tooltip text shown on hover (optional)
     - `selectable`: Whether clicking the destination makes it active (optional)
+    - `items`: Sub-destinations shown in a menu beside the destination when it is clicked (optional)
+
+    A destination with `items` opens its menu instead of becoming active. Clicking
+    it still calls the `on_click` callbacks with the destination, e.g. to update
+    its `items` while the menu opens. Clicking a sub-destination calls them with
+    that sub-destination, sets it as the `value` and makes its destination active.
+    Sub-destinations support `label`, `icon`, `href`, `target`, `tooltip` and
+    `selectable`, and a `None` sub-destination is shown as a divider.
 
     A `None` item (or `{'label': '---'}`), the divider used by the other menus,
     becomes a spacer in the rail which pushes the items after it to the
@@ -386,7 +394,7 @@ class NavigationRail(MenuBase):
         `rail` of a `Page`.""")
 
     _esm_base = "NavigationRail.jsx"
-    _item_keys = ['label', 'icon', 'active_icon', 'badge', 'href', 'target', 'tooltip', 'selectable']
+    _item_keys = ['label', 'icon', 'active_icon', 'badge', 'href', 'target', 'tooltip', 'selectable', 'items']
 
     def __init__(self, **params):
         if not any(p in params for p in ('sizing_mode', 'width', 'height')):
@@ -405,6 +413,33 @@ class NavigationRail(MenuBase):
             item1 = {k: v for k, v in item1.items() if k != 'badge'}
             item2 = {k: v for k, v in item2.items() if k != 'badge'}
         return super()._items_equal(item1, item2)
+
+    @param.depends('active', watch=True)
+    def _sync_active(self):
+        # Keep a sub-destination as the value while its destination is active.
+        path = None if self.value is None else self._lookup_path(self.value)
+        if path is not None and path[0] == self.active:
+            return
+        super()._sync_active()
+
+    @param.depends('value', watch=True)
+    def _sync_value(self):
+        # A sub-destination's value makes the destination holding it active.
+        index = self._lookup_path(self.value)
+        with _syncing(self, ['active']):
+            self.active = None if index is None else index[0]
+
+    def _process_click(self, msg, index, value):
+        if isinstance(value, dict) and 'items' in value:
+            for fn in self._on_click_callbacks:
+                try:
+                    state.execute(partial(fn, value))
+                except Exception as e:
+                    print(f'NavigationRail on_click handler errored: {e}')  # noqa
+            return
+        if isinstance(index, tuple):
+            index = index[0]
+        super()._process_click(msg, index, value)
 
 
 class StepperMenu(MenuBase):

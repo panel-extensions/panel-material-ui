@@ -76,3 +76,51 @@ def test_navigation_rail_sends_rail_item_keys():
     rail = NavigationRail(items=[item, None, {"label": "---"}])
     items = rail._process_param_change({"items": rail.items})["items"]
     assert items == [{k: v for k, v in item.items() if k != "unknown"}, None, {"label": "---"}]
+
+
+MENU_ITEMS = [
+    {"label": "Home", "icon": "home"},
+    {"label": "Reports", "icon": "bar_chart", "items": [
+        {"label": "Sales", "icon": "show_chart"},
+        None,
+        {"label": "New report", "icon": "add", "selectable": False},
+    ]},
+]
+
+
+def test_navigation_rail_sends_sub_destinations():
+    rail = NavigationRail(items=MENU_ITEMS)
+    items = rail._process_param_change({"items": rail.items})["items"]
+    assert items == MENU_ITEMS
+
+
+def test_navigation_rail_click_menu_destination_does_not_select():
+    clicks = []
+    rail = NavigationRail(items=MENU_ITEMS, active=0, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": 1})
+    assert rail.active == 0
+    assert rail.value == MENU_ITEMS[0]
+    assert clicks == [MENU_ITEMS[1]]
+
+
+def test_navigation_rail_click_sub_destination_selects_its_destination():
+    clicks = []
+    rail = NavigationRail(items=MENU_ITEMS, active=0, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": [1, 0]})
+    sales = MENU_ITEMS[1]["items"][0]
+    assert rail.active == 1
+    assert rail.value == sales
+    assert clicks == [sales]
+
+
+def test_navigation_rail_click_unselectable_sub_destination():
+    clicks = []
+    rail = NavigationRail(items=MENU_ITEMS, active=0, on_click=clicks.append)
+    rail._handle_msg({"type": "click", "item": [1, 2]})
+    assert rail.active == 0
+    assert clicks == [MENU_ITEMS[1]["items"][2]]
+
+
+def test_navigation_rail_sub_destination_value_syncs_active():
+    rail = NavigationRail(items=MENU_ITEMS, value=MENU_ITEMS[1]["items"][0])
+    assert rail.active == 1
