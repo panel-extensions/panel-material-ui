@@ -157,6 +157,9 @@ class MenuBase(MaterialWidget):
         if not isinstance(value, dict) or value.get('selectable', True):
             with _syncing(self, ['active', 'value']):
                 self.param.update(active=index, value=value)
+        self._run_click_callbacks(value)
+
+    def _run_click_callbacks(self, value):
         for fn in self._on_click_callbacks:
             try:
                 state.execute(partial(fn, value))
@@ -329,6 +332,157 @@ class TabMenu(MenuBase):
 
     _esm_base = "TabMenu.jsx"
     _item_keys = ['label', 'icon', 'avatar', 'href', 'target', 'tooltip']
+
+
+class NavigationRail(MenuBase):
+    """
+    The `NavigationRail` component shows an app's top-level destinations as a
+    vertical column of icons with their labels below, following the Material 3
+    navigation rail. It is designed to fill the `rail` of a `Page`.
+
+    The active destination is highlighted with a filled icon inside a tinted
+    pill. Each destination can carry a badge, such as a count of unread items.
+
+    Rail items can be strings or objects with properties:
+
+    - `label`: The label of the destination (required)
+    - `icon`: The icon of the destination, rendered outlined unless the destination is active (optional)
+    - `active_icon`: The icon to show while the destination is active, defaults to `icon` (optional)
+    - `badge`: A number or short text shown as a badge on the icon; numbers above `badge_max` are shown as e.g. `99+` and `0` hides the badge (optional)
+    - `href`: Link to navigate to when the destination is clicked (optional)
+    - `target`: Link target (e.g. `"_blank"`) (optional)
+    - `tooltip`: The tooltip text shown on hover (optional)
+    - `selectable`: Whether clicking the destination makes it active (optional)
+    - `items`: Sub-destinations shown in a menu beside the destination when it is clicked (optional)
+
+    A destination with `items` opens its menu instead of becoming active. Clicking
+    it still calls the `on_click` callbacks with the destination, e.g. to update
+    its `items` while the menu opens. Clicking a sub-destination calls them with
+    that sub-destination, sets it as the `value` and makes its destination active.
+    Sub-destinations support `label`, `icon`, `href`, `target`, `tooltip` and
+    `selectable`, and a `None` sub-destination is shown as a divider. Menus are
+    one level deep, and a destination with `items` ignores its `href`. An empty
+    `items` list opens the menu once `on_click` fills it.
+
+    A `None` item (or `{'label': '---'}`), the divider used by the other menus,
+    becomes a spacer in the rail which pushes the items after it to the
+    bottom, e.g. to keep Settings at the bottom of the rail.
+
+    :References:
+
+    - https://panel-material-ui.holoviz.org/reference/menus/NavigationRail.html
+    - https://m3.material.io/components/navigation-rail/overview
+
+    :Example:
+
+    >>> pmui.NavigationRail(items=[
+    ...     {'label': 'Home', 'icon': 'home'},
+    ...     {'label': 'Inbox', 'icon': 'inbox', 'badge': 4},
+    ...     None,
+    ...     {'label': 'Settings', 'icon': 'settings'},
+    ... ], active=0)
+    """
+
+    badge_color: ColorType = param.Selector(
+        objects=COLORS, default="error", doc="The color of the badges."
+    )  # type: ignore[assignment]
+
+    badge_max = param.Integer(default=99, bounds=(1, None), doc="""
+        The largest badge count shown as is; larger counts are shown as e.g. '99+'.""")
+
+    color: ColorType = param.Selector(
+        objects=COLORS, default="primary", doc="The color of the active destination."
+    )  # type: ignore[assignment]
+
+    width = param.Integer(default=None, bounds=(0, None), allow_None=True, doc="""
+        The width of the rail. By default the rail fills its container, e.g. the
+        `rail` of a `Page`.""")
+
+    _clicked_path = None
+
+    _esm_base = "NavigationRail.jsx"
+    _item_keys = ['label', 'icon', 'active_icon', 'badge', 'href', 'target', 'tooltip', 'selectable', 'items']
+
+    def __init__(self, **params):
+        if not any(p in params for p in ('sizing_mode', 'width', 'height')):
+            params['sizing_mode'] = 'stretch_both'
+        super().__init__(**params)
+
+    @staticmethod
+    def _is_spacer(item):
+        return item is None or (isinstance(item, dict) and item.get('label') == '---')
+
+    def _items_equal(self, item1, item2):
+        # A changing badge must not break the lookup of the active item.
+        if self._is_spacer(item1) or self._is_spacer(item2):
+            return False
+        if isinstance(item1, dict) and isinstance(item2, dict):
+            item1 = {k: v for k, v in item1.items() if k != 'badge'}
+            item2 = {k: v for k, v in item2.items() if k != 'badge'}
+        return super()._items_equal(item1, item2)
+
+    def _filter_item(self, item, keys: list[str], depth: int = 0, children: bool = True):
+        # Menus are one level deep, so sub-destinations never carry items.
+        return super()._filter_item(item, keys, depth=depth, children=children and depth == 0)
+
+    def _lookup_sub_destination(self, path):
+        if not (isinstance(path, tuple) and len(path) == 2):
+            return None
+        i, j = path
+        if not (isinstance(i, int) and isinstance(j, int) and 0 <= i < len(self.items) and j >= 0):
+            return None
+        destination = self.items[i]
+        if not (isinstance(destination, dict) and isinstance(destination.get('items'), list)):
+            return None
+        sub_items = destination['items']
+        return sub_items[j] if j < len(sub_items) else None
+
+    def _value_path(self):
+        # The path the value was clicked at wins over a search by equality,
+        # since sub-destinations in different menus often share a label.
+        path = self._clicked_path
+        if path is not None and self.value is not None:
+            if self._items_equal(self._lookup_sub_destination(path), self.value):
+                return path
+        return None if self.value is None else self._lookup_path(self.value)
+
+    @param.depends('active', watch=True)
+    def _sync_active(self):
+        # Keep a sub-destination as the value while its destination is active.
+        path = self._value_path()
+        if path is not None and path[0] == self.active:
+            return
+        self._clicked_path = None
+        super()._sync_active()
+
+    @param.depends('value', watch=True)
+    def _sync_value(self):
+        # A sub-destination's value makes the destination holding it active.
+        path = None
+        if self._clicked_path is not None and self._lookup_sub_destination(self._clicked_path) is self.value:
+            path = self._clicked_path
+        elif self.value is not None:
+            path = self._lookup_path(self.value)
+        self._clicked_path = path if path is not None and len(path) == 2 else None
+        with _syncing(self, ['active']):
+            self.active = None if path is None else path[0]
+
+    def _process_click(self, msg, index, value):
+        if isinstance(index, tuple):
+            value = self._lookup_sub_destination(index)
+            if value is None:
+                # A stale click on a menu whose items were replaced or removed.
+                return
+            if not isinstance(value, dict) or value.get('selectable', True):
+                self._clicked_path = index
+            super()._process_click(msg, index[0], value)
+            return
+        if value is None:
+            return
+        if isinstance(value, dict) and 'items' in value:
+            self._run_click_callbacks(value)
+            return
+        super()._process_click(msg, index, value)
 
 
 class StepperMenu(MenuBase):
@@ -1407,6 +1561,7 @@ __all__ = [
     "MenuButton",
     "MenuList",
     "MenuToggle",
+    "NavigationRail",
     "NestedBreadcrumbs",
     "Pagination",
     "SpeedDial",

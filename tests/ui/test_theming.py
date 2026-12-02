@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 
 from panel_material_ui.layout import Column, Row, Tabs
 from panel_material_ui.template import Page, ThemeToggle
-from panel_material_ui.widgets import Button, Chip, RadioButtonGroup, TextInput
+from panel_material_ui.widgets import Button, Chip, MenuButton, RadioButtonGroup, TextInput
 
 pytestmark = pytest.mark.ui
 
@@ -313,3 +313,39 @@ def test_dark_primary_text_can_be_overridden(page):
     config = {'palette': {'primary': {'main': '#0072B5', 'text': '#ff00ff'}}}
     serve_component(page, _primary_components(True, config))
     _expect_primary_colors(page, "rgb(255, 0, 255)", PRIMARY_RGB)
+
+
+@pytest.mark.parametrize('dark, hover_bg, hover_color', [
+    (False, "rgb(245, 245, 245)", "rgb(117, 117, 117)"),
+    (True, "rgba(255, 255, 255, 0.08)", "rgb(158, 158, 158)"),
+])
+def test_default_text_button_hover(page, dark, hover_bg, hover_color):
+    serve_component(page, Column(
+        Button(label="Button", variant="text", color="default"),
+        MenuButton(label="Menu", items=["A"], variant="text", color="default"),
+        dark_theme=dark,
+    ))
+    buttons = page.locator(".MuiButton-root")
+    expect(buttons).to_have_count(2)
+    for i in range(2):
+        buttons.nth(i).hover()
+        expect(buttons.nth(i)).to_have_css("background-color", hover_bg)
+        expect(buttons.nth(i)).to_have_css("color", hover_color)
+
+
+@pytest.mark.parametrize('dark, hover_bg, hover_color', [
+    (False, "rgb(245, 245, 245)", "rgb(117, 117, 117)"),
+    (True, "rgba(255, 255, 255, 0.08)", "rgb(158, 158, 158)"),
+])
+def test_default_outlined_button_hover(page, dark, hover_bg, hover_color):
+    serve_component(page, Column(
+        Button(label="Button", variant="outlined", color="default"),
+        MenuButton(label="Menu", items=["A"], variant="outlined", color="default"),
+        dark_theme=dark,
+    ))
+    buttons = page.locator(".MuiButton-root")
+    expect(buttons).to_have_count(2)
+    for i in range(2):
+        buttons.nth(i).hover()
+        expect(buttons.nth(i)).to_have_css("background-color", hover_bg)
+        expect(buttons.nth(i)).to_have_css("color", hover_color)

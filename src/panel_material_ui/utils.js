@@ -1199,6 +1199,12 @@ function base_theme_config(props, dark_theme) {
       h6: headingStyle("1rem", 1.5),
     },
     components: {
+      MuiFormControl: {
+        styleOverrides: {root: OUTLINED_LABEL_SPACE},
+      },
+      MuiPickersTextField: {
+        styleOverrides: {root: OUTLINED_LABEL_SPACE},
+      },
       MuiPopover: {
         defaultProps: {
           container,
@@ -1387,7 +1393,10 @@ function base_theme_config(props, dark_theme) {
                 style: {
                   borderColor: "var(--mui-palette-default-main)",
                   color: "var(--mui-palette-default-main)",
-                  "&:hover": {
+                  // default.light is a near-white grey in dark mode, so outlined and text buttons hover with the action tint there
+                  "&:hover": dark_theme ? {
+                    backgroundColor: "var(--mui-palette-action-hover)",
+                  } : {
                     backgroundColor: "var(--mui-palette-default-light)",
                     color: "var(--mui-palette-default-dark)"
                   },
@@ -1397,7 +1406,9 @@ function base_theme_config(props, dark_theme) {
                 props: {variant: "text", color: "default"},
                 style: {
                   color: "var(--mui-palette-default-main)",
-                  "&:hover": {
+                  "&:hover": dark_theme ? {
+                    backgroundColor: "var(--mui-palette-action-hover)",
+                  } : {
                     backgroundColor: "var(--mui-palette-default-light)",
                     color: "var(--mui-palette-default-dark)",
                   },
@@ -2517,6 +2528,13 @@ const SWITCH_MEDIUM_PADDING = "9px"
 // not at "small", which keeps MUI's own native small-track proportions and
 // already renders a correct pill with the native 7px radius).
 const SWITCH_TRACK_SX = {"& .MuiSwitch-track": {borderRadius: "999px"}}
+
+// An outlined label floats across the top border, 9px above the input box at
+// every size, which puts it outside the widget's layout box and into whatever
+// sits above it. Reserve that space whenever such a label is rendered.
+const OUTLINED_LABEL_SPACE = {
+  "&:has(> .MuiInputLabel-outlined)": {marginTop: "9px"},
+}
 
 export const DENSE_CONTROL_SX = {
   small: {

@@ -31,6 +31,15 @@ const PAGE_APPBAR_PAPER_SX = {
 }
 const INLINE_MODAL_SX = {position: "absolute"}
 const PAGE_RAIL_CONTENT_SX = {flexGrow: 1, display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto"}
+// Stacked above the sidebar the rail keeps its content height, so rail
+// components that stretch in height neither collapse nor push the sidebar to
+// the bottom of the drawer.
+const PAGE_DRAWER_RAIL_SX = {
+  flexShrink: 0,
+  display: "flex",
+  flexDirection: "column",
+  "& > .child-wrapper > *": {flex: "0 0 auto", height: "auto"},
+}
 
 // A null href means there is nowhere sensible to link (see Page._get_model),
 // while "" is a valid link to the current app.
@@ -185,10 +194,22 @@ export function render({model, view}) {
   const isSm = useMediaQuery(theme.breakpoints.up("sm"))
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"))
 
-  const rootRef = React.useRef(null)
+  // A callback ref, since refs are attached parent-last, so a ref object is
+  // still unset when a child drawer's portal resolves its container and the
+  // portal falls back to <body>, outside the shadow root and its styles.
+  const [root, setRoot] = React.useState(null)
   const [fullscreen, setFullscreen] = React.useState(() => is_fullscreen(view))
-  React.useLayoutEffect(() => setFullscreen(is_fullscreen(view)), [])
-  const modalProps = React.useMemo(() => (fullscreen ? undefined : {container: () => rootRef.current}), [fullscreen])
+  const [mounted, setMounted] = React.useState(false)
+  React.useLayoutEffect(() => {
+    setFullscreen(is_fullscreen(view))
+    setMounted(true)
+  }, [])
+  // An inline page is part of a larger document (notebook, docs), so its
+  // temporary drawers must not pull focus or keep it from the rest of it.
+  const modalProps = React.useMemo(() => (
+    fullscreen ? undefined : {container: root, disableAutoFocus: true, disableEnforceFocus: true}
+  ), [fullscreen, root])
+  const portal_ready = mounted && (fullscreen || root != null)
   const backdropProps = fullscreen ? undefined : {sx: INLINE_MODAL_SX}
 
   // Below the sm breakpoint the rail moves into the sidebar drawer.
@@ -295,6 +316,8 @@ export function render({model, view}) {
       })
     }
     model.on("lifecycle:update_layout", handler)
+    // Children mounting clear parent_style before this passive effect registers
+    handler()
     return () => model.off?.("lifecycle:update_layout", handler)
   }, [])
 
@@ -448,7 +471,7 @@ export function render({model, view}) {
     <Drawer
       slotProps={{paper: {className: "sidebar"}, backdrop: backdropProps}}
       anchor="left"
-      open={open}
+      open={open && (drawer_variant !== "temporary" || portal_ready)}
       onClose={drawer_variant === "temporary" ? (() => setOpen(false)) : null}
       ModalProps={modalProps}
       sx={drawerSx}
@@ -458,7 +481,7 @@ export function render({model, view}) {
         <Typography variant="h5">&nbsp;</Typography>
       </Toolbar>
       <Box sx={{flexGrow: 1, display: "flex", flexDirection: "column"}}>
-        {rail_in_drawer && render_rail()}
+        {rail_in_drawer && <Box sx={sidebar.length > 0 ? PAGE_DRAWER_RAIL_SX : PAGE_RAIL_CONTENT_SX}>{render_rail()}</Box>}
         {rail_in_drawer && sidebar.length > 0 && <Divider />}
         {sidebar.map((object, index) => {
           apply_flex(view.get_child_view(model.sidebar[index]), "column")
@@ -484,7 +507,7 @@ export function render({model, view}) {
     <Drawer
       slotProps={{paper: {className: "contextbar"}, backdrop: backdropProps}}
       anchor="right"
-      open={contextbar_open}
+      open={contextbar_open && (context_drawer_variant !== "temporary" || portal_ready)}
       onClose={context_drawer_variant === "temporary" ? (() => contextOpen(false)) : null}
       ModalProps={modalProps}
       sx={contextDrawerSx}
@@ -557,7 +580,7 @@ export function render({model, view}) {
   }, [main_stretch, main_width])
 
   return (
-    <Box ref={rootRef} className={`mui-${color_scheme}`} sx={pageRootSx}>
+    <Box ref={setRoot} className={`mui-${color_scheme}`} sx={pageRootSx}>
       <AppBar position={fullscreen ? "fixed" : "absolute"} color={paper_header ? "inherit" : "primary"} className="header" sx={appBarSx}>
         <Toolbar sx={appBarToolbarSx}>
           {(has_drawer && drawer_variant !== "permanent") &&
