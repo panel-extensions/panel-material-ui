@@ -353,20 +353,36 @@ class NavigationRail(MenuBase):
     - `target`: Link target (e.g. `"_blank"`) (optional)
     - `tooltip`: The tooltip text shown on hover (optional)
     - `selectable`: Whether clicking the destination makes it active (optional)
-    - `items`: Sub-destinations shown in a menu beside the destination when it is clicked (optional)
+    - `menu`: Sub-destinations shown in a menu beside the destination when it is clicked (optional)
+    - `items`: Makes a top-level item a section grouping these destinations (see below)
 
-    A destination with `items` opens its menu instead of becoming active. Clicking
+    A top-level item with `items` is a section, e.g.
+    `{'label': 'Assets', 'icon': 'folder', 'items': [...]}`, like a nested
+    item of a `MenuList`. The narrow rail shows a section as a thin divider,
+    while a wide rail, e.g. in the drawer of a `Page` on small screens, shows
+    its label (and `icon`) as a header above its destinations. A section is
+    never active and never the `value`, and a section without any destinations
+    is not rendered. Sections do not nest: an item with `items` inside a
+    section is an ordinary destination and its `items` are ignored. A
+    top-level destination after a section is set apart from it by a divider.
+
+    A destination with a `menu` opens it instead of becoming active. Clicking
     it still calls the `on_click` callbacks with the destination, e.g. to update
-    its `items` while the menu opens. Clicking a sub-destination calls them with
-    that sub-destination, sets it as the `value` and makes its destination active.
+    its `menu` while it opens. Clicking a sub-destination calls them with that
+    sub-destination and makes it the `value`, highlighting its destination.
     Sub-destinations support `label`, `icon`, `href`, `target`, `tooltip` and
     `selectable`, and a `None` sub-destination is shown as a divider. Menus are
-    one level deep, and a destination with `items` ignores its `href`. An empty
-    `items` list opens the menu once `on_click` fills it.
+    one level deep, and a destination with a `menu` ignores its `href`. An
+    empty `menu` opens once `on_click` fills it.
 
-    A `None` item (or `{'label': '---'}`), the divider used by the other menus,
-    becomes a spacer in the rail which pushes the items after it to the
-    bottom, e.g. to keep Settings at the bottom of the rail.
+    `active` is the index of a top-level destination, or a tuple path like the
+    nested items of a `MenuList`: `(section, destination)` for a destination in
+    a section, with the index in its `menu` appended for a sub-destination,
+    e.g. `(destination, sub_destination)` or `(section, destination, sub_destination)`.
+
+    A top-level `None` item (or `{'label': '---'}`), the divider used by the
+    other menus, becomes a spacer in the rail which pushes the items after it
+    to the bottom, e.g. to keep Settings at the bottom of the rail.
 
     :References:
 
@@ -377,11 +393,18 @@ class NavigationRail(MenuBase):
 
     >>> pmui.NavigationRail(items=[
     ...     {'label': 'Home', 'icon': 'home'},
-    ...     {'label': 'Inbox', 'icon': 'inbox', 'badge': 4},
+    ...     {'label': 'Mail', 'items': [
+    ...         {'label': 'Inbox', 'icon': 'inbox', 'badge': 4},
+    ...         {'label': 'Sent', 'icon': 'send'},
+    ...     ]},
     ...     None,
     ...     {'label': 'Settings', 'icon': 'settings'},
     ... ], active=0)
     """
+
+    active = param.ClassSelector(default=None, class_=(int, tuple), doc="""
+        The index of the active top-level destination, or a tuple path to a
+        destination in a section or a sub-destination picked from a menu.""")
 
     badge_color: ColorType = param.Selector(
         objects=COLORS, default="error", doc="The color of the badges."
@@ -398,91 +421,172 @@ class NavigationRail(MenuBase):
         The width of the rail. By default the rail fills its container, e.g. the
         `rail` of a `Page`.""")
 
-    _clicked_path = None
-
     _esm_base = "NavigationRail.jsx"
-    _item_keys = ['label', 'icon', 'active_icon', 'badge', 'href', 'target', 'tooltip', 'selectable', 'items']
+    _item_keys = ['label', 'icon', 'active_icon', 'badge', 'href', 'target', 'tooltip', 'selectable', 'menu']
+    _section_keys = ['label', 'icon']
+    _menu_item_keys = ['label', 'icon', 'href', 'target', 'tooltip', 'selectable']
 
     def __init__(self, **params):
         if not any(p in params for p in ('sizing_mode', 'width', 'height')):
             params['sizing_mode'] = 'stretch_both'
         super().__init__(**params)
 
+    @param.depends('items', watch=True)
+    def _sync_items(self):
+        # The base class bounds active by the number of items, but active may
+        # be a path here. Re-derive the path from value instead, since the
+        # same path may now address a different item.
+        if self.value is None:
+            return
+        path = self._lookup_path(self.value)
+        self.active = None if path is None else self._to_index(path)
+
     @staticmethod
     def _is_spacer(item):
         return item is None or (isinstance(item, dict) and item.get('label') == '---')
 
-    def _items_equal(self, item1, item2):
-        # A changing badge must not break the lookup of the active item.
-        if self._is_spacer(item1) or self._is_spacer(item2):
-            return False
-        if isinstance(item1, dict) and isinstance(item2, dict):
-            item1 = {k: v for k, v in item1.items() if k != 'badge'}
-            item2 = {k: v for k, v in item2.items() if k != 'badge'}
-        return super()._items_equal(item1, item2)
+    @staticmethod
+    def _is_section(item):
+        return isinstance(item, dict) and isinstance(item.get('items'), list)
+
+    @staticmethod
+    def _menu(item):
+        menu = item.get('menu') if isinstance(item, dict) else None
+        return menu if isinstance(menu, list) else None
+
+    @staticmethod
+    def _to_index(path):
+        return path[0] if len(path) == 1 else path
 
     def _filter_item(self, item, keys: list[str], depth: int = 0, children: bool = True):
-        # Menus are one level deep, so sub-destinations never carry items.
-        return super()._filter_item(item, keys, depth=depth, children=children and depth == 0)
+        if not isinstance(item, dict):
+            return item
+        if depth == 0 and self._is_section(item):
+            section = {k: v for k, v in item.items() if k in self._section_keys}
+            if children:
+                section['items'] = [self._filter_item(child, keys, depth=1) for child in item['items']]
+            return section
+        filtered = {k: v for k, v in item.items() if k in keys and (children or k != 'menu')}
+        if 'menu' in filtered:
+            menu = self._menu(filtered)
+            filtered['menu'] = None if menu is None else [
+                {k: v for k, v in sub.items() if k in self._menu_item_keys} if isinstance(sub, dict) else sub
+                for sub in menu
+            ]
+        return filtered
 
-    def _lookup_sub_destination(self, path):
-        if not (isinstance(path, tuple) and len(path) == 2):
-            return None
-        i, j = path
-        if not (isinstance(i, int) and isinstance(j, int) and 0 <= i < len(self.items) and j >= 0):
-            return None
-        destination = self.items[i]
-        if not (isinstance(destination, dict) and isinstance(destination.get('items'), list)):
-            return None
-        sub_items = destination['items']
-        return sub_items[j] if j < len(sub_items) else None
+    def _items_equal(self, item1, item2):
+        if any(self._is_spacer(item) for item in (item1, item2)):
+            return False
+        # A changing badge must not break the lookup of the active item, and
+        # items only makes a top-level item a section, which callers exclude
+        # by path; a nested item with items is an ordinary destination.
+        if isinstance(item1, dict) and isinstance(item2, dict):
+            item1 = {k: v for k, v in item1.items() if k not in ('badge', 'items')}
+            item2 = {k: v for k, v in item2.items() if k not in ('badge', 'items')}
+        return super()._items_equal(item1, item2)
 
-    def _value_path(self):
-        # The path the value was clicked at wins over a search by equality,
-        # since sub-destinations in different menus often share a label.
-        path = self._clicked_path
-        if path is not None and self.value is not None:
-            if self._items_equal(self._lookup_sub_destination(path), self.value):
-                return path
-        return None if self.value is None else self._lookup_path(self.value)
+    def _walk(self):
+        """Yields the path and item of every section, destination and sub-destination."""
+        for i, item in enumerate(self.items):
+            yield (i,), item
+            if self._is_section(item):
+                for j, child in enumerate(item['items']):
+                    yield (i, j), child
+                    for k, sub in enumerate(self._menu(child) or []):
+                        yield (i, j, k), sub
+            else:
+                for j, sub in enumerate(self._menu(item) or []):
+                    yield (i, j), sub
+
+    def _resolve(self, path):
+        """
+        Returns the item at a path and its kind: 'section', 'destination' or
+        'menu' for a sub-destination, or (None, None) if there is none.
+        """
+        if isinstance(path, int):
+            path = (path,)
+        if not (isinstance(path, tuple) and path and all(isinstance(i, int) and i >= 0 for i in path)):
+            return None, None
+        kind, children, item = None, self.items, None
+        for i in path:
+            if children is None or i >= len(children):
+                return None, None
+            item = children[i]
+            if kind is None and self._is_section(item):
+                kind, children = 'section', item['items']
+            elif kind in (None, 'section'):
+                kind, children = 'destination', self._menu(item)
+            else:
+                kind, children = 'menu', None
+        return item, kind
+
+    def _lookup_item(self, index):
+        item, kind = self._resolve(index)
+        if kind == 'section' or self._is_spacer(item):
+            return None
+        if isinstance(item, tuple):
+            item = {'label': item[0], 'value': item[1]}
+        return item
+
+    def _lookup_path(self, item):
+        # Prefer the shallowest match, e.g. a destination over an equal sub-destination.
+        paths = [
+            path for path, current in self._walk()
+            if self._resolve(path)[1] != 'section' and self._items_equal(current, item)
+        ]
+        return min(paths, key=len, default=None)
 
     @param.depends('active', watch=True)
     def _sync_active(self):
-        # Keep a sub-destination as the value while its destination is active.
-        path = self._value_path()
-        if path is not None and path[0] == self.active:
+        if self.active is not None and self._lookup_item(self.active) is None:
+            # A section, a spacer or a path that addresses nothing.
+            self.active = None
             return
-        self._clicked_path = None
         super()._sync_active()
 
     @param.depends('value', watch=True)
     def _sync_value(self):
-        # A sub-destination's value makes the destination holding it active.
-        path = None
-        if self._clicked_path is not None and self._lookup_sub_destination(self._clicked_path) is self.value:
-            path = self._clicked_path
-        elif self.value is not None:
-            path = self._lookup_path(self.value)
-        self._clicked_path = path if path is not None and len(path) == 2 else None
+        # Keep the active path while it holds the value, since sub-destinations
+        # in different menus often share a label.
+        if self.value is not None and self._items_equal(self._lookup_item(self.active), self.value):
+            return
+        path = None if self.value is None else self._lookup_path(self.value)
         with _syncing(self, ['active']):
-            self.active = None if path is None else path[0]
+            self.active = None if path is None else self._to_index(path)
 
     def _process_click(self, msg, index, value):
-        if isinstance(index, tuple):
-            value = self._lookup_sub_destination(index)
-            if value is None:
-                # A stale click on a menu whose items were replaced or removed.
-                return
-            if not isinstance(value, dict) or value.get('selectable', True):
-                self._clicked_path = index
-            super()._process_click(msg, index[0], value)
-            return
         if value is None:
+            # A section, a spacer or a stale click on an item that was removed.
             return
-        if isinstance(value, dict) and 'items' in value:
+        index = self._to_index(index) if isinstance(index, tuple) else index
+        _, kind = self._resolve(index)
+        if kind == 'destination' and self._menu(value) is not None:
             self._run_click_callbacks(value)
             return
         super()._process_click(msg, index, value)
+
+    def update_item(self, item, **updates):
+        # Sections never match in _items_equal, so look items up by identity first.
+        path = next((path for path, current in self._walk() if current is item), None)
+        if path is None:
+            path = self._lookup_path(item)
+        if path is None:
+            raise ValueError(f"{item!r} is not one of the rail's items.")
+
+        def replace(items, path, top=True):
+            items = list(items)
+            i, *rest = path
+            if rest:
+                parent = dict(items[i])
+                key = 'items' if top and self._is_section(parent) else 'menu'
+                parent[key] = replace(parent[key], rest, top=False)
+                items[i] = parent
+            else:
+                items[i] = dict(item, **updates)
+            return items
+
+        self.items = replace(self.items, path)
 
 
 class StepperMenu(MenuBase):
