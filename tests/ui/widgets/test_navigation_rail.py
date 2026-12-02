@@ -124,7 +124,7 @@ def test_navigation_rail_in_drawer_keeps_sidebar_below(page):
 
 MENU_ITEMS = [
     {"label": "Home", "icon": "home"},
-    {"label": "Reports", "icon": "bar_chart", "items": [
+    {"label": "Reports", "icon": "bar_chart", "menu": [
         {"label": "Sales", "icon": "show_chart"},
         None,
         {"label": "Docs", "href": "#docs"},
@@ -152,16 +152,16 @@ def test_navigation_rail_menu_destination(page):
 
     menu.get_by_role("menuitem", name="Sales").click()
     expect(page.get_by_role("menu")).to_have_count(0)
-    wait_until(lambda: rail.active == 1, page)
-    assert rail.value == MENU_ITEMS[1]["items"][0]
-    assert clicks[-1] == MENU_ITEMS[1]["items"][0]
+    wait_until(lambda: rail.active == (1, 0), page)
+    assert rail.value == MENU_ITEMS[1]["menu"][0]
+    assert clicks[-1] == MENU_ITEMS[1]["menu"][0]
     expect(reports).to_have_attribute("aria-current", "page")
 
 
 def test_navigation_rail_menu_updates_while_open(page):
     rail = NavigationRail(items=MENU_ITEMS)
     rail.on_click(lambda item: rail.param.update(items=[
-        MENU_ITEMS[0], dict(MENU_ITEMS[1], items=[{"label": "Fresh"}]),
+        MENU_ITEMS[0], dict(MENU_ITEMS[1], menu=[{"label": "Fresh"}]),
     ]) if item.get("label") == "Reports" else None)
     serve_component(page, rail)
 
@@ -172,7 +172,7 @@ def test_navigation_rail_menu_updates_while_open(page):
 
 
 def test_navigation_rail_empty_menu_opens_once_filled(page):
-    items = [MENU_ITEMS[0], {"label": "Reports", "icon": "bar_chart", "href": "#reports", "items": []}]
+    items = [MENU_ITEMS[0], {"label": "Reports", "icon": "bar_chart", "href": "#reports", "menu": []}]
     rail = NavigationRail(items=items)
     serve_component(page, rail)
 
@@ -183,7 +183,7 @@ def test_navigation_rail_empty_menu_opens_once_filled(page):
     expect(page.get_by_role("menu")).to_have_count(0)
     expect(reports).to_have_attribute("aria-expanded", "false")
 
-    rail.items = [MENU_ITEMS[0], dict(items[1], items=[{"label": "Sales"}])]
+    rail.items = [MENU_ITEMS[0], dict(items[1], menu=[{"label": "Sales"}])]
     expect(page.get_by_role("menu").get_by_role("menuitem", name="Sales")).to_be_visible()
     expect(reports).to_have_attribute("aria-expanded", "true")
 
@@ -201,12 +201,15 @@ def test_navigation_rail_menu_closes_when_its_destination_remounts(page):
 
 SECTION_ITEMS = [
     {"label": "Home", "icon": "home"},
-    {"section": "Assets", "icon": "folder"},
-    {"label": "Chats", "icon": "chat"},
-    {"label": "Dashboards", "icon": "dashboard"},
-    {"section": "Data"},
-    {"label": "Data", "icon": "table_chart"},
-    {"label": "Components", "icon": "widgets"},
+    {"label": "Assets", "icon": "folder", "items": [
+        {"label": "Chats", "icon": "chat"},
+        {"label": "Dashboards", "icon": "dashboard"},
+    ]},
+    {"label": "Data", "items": [
+        {"label": "Data", "icon": "table_chart"},
+        {"label": "Components", "icon": "widgets"},
+        {"label": "Pages", "icon": "article", "menu": [{"label": "Sales"}, {"label": "Costs"}]},
+    ]},
     None,
     {"label": "Settings", "icon": "settings"},
 ]
@@ -219,7 +222,7 @@ def test_navigation_rail_sections_are_labelled_groups(page):
     assets = page.get_by_role("group", name="Assets")
     expect(assets.locator(".pmui-rail-label")).to_have_text(["Chats", "Dashboards"])
     data = page.get_by_role("group", name="Data")
-    expect(data.locator(".pmui-rail-label")).to_have_text(["Data", "Components"])
+    expect(data.locator(".pmui-rail-label")).to_have_text(["Data", "Components", "Pages"])
     # The spacer ends the last section, so Settings belongs to none.
     expect(page.get_by_role("group").get_by_role("button", name="Settings")).to_have_count(0)
     expect(page.get_by_role("button", name="Settings")).to_be_visible()
@@ -234,38 +237,56 @@ def test_navigation_rail_sections_are_labelled_groups(page):
     expect(assets.locator(".pmui-rail-section-icon")).to_be_hidden()
 
 
-def test_navigation_rail_sections_keep_active_indices(page):
+def test_navigation_rail_sections_active_paths(page):
     rail = NavigationRail(items=SECTION_ITEMS, active=0, width=96)
     serve_component(page, rail)
 
     page.get_by_role("button", name="Dashboards").click()
-    wait_until(lambda: rail.active == 3, page)
-    assert rail.value == SECTION_ITEMS[3]
+    wait_until(lambda: rail.active == (1, 1), page)
+    assert rail.value == SECTION_ITEMS[1]["items"][1]
     expect(page.get_by_role("button", name="Dashboards")).to_have_attribute("aria-current", "page")
 
     page.get_by_role("button", name="Components").click()
     expect(page.get_by_role("button", name="Components")).to_have_attribute("aria-current", "page")
-    wait_until(lambda: rail.active == 6, page)
-    assert rail.value == SECTION_ITEMS[6]
+    wait_until(lambda: rail.active == (2, 1), page)
+    assert rail.value == SECTION_ITEMS[2]["items"][1]
+    expect(page.locator(".pmui-rail-item.active")).to_have_count(1)
+
+    rail.active = 4
+    expect(page.get_by_role("button", name="Settings")).to_have_attribute("aria-current", "page")
+    rail.active = (1, 0)
+    expect(page.get_by_role("button", name="Chats")).to_have_attribute("aria-current", "page")
+    expect(page.locator(".pmui-rail-item.active")).to_have_count(1)
+
+
+def test_navigation_rail_menu_in_section(page):
+    rail = NavigationRail(items=SECTION_ITEMS, active=0, width=96)
+    serve_component(page, rail)
+
+    pages = page.get_by_role("group", name="Data").get_by_role("button", name="Pages")
+    pages.click()
+    page.get_by_role("menu").get_by_role("menuitem", name="Costs").click()
+    wait_until(lambda: rail.active == (2, 2, 1), page)
+    assert rail.value == {"label": "Costs"}
+    expect(pages).to_have_attribute("aria-current", "page")
     expect(page.locator(".pmui-rail-item.active")).to_have_count(1)
 
 
 def test_navigation_rail_skips_empty_sections(page):
     items = [
         {"label": "Home", "icon": "home"},
-        {"section": "Empty"},
-        {"section": "Assets"},
-        {"label": "Chats", "icon": "chat"},
-        {"section": "Last"},
+        {"label": "Empty", "items": []},
+        {"label": "Assets", "items": [{"label": "Chats", "icon": "chat"}]},
+        {"label": "Spacers", "items": [None]},
         None,
         {"label": "Settings", "icon": "settings"},
-        {"section": "End"},
     ]
     rail = NavigationRail(items=items, active=0, width=96)
     serve_component(page, rail)
 
     expect(page.get_by_role("group", name="Assets").locator(".pmui-rail-label")).to_have_text(["Chats"])
     expect(page.get_by_role("group")).to_have_count(1)
+    expect(page.locator(".pmui-rail-spacer")).to_have_count(1)
     expect(page.get_by_role("button", name="Settings")).to_be_visible()
 
 

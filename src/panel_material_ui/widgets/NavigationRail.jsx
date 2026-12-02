@@ -144,7 +144,20 @@ function is_spacer(item) {
 }
 
 function is_section(item) {
-  return item != null && typeof item === "object" && item.section != null
+  return item != null && typeof item === "object" && Array.isArray(item.items)
+}
+
+// A top-level destination is addressed by its index, others by their path.
+function to_index(path) {
+  return path.length === 1 ? path[0] : path
+}
+
+function resolve(items, path) {
+  let item = items?.[path[0]]
+  if (path.length > 1) {
+    item = item?.items?.[path[1]]
+  }
+  return item
 }
 
 function render_menu_item(item, index, path, model, close) {
@@ -162,7 +175,7 @@ function render_menu_item(item, index, path, model, close) {
       target={(href && item.target) || undefined}
       onClick={() => {
         close()
-        model.send_msg({type: "click", item: [path, index]})
+        model.send_msg({type: "click", item: [...path, index]})
       }}
     >
       {isObject && item.icon && render_icon(item.icon, null, null, null, null, {paddingRight: "1.5em"})}
@@ -191,7 +204,7 @@ export function render({model, view}) {
   const menuId = React.useId()
   const sectionId = React.useId()
 
-  const menuItems = menu == null ? null : items?.[menu.index]?.items
+  const menuItems = menu == null ? null : resolve(items, menu.path)?.menu
   // An empty menu stays closed until on_click fills its items.
   const menuVisible = Array.isArray(menuItems) && menuItems.length > 0 && menu.anchor.isConnected
   const closeMenu = () => setMenu(null)
@@ -209,21 +222,26 @@ export function render({model, view}) {
     "--pmui-rail-accent-channel": `var(--mui-palette-${color}-mainChannel)`,
   }
 
-  const render_item = (item, index) => {
+  const activePath = active == null ? null : (Array.isArray(active) ? active : [active])
+  // A destination is also active while one of its sub-destinations is.
+  const is_active = (path) => activePath != null && activePath.length >= path.length && path.every((i, depth) => activePath[depth] === i)
+
+  const render_item = (item, path) => {
+    const key = path.join("-")
     if (is_spacer(item)) {
-      return <Box key={`spacer-${index}`} className="pmui-rail-spacer" sx={SPACER_SX} aria-hidden="true"/>
+      return <Box key={`spacer-${key}`} className="pmui-rail-spacer" sx={SPACER_SX} aria-hidden="true"/>
     }
     const isObject = typeof item === "object"
     const item_label = isObject ? item.label : item
     const selectable = isObject ? (item.selectable ?? true) : true
-    const isActive = selectable && index === active
+    const isActive = selectable && is_active(path)
     const icon = isObject ? (isActive ? (item.active_icon || item.icon) : item.icon) : null
     const badge = isObject ? item.badge : null
     const showBadge = badge != null && badge !== false && badge !== "" && badge !== 0
     const badgeText = showBadge ? (typeof badge === "number" && badge > badge_max ? `${badge_max}+` : String(badge)) : null
-    const hasMenu = isObject && Array.isArray(item.items)
+    const hasMenu = isObject && Array.isArray(item.menu)
     const href = isObject && !hasMenu ? item.href : null
-    const menuOpen = hasMenu && menuVisible && menu.index === index
+    const menuOpen = hasMenu && menuVisible && menu.key === key
 
     let iconNode = icon ? render_icon(icon, null, null, null, isActive ? "filled" : "outlined") : null
     if (showBadge) {
@@ -241,7 +259,7 @@ export function render({model, view}) {
 
     const button = (
       <ButtonBase
-        key={`item-${index}`}
+        key={`item-${key}`}
         aria-controls={menuOpen ? menuId : undefined}
         aria-current={isActive ? "page" : undefined}
         aria-expanded={hasMenu ? String(menuOpen) : undefined}
@@ -254,14 +272,14 @@ export function render({model, view}) {
         target={(href && item.target) || undefined}
         onClick={(event) => {
           if (hasMenu) {
-            setMenu({index, anchor: event.currentTarget})
+            setMenu({path, key, anchor: event.currentTarget})
           } else {
             setMenu(null)
             if (selectable) {
-              setActive(index)
+              setActive(to_index(path))
             }
           }
-          model.send_msg({type: "click", item: index})
+          model.send_msg({type: "click", item: to_index(path)})
         }}
         style={accentStyle}
         sx={ITEM_SX}
@@ -274,7 +292,7 @@ export function render({model, view}) {
     const tooltip = isObject ? item.tooltip : null
     if (tooltip) {
       return (
-        <Tooltip key={`item-${index}`} title={render_icon_text(tooltip)} placement="right" describeChild disableInteractive>
+        <Tooltip key={`item-${key}`} title={render_icon_text(tooltip)} placement="right" describeChild disableInteractive>
           {button}
         </Tooltip>
       )
@@ -282,49 +300,32 @@ export function render({model, view}) {
     return button
   }
 
-  // A section groups the destinations after it up to the next section or
-  // spacer, keeping each item's index in items. An empty section is skipped
-  // rather than announced as an empty group.
-  const children = []
-  let section = null
-  const close_section = () => {
-    if (section == null) {
-      return
-    }
-    const {item, index, members} = section
-    section = null
+  // A section is a group of its destinations; a section without any is
+  // skipped rather than announced as an empty group. Spacers only work at
+  // the top level.
+  const render_section = (item, index) => {
+    const members = item.items
+      .map((child, i) => (is_spacer(child) ? null : render_item(child, [index, i])))
+      .filter(Boolean)
     if (members.length === 0) {
-      return
+      return null
     }
     const labelId = `${sectionId}-${index}`
-    children.push(
+    return (
       <Box key={`section-${index}`} className="pmui-rail-section" role="group" aria-labelledby={labelId} sx={SECTION_SX}>
         <Box className={["pmui-rail-section-header", index === 0 && "first", item.icon && "with-icon"].filter(Boolean).join(" ")} sx={SECTION_HEADER_SX}>
           <Divider className="pmui-rail-section-divider" aria-hidden="true"/>
           {item.icon && <span className="pmui-rail-section-icon" aria-hidden="true">{render_icon(item.icon, null, "18px", "18px")}</span>}
-          <span id={labelId} className="pmui-rail-section-label" aria-hidden="true">{render_icon_text(item.section)}</span>
+          <span id={labelId} className="pmui-rail-section-label" aria-hidden="true">{render_icon_text(item.label)}</span>
         </Box>
         {members}
       </Box>
     )
   }
-  ;(items || []).forEach((item, index) => {
-    if (is_section(item)) {
-      close_section()
-      section = {item, index, members: []}
-      return
-    }
-    if (is_spacer(item)) {
-      close_section()
-    }
-    const node = render_item(item, index)
-    if (section == null) {
-      children.push(node)
-    } else {
-      section.members.push(node)
-    }
-  })
-  close_section()
+
+  const children = (items || []).map((item, index) => (
+    is_section(item) ? render_section(item, index) : render_item(item, [index])
+  ))
 
   return (
     <Box className="pmui-navigation-rail" sx={railSx}>
@@ -339,7 +340,7 @@ export function render({model, view}) {
         transformOrigin={MENU_TRANSFORM_ORIGIN}
         view={view}
       >
-        {(menuItems || []).map((item, index) => render_menu_item(item, index, menu.index, model, closeMenu))}
+        {(menuItems || []).map((item, index) => render_menu_item(item, index, menu.path, model, closeMenu))}
       </CustomMenu>
     </Box>
   )

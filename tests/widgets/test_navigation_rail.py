@@ -82,7 +82,7 @@ def test_navigation_rail_sends_rail_item_keys():
 
 MENU_ITEMS = [
     {"label": "Home", "icon": "home"},
-    {"label": "Reports", "icon": "bar_chart", "items": [
+    {"label": "Reports", "icon": "bar_chart", "menu": [
         {"label": "Sales", "icon": "show_chart"},
         None,
         {"label": "New report", "icon": "add", "selectable": False},
@@ -105,12 +105,12 @@ def test_navigation_rail_click_menu_destination_does_not_select():
     assert clicks == [MENU_ITEMS[1]]
 
 
-def test_navigation_rail_click_sub_destination_selects_its_destination():
+def test_navigation_rail_click_sub_destination_selects_its_path():
     clicks = []
     rail = NavigationRail(items=MENU_ITEMS, active=0, on_click=clicks.append)
     rail._handle_msg({"type": "click", "item": [1, 0]})
-    sales = MENU_ITEMS[1]["items"][0]
-    assert rail.active == 1
+    sales = MENU_ITEMS[1]["menu"][0]
+    assert rail.active == (1, 0)
     assert rail.value == sales
     assert clicks == [sales]
 
@@ -120,18 +120,26 @@ def test_navigation_rail_click_unselectable_sub_destination():
     rail = NavigationRail(items=MENU_ITEMS, active=0, on_click=clicks.append)
     rail._handle_msg({"type": "click", "item": [1, 2]})
     assert rail.active == 0
-    assert clicks == [MENU_ITEMS[1]["items"][2]]
+    assert clicks == [MENU_ITEMS[1]["menu"][2]]
 
 
 def test_navigation_rail_sub_destination_value_syncs_active():
-    rail = NavigationRail(items=MENU_ITEMS, value=MENU_ITEMS[1]["items"][0])
-    assert rail.active == 1
+    rail = NavigationRail(items=MENU_ITEMS, value=MENU_ITEMS[1]["menu"][0])
+    assert rail.active == (1, 0)
+
+
+def test_navigation_rail_sub_destination_active_syncs_value():
+    rail = NavigationRail(items=MENU_ITEMS, active=(1, 0))
+    assert rail.value == MENU_ITEMS[1]["menu"][0]
+
+    rail.active = (1, 1)
+    assert rail.value is None
 
 
 DUPLICATE_ITEMS = [
     {"label": "Sales"},
-    {"label": "Dashboards", "items": [{"label": "Overview"}]},
-    {"label": "Reports", "items": [{"label": "Overview"}, {"label": "Sales"}]},
+    {"label": "Dashboards", "menu": [{"label": "Overview"}]},
+    {"label": "Reports", "menu": [{"label": "Overview"}, {"label": "Sales"}]},
 ]
 
 
@@ -140,28 +148,25 @@ def test_navigation_rail_click_sub_destination_equal_to_another_item(path):
     clicks = []
     rail = NavigationRail(items=DUPLICATE_ITEMS, active=0, on_click=clicks.append)
     rail._handle_msg({"type": "click", "item": list(path)})
-    sub = DUPLICATE_ITEMS[2]["items"][path[1]]
-    assert rail.active == 2
+    sub = DUPLICATE_ITEMS[2]["menu"][path[1]]
+    assert rail.active == path
     assert rail.value is sub
     assert clicks == [sub]
 
 
-def test_navigation_rail_setting_active_to_its_destination_keeps_sub_destination():
-    rail = NavigationRail(items=MENU_ITEMS, active=0)
-    rail._handle_msg({"type": "click", "item": [1, 0]})
-    rail.active = 1
-    assert rail.value == MENU_ITEMS[1]["items"][0]
+def test_navigation_rail_value_equal_to_active_sub_destination_keeps_path():
+    rail = NavigationRail(items=DUPLICATE_ITEMS, active=(2, 0))
+    rail.value = {"label": "Overview"}
+    assert rail.active == (2, 0)
 
 
-def test_navigation_rail_setting_active_elsewhere_replaces_sub_destination():
-    rail = NavigationRail(items=MENU_ITEMS, active=0)
-    rail._handle_msg({"type": "click", "item": [1, 0]})
-    rail.active = 0
-    assert rail.value == MENU_ITEMS[0]
+def test_navigation_rail_value_prefers_destination_over_sub_destination():
+    rail = NavigationRail(items=DUPLICATE_ITEMS, value={"label": "Sales"})
+    assert rail.active == 0
 
 
 @pytest.mark.parametrize("items", [
-    [MENU_ITEMS[0], dict(MENU_ITEMS[1], items=[])],
+    [MENU_ITEMS[0], dict(MENU_ITEMS[1], menu=[])],
     [MENU_ITEMS[0], "Reports"],
     [MENU_ITEMS[0]],
 ], ids=["shrunk", "not-a-menu", "removed"])
@@ -174,19 +179,30 @@ def test_navigation_rail_ignores_stale_sub_destination_click(items):
     assert clicks == []
 
 
-def test_navigation_rail_does_not_send_nested_sub_destination_items():
-    rail = NavigationRail(items=[{"label": "Reports", "items": [{"label": "Sales", "items": [{"label": "Q1"}]}]}])
+def test_navigation_rail_does_not_send_nested_menus():
+    rail = NavigationRail(items=[{"label": "Reports", "menu": [{"label": "Sales", "menu": [{"label": "Q1"}], "badge": 1}]}])
     items = rail._process_param_change({"items": rail.items})["items"]
-    assert items == [{"label": "Reports", "items": [{"label": "Sales"}]}]
+    assert items == [{"label": "Reports", "menu": [{"label": "Sales"}]}]
+
+
+def test_navigation_rail_update_sub_destination():
+    items = [MENU_ITEMS[0], dict(MENU_ITEMS[1])]
+    rail = NavigationRail(items=items)
+    rail.update_item(items[1]["menu"][0], label="Revenue")
+    assert rail.items[1]["menu"][0] == {"label": "Revenue", "icon": "show_chart"}
+    assert MENU_ITEMS[1]["menu"][0]["label"] == "Sales"
 
 
 SECTION_ITEMS = [
     {"label": "Home", "icon": "home"},
-    {"section": "Assets", "icon": "folder"},
-    {"label": "Chats", "icon": "chat"},
-    {"label": "Dashboards", "icon": "dashboard"},
-    {"section": "Data"},
-    {"label": "Data", "icon": "table_chart"},
+    {"label": "Assets", "icon": "folder", "items": [
+        {"label": "Chats", "icon": "chat"},
+        {"label": "Dashboards", "icon": "dashboard"},
+    ]},
+    {"label": "Data", "items": [
+        {"label": "Data", "icon": "table_chart"},
+        {"label": "Pages", "icon": "article", "menu": [{"label": "Sales"}, {"label": "Costs"}]},
+    ]},
     None,
     {"label": "Settings", "icon": "settings"},
 ]
@@ -198,15 +214,29 @@ def test_navigation_rail_sends_sections():
     assert items == SECTION_ITEMS
 
 
-def test_navigation_rail_active_with_sections_indexes_items():
-    rail = NavigationRail(items=SECTION_ITEMS, active=3)
-    assert rail.value == SECTION_ITEMS[3]
+def test_navigation_rail_does_not_send_nested_sections():
+    rail = NavigationRail(items=[{"label": "Assets", "badge": 2, "menu": [], "items": [
+        {"label": "Chats", "items": [{"label": "Old"}]},
+    ]}])
+    items = rail._process_param_change({"items": rail.items})["items"]
+    assert items == [{"label": "Assets", "items": [{"label": "Chats"}]}]
 
-    rail.active = 5
-    assert rail.value == SECTION_ITEMS[5]
 
-    rail.value = SECTION_ITEMS[7]
-    assert rail.active == 7
+def test_navigation_rail_active_with_sections_is_a_path():
+    rail = NavigationRail(items=SECTION_ITEMS, active=(1, 1))
+    assert rail.value == SECTION_ITEMS[1]["items"][1]
+
+    rail.active = (2, 0)
+    assert rail.value == SECTION_ITEMS[2]["items"][0]
+
+    rail.active = (2, 1, 1)
+    assert rail.value == {"label": "Costs"}
+
+    rail.value = SECTION_ITEMS[4]
+    assert rail.active == 4
+
+    rail.value = SECTION_ITEMS[1]["items"][0]
+    assert rail.active == (1, 0)
 
 
 def test_navigation_rail_section_is_never_the_value():
@@ -214,56 +244,77 @@ def test_navigation_rail_section_is_never_the_value():
     rail.active = 1
     assert rail.value is None
 
-    rail.value = {"section": "Assets", "icon": "folder"}
+    rail.active = 0
+    rail.value = SECTION_ITEMS[1]
     assert rail.active is None
 
 
 def test_navigation_rail_section_label_equal_to_a_destination():
     rail = NavigationRail(items=SECTION_ITEMS, value={"label": "Data", "icon": "table_chart"})
-    assert rail.active == 5
+    assert rail.active == (2, 0)
 
 
-def test_navigation_rail_click_with_sections():
+def test_navigation_rail_click_in_section():
     clicks = []
     rail = NavigationRail(items=SECTION_ITEMS, on_click=clicks.append)
-    rail._handle_msg({"type": "click", "item": 2})
-    assert rail.active == 2
-    assert rail.value == SECTION_ITEMS[2]
-    assert clicks == [SECTION_ITEMS[2]]
+    rail._handle_msg({"type": "click", "item": [1, 1]})
+    assert rail.active == (1, 1)
+    assert rail.value == SECTION_ITEMS[1]["items"][1]
+    assert clicks == [SECTION_ITEMS[1]["items"][1]]
+
+
+def test_navigation_rail_click_menu_in_section():
+    clicks = []
+    rail = NavigationRail(items=SECTION_ITEMS, active=0, on_click=clicks.append)
+    pages = SECTION_ITEMS[2]["items"][1]
+    rail._handle_msg({"type": "click", "item": [2, 1]})
+    assert rail.active == 0
+    assert clicks == [pages]
+
+    rail._handle_msg({"type": "click", "item": [2, 1, 1]})
+    assert rail.active == (2, 1, 1)
+    assert rail.value is pages["menu"][1]
+    assert clicks[-1] is pages["menu"][1]
 
 
 def test_navigation_rail_ignores_click_on_section():
     clicks = []
     rail = NavigationRail(items=SECTION_ITEMS, active=0, on_click=clicks.append)
     rail._handle_msg({"type": "click", "item": 1})
+    rail._handle_msg({"type": "click", "item": [1, 5]})
     assert rail.active == 0
     assert clicks == []
 
 
-def test_navigation_rail_none_section_is_a_destination():
-    rail = NavigationRail(items=[{"label": "Home", "section": None}])
+def test_navigation_rail_none_items_is_a_destination():
+    rail = NavigationRail(items=[{"label": "Home", "items": None}])
     assert not rail._is_section(rail.items[0])
     rail.active = 0
-    assert rail.value == {"label": "Home", "section": None}
+    assert rail.value == {"label": "Home", "items": None}
 
 
 def test_navigation_rail_update_section():
     items = list(SECTION_ITEMS)
-    rail = NavigationRail(items=items, active=3)
-    rail.update_item(items[1], section="Library", icon="book")
-    assert rail.items[1] == {"section": "Library", "icon": "book"}
-    assert rail.items[4] == {"section": "Data"}
-    assert rail.active == 3
-    assert rail.value == SECTION_ITEMS[3]
+    rail = NavigationRail(items=items, active=(1, 1))
+    rail.update_item(items[1], label="Library", icon="book")
+    assert rail.items[1]["label"] == "Library"
+    assert rail.items[1]["icon"] == "book"
+    assert rail.items[1]["items"] == SECTION_ITEMS[1]["items"]
+    assert rail.items[2] is SECTION_ITEMS[2]
+    assert rail.active == (1, 1)
+    assert rail.value == SECTION_ITEMS[1]["items"][1]
+
+
+def test_navigation_rail_update_destination_in_section_keeps_selection():
+    rail = NavigationRail(items=SECTION_ITEMS, active=(1, 0))
+    rail.update_item(SECTION_ITEMS[1]["items"][0], badge=3)
+    assert rail.items[1]["items"][0]["badge"] == 3
+    assert "badge" not in SECTION_ITEMS[1]["items"][0]
+    rail.value = rail.items[1]["items"][0]
+    assert rail.active == (1, 0)
 
 
 def test_navigation_rail_update_section_not_in_items():
     rail = NavigationRail(items=SECTION_ITEMS)
     with pytest.raises(ValueError):
-        rail.update_item({"section": "Assets", "icon": "folder"}, section="Library")
-
-
-def test_navigation_rail_section_object_is_never_the_value():
-    rail = NavigationRail(items=SECTION_ITEMS, active=0)
-    rail.value = SECTION_ITEMS[1]
-    assert rail.active is None
+        rail.update_item({"label": "Assets", "items": []}, label="Library")
