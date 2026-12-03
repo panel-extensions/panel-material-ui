@@ -1,8 +1,12 @@
 import gc
 
+import pytest
+
 from bokeh.document import Document
+from panel.theme.base import Design
 
 from panel_material_ui.notifications import MuiNotification, NotificationArea
+from panel_material_ui.theme import MaterialDesign
 
 
 def _payload(area, exclude=None):
@@ -55,3 +59,11 @@ def test_notification_area_clear_assigned_notifications():
     area.clear()
     assert area.notifications == []
     assert area._notification_watchers == {}
+
+
+@pytest.mark.skipif(
+    not hasattr(Design, '_notification_area'),
+    reason='Panel cannot select the notification area by design'
+)
+def test_material_design_declares_notification_area():
+    assert MaterialDesign._notification_area is NotificationArea
