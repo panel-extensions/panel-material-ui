@@ -154,6 +154,17 @@ class MaterialNamedListLike(MaterialLayout, NamedListLike):
         #        replaced by watch precedence support in param
         self.param.watchers['objects']['value'].reverse()
 
+    @property
+    def names(self) -> list[str | None]:
+        """
+        The names (e.g. tab or section titles) of the objects, in order.
+
+        An entry is None when its header was supplied as a component
+        rather than a string. Returns a copy, so mutating it does not
+        change the layout.
+        """
+        return list(self._names)
+
     def _update_items(self, objects, headers, names, **params) -> None:
         # Updating the names and headers in the same batch as the objects
         # ensures they are validated and synced in a single update.

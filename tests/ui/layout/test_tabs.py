@@ -281,7 +281,7 @@ def test_tabs_closable_duplicate_object(page):
     expect(page.locator('.MuiTab-root')).to_have_count(3)
     page.locator('.MuiTab-root >> nth=2 >> span:has-text("✕")').click()
 
-    wait_until(lambda: widget._names == ["A", "B"], page)
+    wait_until(lambda: widget.names == ["A", "B"], page)
     expect(page.locator('.MuiTab-root')).to_have_count(2)
     assert widget.active == 1
 
