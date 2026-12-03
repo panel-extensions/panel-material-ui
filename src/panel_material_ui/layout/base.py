@@ -154,6 +154,31 @@ class MaterialNamedListLike(MaterialLayout, NamedListLike):
         #        replaced by watch precedence support in param
         self.param.watchers['objects']['value'].reverse()
 
+    @property
+    def labels(self) -> tuple[str | None, ...]:
+        """
+        The labels (e.g. tab or section titles) of the objects, in order.
+
+        An entry is None when its header was supplied as a component
+        rather than a string. Assign a sequence with one label per object
+        to relabel them in place; a None entry keeps a component header.
+        """
+        return tuple(self._names)
+
+    @labels.setter
+    def labels(self, labels: Iterable[str | None]) -> None:
+        labels = list(labels)
+        if len(labels) != len(self):
+            raise ValueError(
+                f'{type(self).__name__} has {len(self)} objects, but '
+                f'{len(labels)} labels were supplied.'
+            )
+        headers = [*self._headers, *([None] * (len(self) - len(self._headers)))]
+        self[:] = [
+            (header if label is None and header is not None else label, obj)
+            for label, header, obj in zip(labels, headers, self.objects, strict=True)
+        ]
+
     def _update_items(self, objects, headers, names, **params) -> None:
         # Updating the names and headers in the same batch as the objects
         # ensures they are validated and synced in a single update.

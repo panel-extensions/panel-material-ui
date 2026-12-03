@@ -52,7 +52,7 @@ def test_tabs_pop_shifts_active():
     assert tabs.active == 2
     tabs.pop(2)
     assert tabs.active == 2
-    assert tabs._names == ["T0", "T2", "T4"]
+    assert tabs.labels == ("T0", "T2", "T4")
     tabs.pop()
     assert tabs.active == 1
     tabs.remove(tabs[0])
@@ -81,7 +81,7 @@ def test_named_layout_objects_assignment_remaps_headers():
     acc.objects = [p2, p1]
     assert len(acc._headers) == 2
     assert acc._headers[0] is not header and acc._headers[1] is header
-    assert acc._names[0] == p2.name and acc._names[1] is None
+    assert acc.labels == (p2.name, None)
 
 
 def test_tabs_pop_shifts_disabled():
@@ -119,4 +119,47 @@ def test_tabs_close_msg_pops_duplicate_by_index(document, comm):
     tabs = Tabs(("A", shared), ("B", "b"), ("C", shared), closable=True)
     model = tabs.get_root(document, comm)
     tabs._handle_msg({'type': 'close', 'id': model.data.objects[2].id, 'index': 2})
-    assert tabs._names == ["A", "B"]
+    assert tabs.labels == ("A", "B")
+
+
+@pytest.mark.parametrize("layout", [Accordion, Tabs])
+def test_named_layout_labels_follow_mutations(layout):
+    obj = layout(("A", "a"), ("B", "b"))
+    assert obj.labels == ("A", "B")
+
+    obj.append(("C", "c"))
+    obj.insert(0, ("Z", "z"))
+    obj[1] = ("Y", "y")
+    obj.pop(2)
+    obj.reverse()
+    assert obj.labels == ("C", "Y", "Z")
+
+
+@pytest.mark.parametrize("layout", [Accordion, Tabs])
+def test_named_layout_set_labels(layout, document, comm):
+    obj = layout(("A", "a"), ("B", "b"))
+    objects = obj.objects
+    model = obj.get_root(document, comm)
+
+    obj.labels = ["X", "Y"]
+
+    assert obj.labels == ("X", "Y")
+    assert obj.objects == objects
+    assert model.data._names == ["X", "Y"]
+
+
+def test_named_layout_set_labels_keeps_component_header():
+    header = Typography("Header")
+    acc = Accordion((header, Column("c1")), ("B", "b"))
+
+    acc.labels = [None, "Y"]
+
+    assert acc._headers[0] is header
+    assert acc.labels == (None, "Y")
+
+
+def test_named_layout_set_labels_length_mismatch():
+    tabs = Tabs(("A", "a"), ("B", "b"))
+    with pytest.raises(ValueError):
+        tabs.labels = ["X"]
+    assert tabs.labels == ("A", "B")
