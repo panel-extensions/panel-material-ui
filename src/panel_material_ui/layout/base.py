@@ -162,6 +162,8 @@ class MaterialNamedListLike(MaterialLayout, NamedListLike):
         An entry is None when its header was supplied as a component
         rather than a string. Returns a copy, so mutating it does not
         change the layout.
+        To rename an object assign it with a new name, e.g.
+        ``layout[0] = ('New name', layout[0])``.
         """
         return list(self._names)
 
