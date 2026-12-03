@@ -155,16 +155,15 @@ class MaterialNamedListLike(MaterialLayout, NamedListLike):
         self.param.watchers['objects']['value'].reverse()
 
     @property
-    def labels(self) -> list[str | None]:
+    def labels(self) -> tuple[str | None, ...]:
         """
         The labels (e.g. tab or section titles) of the objects, in order.
 
         An entry is None when its header was supplied as a component
-        rather than a string. Returns a copy, so mutating it does not
-        change the layout. Assign a list with one label per object to
-        relabel them in place; a None entry keeps a component header.
+        rather than a string. Assign a sequence with one label per object
+        to relabel them in place; a None entry keeps a component header.
         """
-        return list(self._names)
+        return tuple(self._names)
 
     @labels.setter
     def labels(self, labels: Iterable[str | None]) -> None:
