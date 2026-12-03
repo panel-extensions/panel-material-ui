@@ -1,5 +1,38 @@
 # Release Notes
 
+## Version 0.18.0
+
+Panel Material UI 0.18.0 adds [`NavigationRail`](https://panel-material-ui.holoviz.org/reference/menus/NavigationRail.html), a Material 3 navigation rail with labelled destinations, badges, sections and per-destination menus, designed for `Page(rail=...)`. It also makes layouts behave more predictably: `align` on children is respected on first render, `Dialog`, `Popup` and `Backdrop` no longer take up space in the layout they are declared in, and floating outlined labels no longer overlap whatever sits above a widget. Notifications can be positioned in the center of the screen, plots in a `Page` keep explicit Bokeh styles, and dark mode buttons hover correctly. A few of these changes alter layouts you may notice, so they are listed first.
+
+Many thanks to @TheoMathurin and @MarcSkovMadsen for reporting the issues fixed in this release, and to the contributors to this release: @philippjfr, @YashAnand69 and @prabhushreyas.
+
+### 📦 Compatibility & Dependency Updates
+
+* Labelled outlined widgets such as [`Select`](https://panel-material-ui.holoviz.org/reference/widgets/Select.html), [`TextInput`](https://panel-material-ui.holoviz.org/reference/widgets/TextInput.html), [`DatePicker`](https://panel-material-ui.holoviz.org/reference/widgets/DatePicker.html) and [`AutocompleteInput`](https://panel-material-ui.holoviz.org/reference/widgets/AutocompleteInput.html) reserve room for their floating label, which floats 9px above the input box, so it no longer runs into the Page header or a tab bar above them. The widget's top margin counts towards that room, so with the default `(5, 10)` margin they are 4px taller, and with a top margin of 9px or more their size is unchanged ([#859](https://github.com/panel-extensions/panel-material-ui/pull/859), [#863](https://github.com/panel-extensions/panel-material-ui/pull/863))
+* [`Dialog`](https://panel-material-ui.holoviz.org/reference/layouts/Dialog.html) (and so `pn.ui.Modal`), [`Popup`](https://panel-material-ui.holoviz.org/reference/layouts/Popup.html) and `Backdrop` no longer take part in the layout they are declared in. They used to take a share of a stretching `Row` and pass their contents' minimum width on to the parent, so a closed modal could widen a sidebar ([#860](https://github.com/panel-extensions/panel-material-ui/pull/860))
+* With Panel 1.11.3 or later, the Material notification area is chosen through `MaterialDesign` instead of replacing Panel's global notification area class on import, so classic apps served in the same process keep Panel's own notifications ([#857](https://github.com/panel-extensions/panel-material-ui/pull/857))
+
+### 🆕 New Components
+
+* [`NavigationRail`](https://panel-material-ui.holoviz.org/reference/menus/NavigationRail.html) renders destinations as Material 3 rail buttons, with the icon in a pill above the label, an active state, badges that update with the items, dividers and a spacer. It is designed for `Page(rail=...)` and switches to a wide layout in the `Page` drawer on small screens. Destinations can be grouped into labelled sections, and a destination with `items` opens a menu of sub-destinations that the app can fill as it opens ([#852](https://github.com/panel-extensions/panel-material-ui/pull/852), [#861](https://github.com/panel-extensions/panel-material-ui/pull/861), [#862](https://github.com/panel-extensions/panel-material-ui/pull/862))
+
+### 🔧 Enhancements
+
+* Add a `labels` property to [`Tabs`](https://panel-material-ui.holoviz.org/reference/layouts/Tabs.html) and [`Accordion`](https://panel-material-ui.holoviz.org/reference/layouts/Accordion.html) that returns the tab or section titles in order, with `None` for headers given as components, and can be assigned to relabel them ([#864](https://github.com/panel-extensions/panel-material-ui/pull/864))
+* Support the `center-left`, `center-center` and `center-right` [notification](https://panel-material-ui.holoviz.org/reference/global/Notifications.html) positions, which used to shoot across the screen and vanish ([#856](https://github.com/panel-extensions/panel-material-ui/pull/856))
+
+### 🐛 Bug Fixes
+
+* Respect `align` on the children of `Row`, `Column` and the other Material layouts on first render instead of only after a later relayout ([#851](https://github.com/panel-extensions/panel-material-ui/pull/851))
+* Keep explicit Bokeh styles and the styles set in a custom `doc.theme` when a [`Page`](https://panel-material-ui.holoviz.org/reference/page/Page.html) themes a plot, match theme entries by subclass, and stop the themed values from being synced back to the figure, which froze a re-rendered plot in the theme it last had ([#858](https://github.com/panel-extensions/panel-material-ui/pull/858))
+* Keep the temporary drawers of an inline [`Page`](https://panel-material-ui.holoviz.org/reference/page/Page.html) inside it, which made pages embedding one, such as the `Page` reference page, scroll to the bottom on load and on every click ([#846](https://github.com/panel-extensions/panel-material-ui/pull/846))
+* Stop default-colored text and outlined buttons from hovering as a near-white square in dark mode ([#853](https://github.com/panel-extensions/panel-material-ui/pull/853), [#854](https://github.com/panel-extensions/panel-material-ui/pull/854))
+* Restore the size of a [`Drawer`](https://panel-material-ui.holoviz.org/reference/layouts/Drawer.html) switched back from `temporary` to an inline variant, which left a blank strip ([#853](https://github.com/panel-extensions/panel-material-ui/pull/853))
+
+### 📚 Documentation
+
+* Explain where the logo, site name and title of a [`Page`](https://panel-material-ui.holoviz.org/reference/page/Page.html) link to and how to use `site_url` ([#850](https://github.com/panel-extensions/panel-material-ui/pull/850))
+
 ## Version 0.17.0
 
 Panel Material UI 0.17.0 makes the components faster and sturdier under load. Streaming into a chat, constructing and updating widgets, large option lists, dynamic tabs and dark mode switches cost a fraction of what they did, `Page` and `NotificationArea` no longer leak, the theme is tracked per session, `Select` supports an integer `size` for a scrollable list like `pn.widgets.Select`, classic `DataFrame` and Markdown tables match MUI tables, and the new `Fullscreen` wrapper and `Reveal` utility let any component take over the screen and point users at elements on the page. Many edge cases in inputs, sliders, pickers, uploads, chat and layouts are fixed as well. Several of these changes alter behaviour you may notice, so they are listed first.
