@@ -155,17 +155,30 @@ class MaterialNamedListLike(MaterialLayout, NamedListLike):
         self.param.watchers['objects']['value'].reverse()
 
     @property
-    def names(self) -> list[str | None]:
+    def labels(self) -> list[str | None]:
         """
-        The names (e.g. tab or section titles) of the objects, in order.
+        The labels (e.g. tab or section titles) of the objects, in order.
 
         An entry is None when its header was supplied as a component
         rather than a string. Returns a copy, so mutating it does not
-        change the layout.
-        To rename an object assign it with a new name, e.g.
-        ``layout[0] = ('New name', layout[0])``.
+        change the layout. Assign a list with one label per object to
+        relabel them in place; a None entry keeps a component header.
         """
         return list(self._names)
+
+    @labels.setter
+    def labels(self, labels: Iterable[str | None]) -> None:
+        labels = list(labels)
+        if len(labels) != len(self):
+            raise ValueError(
+                f'{type(self).__name__} has {len(self)} objects, but '
+                f'{len(labels)} labels were supplied.'
+            )
+        headers = [*self._headers, *([None] * (len(self) - len(self._headers)))]
+        self[:] = [
+            (header if label is None and header is not None else label, obj)
+            for label, header, obj in zip(labels, headers, self.objects, strict=True)
+        ]
 
     def _update_items(self, objects, headers, names, **params) -> None:
         # Updating the names and headers in the same batch as the objects
