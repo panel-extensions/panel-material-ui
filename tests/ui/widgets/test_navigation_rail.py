@@ -85,10 +85,10 @@ def test_navigation_rail_in_page(page, dark):
     nav = page.locator("nav.rail")
     settings = nav.get_by_role("button", name="Settings")
     expect(settings).to_be_visible()
-    nav_box = nav.bounding_box()
     settings_box = settings.bounding_box()
-    # The spacer pushes Settings to the bottom of the rail.
-    assert nav_box["y"] + nav_box["height"] - (settings_box["y"] + settings_box["height"]) < 24
+    # The spacer pushes Settings to the bottom of the rail, just above the collapse button.
+    collapse_box = nav.locator(".rail-collapse").bounding_box()
+    assert 0 <= collapse_box["y"] - (settings_box["y"] + settings_box["height"]) < 24
 
     pill = nav.locator(".pmui-rail-item.active .pmui-rail-pill")
     idle = nav.locator(".pmui-rail-item:not(.active) .pmui-rail-pill").first
@@ -358,10 +358,10 @@ def test_navigation_rail_sections_in_page(page, dark):
     expect(nav.get_by_role("group", name="Assets")).to_be_visible()
     settings = nav.get_by_role("button", name="Settings")
     expect(settings).to_be_visible()
-    nav_box = nav.bounding_box()
     settings_box = settings.bounding_box()
-    # The spacer still pushes Settings to the bottom of the rail.
-    assert nav_box["y"] + nav_box["height"] - (settings_box["y"] + settings_box["height"]) < 24
+    # The spacer still pushes Settings to the bottom of the rail, just above the collapse button.
+    collapse_box = nav.locator(".rail-collapse").bounding_box()
+    assert 0 <= collapse_box["y"] - (settings_box["y"] + settings_box["height"]) < 24
     # The labels are only exposed to assistive technology.
     assert nav.locator(".pmui-rail-section-label").first.bounding_box()["width"] <= 1
 

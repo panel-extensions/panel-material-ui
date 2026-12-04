@@ -11,6 +11,8 @@ import MenuOpenIcon from "@mui/icons-material/MenuOpen";
 import DarkMode from "@mui/icons-material/DarkMode";
 import LightMode from "@mui/icons-material/LightMode";
 import TocIcon from "@mui/icons-material/Toc";
+import KeyboardDoubleArrowLeftIcon from "@mui/icons-material/KeyboardDoubleArrowLeft";
+import KeyboardDoubleArrowRightIcon from "@mui/icons-material/KeyboardDoubleArrowRight";
 import Tooltip from "@mui/material/Tooltip";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import {styled, useTheme} from "@mui/material/styles";
@@ -65,6 +67,8 @@ const PAGE_HEADER_ICON_SX = {
     "100%": {transform: "scale(1)"}
   }
 }
+const PAGE_RAIL_COLLAPSE_SX = {display: "flex", justifyContent: "center", flexShrink: 0, py: 1}
+const RAIL_SHORTCUT = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "\u2318\\" : "Ctrl+\\"
 const PAGE_DRAWER_RESIZE_HANDLE_SX = {
   position: "absolute",
   top: 0,
@@ -161,6 +165,8 @@ export function render({model, view}) {
   const [dark_theme, setDarkTheme] = model.useState("dark_theme")
   const [logo] = model.useState("logo")
   const [open, setOpen] = model.useState("sidebar_open")
+  const [rail_open, setRailOpen] = model.useState("rail_open")
+  const [rail_collapse_button] = model.useState("rail_collapse_button")
   const [rail_width] = model.useState("rail_width")
   const [sidebar_resizable] = model.useState("sidebar_resizable")
   const [sidebar_width, setSidebarWidth] = model.useState("sidebar_width")
@@ -219,6 +225,42 @@ export function render({model, view}) {
   const drawer_variant = variant === "auto" ? (isMobile ? "temporary": "persistent") : variant
   const context_drawer_variant = contextbar_variant === "auto" ? (isMobile ? "temporary" : "persistent") : contextbar_variant
 
+  const rail_id = `pmui-rail-${view.model.id}`
+  const collapseRef = React.useRef(null)
+  const expandRef = React.useRef(null)
+  const railRef = React.useRef(null)
+  const refocus = React.useRef(false)
+  const toggleRail = (from_button) => {
+    const active = railRef.current?.getRootNode().activeElement
+    const focus_lost = rail_open ? railRef.current?.contains(active) : active != null && active === expandRef.current
+    refocus.current = from_button || Boolean(focus_lost)
+    setRailOpen(!rail_open)
+  }
+  // Hiding the focused button (or the rail around the focus) would drop focus
+  // to the body, so it moves to the button that takes its place.
+  React.useEffect(() => {
+    if (!refocus.current) { return }
+    refocus.current = false
+    const target = rail_open ? collapseRef.current : expandRef.current
+    target?.focus({preventScroll: true})
+  }, [rail_open])
+  // A served Page is the app, so the shortcut works from anywhere; an inline
+  // Page shares the document with other outputs and only reacts while it has
+  // focus.
+  React.useEffect(() => {
+    const target = fullscreen ? document : root
+    if (!rail_docked || target == null) { return }
+    const onKeyDown = (e) => {
+      if (e.defaultPrevented || e.repeat || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) { return }
+      if (e.key === "\\" || e.code === "Backslash") {
+        e.preventDefault()
+        toggleRail(false)
+      }
+    }
+    target.addEventListener("keydown", onKeyDown)
+    return () => target.removeEventListener("keydown", onKeyDown)
+  }, [rail_docked, rail_open, fullscreen, root])
+
   const toolbarSx = busy_indicator === "linear" ? PAGE_BUSY_TOOLBAR_SX : undefined
   const pageRootSx = React.useMemo(() => {
     const root = fullscreen ? PAGE_ROOT_SX : PAGE_INLINE_ROOT_SX
@@ -241,18 +283,34 @@ export function render({model, view}) {
       overflowX: "hidden",
     },
   }), [sidebar_width, fullscreen, drawer_variant])
-  const railSx = React.useMemo(() => ({
-    display: "flex",
-    flexDirection: "column",
-    flexShrink: 0,
-    width: rail_width,
-    height: drawerHeight,
-    boxSizing: "border-box",
-    bgcolor: "background.paper",
-    borderRight: 1,
-    borderColor: "divider",
-    overflowX: "hidden",
-  }), [rail_width, drawerHeight])
+  // A hidden rail stays mounted, so its components keep their state, and
+  // shrinks to nothing the way a persistent sidebar slides away. Visibility
+  // flips once it has shrunk, so its buttons can't be tabbed to meanwhile.
+  // Clipping rather than hiding the overflow keeps it from being a scroll
+  // container, which the browser would scroll sideways while it shrinks to keep
+  // the focused item in view, leaving the reopened rail offset.
+  const railSx = React.useMemo(() => {
+    const easing = rail_open ? theme.transitions.easing.easeOut : theme.transitions.easing.sharp
+    const duration = rail_open ? theme.transitions.duration.enteringScreen : theme.transitions.duration.leavingScreen
+    return {
+      display: "flex",
+      flexDirection: "column",
+      flexShrink: 0,
+      width: rail_open ? rail_width : 0,
+      height: drawerHeight,
+      boxSizing: "border-box",
+      bgcolor: "background.paper",
+      borderRight: rail_open ? 1 : 0,
+      borderColor: "divider",
+      overflowX: "clip",
+      visibility: rail_open ? "visible" : "hidden",
+      transition: [
+        theme.transitions.create("width", {easing, duration}),
+        `visibility 0ms linear ${rail_open ? 0 : duration}ms`,
+      ].join(", "),
+      "& > *": {minWidth: rail_width},
+    }
+  }, [rail_open, rail_width, drawerHeight, theme])
   const contextDrawerSx = React.useMemo(() => {
     const temporary = context_drawer_variant === "temporary"
     return {
@@ -583,13 +641,29 @@ export function render({model, view}) {
     <Box ref={setRoot} className={`mui-${color_scheme}`} sx={pageRootSx}>
       <AppBar position={fullscreen ? "fixed" : "absolute"} color={paper_header ? "inherit" : "primary"} className="header" sx={appBarSx}>
         <Toolbar sx={appBarToolbarSx}>
+          {(rail_docked && !rail_open) &&
+            <Tooltip enterDelay={500} title={`Show navigation (${RAIL_SHORTCUT})`}>
+              <IconButton
+                ref={expandRef}
+                color="inherit"
+                aria-label="Show navigation"
+                aria-expanded={false}
+                aria-controls={rail_id}
+                onClick={() => toggleRail(true)}
+                edge="start"
+                sx={PAGE_HEADER_ICON_SX}
+              >
+                <KeyboardDoubleArrowRightIcon />
+              </IconButton>
+            </Tooltip>
+          }
           {(has_drawer && drawer_variant !== "permanent") &&
             <Tooltip enterDelay={500} title={open ? "Close drawer" : "Open drawer"}>
               <IconButton
                 color="inherit"
                 aria-label={open ? "Close drawer" : "Open drawer"}
                 onClick={() => setOpen(!open)}
-                edge="start"
+                edge={rail_docked && !rail_open ? false : "start"}
                 sx={PAGE_HEADER_ICON_SX}
                 style={{"--pmui-header-menu-animation": highlight ? "pulse 300ms ease-out" : "none"}}
               >
@@ -681,13 +755,31 @@ export function render({model, view}) {
         }
       </AppBar>
       {rail_docked &&
-      <Box component="nav" className="rail" sx={railSx}>
+      <Box ref={railRef} component="nav" id={rail_id} className="rail" sx={railSx} aria-hidden={!rail_open}>
         <Toolbar sx={toolbarSx}>
           <Typography variant="h5">&nbsp;</Typography>
         </Toolbar>
         <Box sx={PAGE_RAIL_CONTENT_SX}>
           {render_rail()}
         </Box>
+        {rail_collapse_button && <>
+          <Divider />
+          <Box className="rail-collapse" sx={PAGE_RAIL_COLLAPSE_SX}>
+            <Tooltip enterDelay={500} placement="right" title={`Collapse navigation (${RAIL_SHORTCUT})`}>
+              <IconButton
+                ref={collapseRef}
+                size="small"
+                aria-label="Collapse navigation"
+                aria-expanded={rail_open}
+                aria-controls={rail_id}
+                onClick={() => toggleRail(true)}
+                sx={{color: "text.secondary"}}
+              >
+                <KeyboardDoubleArrowLeftIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
+        </>}
       </Box>}
       {drawer &&
       <Box
