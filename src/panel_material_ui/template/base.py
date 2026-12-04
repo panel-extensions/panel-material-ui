@@ -180,7 +180,9 @@ class Page(MaterialComponent, ResourceComponent):
         collapse it, giving its width back to the page, and a button at the
         left of the header shows it again. Below 'sm' the rail is part of the
         sidebar drawer and this has no effect. Watch it to remember a user's
-        choice.""")
+        choice. A served Page takes the shortcut from anywhere, an inline one
+        only while focus is inside it. On layouts that type \\ with
+        AltGr/Option the shortcut is the key left of Enter instead.""")
 
     rail_width = param.Integer(default=80, bounds=(0, None), doc="Width of the navigation rail.")
 

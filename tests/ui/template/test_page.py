@@ -668,12 +668,82 @@ def test_page_rail_toggled_with_the_keyboard_shortcut(page, modifier):
     serve_component(page, pg)
 
     expect(page.locator("nav.rail")).to_have_css("width", "80px")
+    # Shift (or Alt) with the shortcut is left alone; the real toggle after it
+    # orders the check.
+    page.keyboard.press(f"{modifier}+Shift+Backslash")
     page.keyboard.press(f"{modifier}+Backslash")
     wait_until(lambda: not pg.rail_open, page)
     expect(page.locator("nav.rail")).to_have_css("width", "0px")
     page.keyboard.press(f"{modifier}+Backslash")
     wait_until(lambda: pg.rail_open, page)
     expect(page.locator("nav.rail")).to_have_css("width", "80px")
+
+
+def test_page_rail_shortcut_held_down_toggles_once(page):
+    from panel_material_ui.widgets import NavigationRail
+    pg = Page(main=[pn.pane.Markdown("# Main")], rail=[NavigationRail(items=NAV_ITEMS)])
+
+    serve_component(page, pg)
+
+    expect(page.locator("nav.rail")).to_have_css("width", "80px")
+    page.keyboard.down("Control")
+    page.keyboard.down("Backslash")
+    page.keyboard.down("Backslash")
+    page.keyboard.up("Backslash")
+    page.keyboard.up("Control")
+    wait_until(lambda: not pg.rail_open, page)
+    page.wait_for_timeout(300)
+    assert not pg.rail_open
+
+
+def test_page_inline_rail_shortcut_only_toggles_the_focused_page(page):
+    from panel_material_ui.widgets import NavigationRail
+    first = Page(main=[pn.pane.Markdown("# First")], rail=[NavigationRail(items=NAV_ITEMS)], height=300)
+    second = Page(main=[pn.pane.Markdown("# Second")], rail=[NavigationRail(items=NAV_ITEMS)], height=300)
+    text = pn.widgets.TextInput(placeholder="Outside")
+    layout = pn.Column(text, first, second, sizing_mode="stretch_width")
+
+    serve_component(page, layout)
+
+    rails = page.locator("nav.rail")
+    expect(rails).to_have_count(2)
+    expect(rails.nth(0)).to_have_css("width", "80px")
+    expect(rails.nth(1)).to_have_css("width", "80px")
+
+    # Focus outside both pages: the shortcut belongs to the document.
+    page.get_by_placeholder("Outside").focus()
+    page.keyboard.press("Control+Backslash")
+
+    rails.nth(0).get_by_role("button", name="Home").focus()
+    page.keyboard.press("Control+Backslash")
+    wait_until(lambda: not first.rail_open, page)
+    expect(rails.nth(0)).to_have_css("width", "0px")
+    assert second.rail_open
+    expect(rails.nth(1)).to_have_css("width", "80px")
+
+    # Focus moved to the first page's show button, so it reopens that rail.
+    page.keyboard.press("Control+Backslash")
+    wait_until(lambda: first.rail_open, page)
+    assert second.rail_open
+
+
+def test_page_rail_shortcut_handled_inside_the_page_is_left_alone(page):
+    from panel_material_ui.widgets import NavigationRail
+    text = pn.widgets.TextInput(placeholder="Editor")
+    pg = Page(main=[text], rail=[NavigationRail(items=NAV_ITEMS)])
+
+    serve_component(page, pg)
+
+    expect(page.locator("nav.rail")).to_have_css("width", "80px")
+    page.evaluate("""() => {
+        const prevent = (e) => { if (e.code === "Backslash" && e.composedPath()[0].tagName === "INPUT") { e.preventDefault() } }
+        window.addEventListener("keydown", prevent, {capture: true})
+    }""")
+    page.get_by_placeholder("Editor").focus()
+    page.keyboard.press("Control+Backslash")
+    page.get_by_role("button", name="Home").focus()
+    page.keyboard.press("Control+Backslash")
+    wait_until(lambda: not pg.rail_open, page)
 
 
 def test_page_rail_without_collapse_button(page):

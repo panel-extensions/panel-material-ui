@@ -244,31 +244,22 @@ export function render({model, view}) {
     const target = rail_open ? collapseRef.current : expandRef.current
     target?.focus({preventScroll: true})
   }, [rail_open])
-  // While the rail shrinks to zero width the browser scrolls its boxes to keep
-  // the focused item in view; reopened, the rail would stay scrolled sideways.
+  // A served Page is the app, so the shortcut works from anywhere; an inline
+  // Page shares the document with other outputs and only reacts while it has
+  // focus.
   React.useEffect(() => {
-    const rail = railRef.current
-    if (!rail_open || !rail) { return }
-    const reset = (root) => {
-      for (const el of root.querySelectorAll("*")) {
-        if (el.scrollLeft) { el.scrollLeft = 0 }
-        if (el.shadowRoot) { reset(el.shadowRoot) }
-      }
-    }
-    rail.scrollLeft = 0
-    reset(rail)
-  }, [rail_open])
-  React.useEffect(() => {
-    if (!rail_docked) { return }
+    const target = fullscreen ? document : root
+    if (!rail_docked || target == null) { return }
     const onKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "\\" || e.code === "Backslash")) {
+      if (e.defaultPrevented || e.repeat || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) { return }
+      if (e.key === "\\" || e.code === "Backslash") {
         e.preventDefault()
         toggleRail(false)
       }
     }
-    document.addEventListener("keydown", onKeyDown)
-    return () => document.removeEventListener("keydown", onKeyDown)
-  }, [rail_docked, rail_open])
+    target.addEventListener("keydown", onKeyDown)
+    return () => target.removeEventListener("keydown", onKeyDown)
+  }, [rail_docked, rail_open, fullscreen, root])
 
   const toolbarSx = busy_indicator === "linear" ? PAGE_BUSY_TOOLBAR_SX : undefined
   const pageRootSx = React.useMemo(() => {
@@ -295,6 +286,9 @@ export function render({model, view}) {
   // A hidden rail stays mounted, so its components keep their state, and
   // shrinks to nothing the way a persistent sidebar slides away. Visibility
   // flips once it has shrunk, so its buttons can't be tabbed to meanwhile.
+  // Clipping rather than hiding the overflow keeps it from being a scroll
+  // container, which the browser would scroll sideways while it shrinks to keep
+  // the focused item in view, leaving the reopened rail offset.
   const railSx = React.useMemo(() => {
     const easing = rail_open ? theme.transitions.easing.easeOut : theme.transitions.easing.sharp
     const duration = rail_open ? theme.transitions.duration.enteringScreen : theme.transitions.duration.leavingScreen
@@ -308,7 +302,7 @@ export function render({model, view}) {
       bgcolor: "background.paper",
       borderRight: rail_open ? 1 : 0,
       borderColor: "divider",
-      overflowX: "hidden",
+      overflowX: "clip",
       visibility: rail_open ? "visible" : "hidden",
       transition: [
         theme.transitions.create("width", {easing, duration}),
