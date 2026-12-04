@@ -169,12 +169,18 @@ class Page(MaterialComponent, ResourceComponent):
         items are rendered at the top of the sidebar drawer instead, opened
         from the header's menu button.""")
 
+    rail_collapse_button = param.Boolean(default=True, doc="""
+        Whether the navigation rail ends with a button that collapses it.
+        Turn it off to collapse the rail only from code or the Ctrl/Cmd+\\
+        shortcut.""")
+
     rail_open = param.Boolean(default=True, doc="""
         Whether the navigation rail is shown on screens at or above the 'sm'
-        breakpoint. The header's menu button toggles it there, and hiding the
-        rail gives its width back to the page; a sidebar next to the rail then
-        gets a toggle of its own. Below 'sm' the rail is part of the sidebar
-        drawer and this has no effect. Watch it to remember a user's choice.""")
+        breakpoint. The button at the bottom of the rail and Ctrl/Cmd+\\
+        collapse it, giving its width back to the page, and a button at the
+        left of the header shows it again. Below 'sm' the rail is part of the
+        sidebar drawer and this has no effect. Watch it to remember a user's
+        choice.""")
 
     rail_width = param.Integer(default=80, bounds=(0, None), doc="Width of the navigation rail.")
 

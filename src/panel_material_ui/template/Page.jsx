@@ -11,7 +11,8 @@ import MenuOpenIcon from "@mui/icons-material/MenuOpen";
 import DarkMode from "@mui/icons-material/DarkMode";
 import LightMode from "@mui/icons-material/LightMode";
 import TocIcon from "@mui/icons-material/Toc";
-import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
+import KeyboardDoubleArrowLeftIcon from "@mui/icons-material/KeyboardDoubleArrowLeft";
+import KeyboardDoubleArrowRightIcon from "@mui/icons-material/KeyboardDoubleArrowRight";
 import Tooltip from "@mui/material/Tooltip";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import {styled, useTheme} from "@mui/material/styles";
@@ -66,8 +67,8 @@ const PAGE_HEADER_ICON_SX = {
     "100%": {transform: "scale(1)"}
   }
 }
-// Mirrored so the panel in the icon sits on the left, like the sidebar.
-const PAGE_SIDEBAR_ICON_SX = {...PAGE_HEADER_ICON_SX, "& .MuiSvgIcon-root": {transform: "scaleX(-1)"}}
+const PAGE_RAIL_COLLAPSE_SX = {display: "flex", justifyContent: "center", flexShrink: 0, py: 1}
+const RAIL_SHORTCUT = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "\u2318\\" : "Ctrl+\\"
 const PAGE_DRAWER_RESIZE_HANDLE_SX = {
   position: "absolute",
   top: 0,
@@ -165,6 +166,7 @@ export function render({model, view}) {
   const [logo] = model.useState("logo")
   const [open, setOpen] = model.useState("sidebar_open")
   const [rail_open, setRailOpen] = model.useState("rail_open")
+  const [rail_collapse_button] = model.useState("rail_collapse_button")
   const [rail_width] = model.useState("rail_width")
   const [sidebar_resizable] = model.useState("sidebar_resizable")
   const [sidebar_width, setSidebarWidth] = model.useState("sidebar_width")
@@ -223,13 +225,36 @@ export function render({model, view}) {
   const drawer_variant = variant === "auto" ? (isMobile ? "temporary": "persistent") : variant
   const context_drawer_variant = contextbar_variant === "auto" ? (isMobile ? "temporary" : "persistent") : contextbar_variant
 
-  // On wide screens the menu button shows and hides the rail, and a sidebar
-  // next to it gets a toggle of its own.
-  const menu_toggles_rail = rail_docked
-  const sidebar_toggle = has_drawer && drawer_variant !== "permanent"
-  const menu_open = menu_toggles_rail ? rail_open : open
-  const toggleMenu = () => menu_toggles_rail ? setRailOpen(!rail_open) : setOpen(!open)
-  const menu_label = menu_toggles_rail ? (rail_open ? "Hide navigation" : "Show navigation") : (open ? "Close drawer" : "Open drawer")
+  const rail_id = `pmui-rail-${view.model.id}`
+  const collapseRef = React.useRef(null)
+  const expandRef = React.useRef(null)
+  const railRef = React.useRef(null)
+  const refocus = React.useRef(false)
+  const toggleRail = (from_button) => {
+    const active = railRef.current?.getRootNode().activeElement
+    const focus_lost = rail_open ? railRef.current?.contains(active) : active != null && active === expandRef.current
+    refocus.current = from_button || Boolean(focus_lost)
+    setRailOpen(!rail_open)
+  }
+  // Hiding the focused button (or the rail around the focus) would drop focus
+  // to the body, so it moves to the button that takes its place.
+  React.useEffect(() => {
+    if (!refocus.current) { return }
+    refocus.current = false
+    const target = rail_open ? collapseRef.current : expandRef.current
+    target?.focus()
+  }, [rail_open])
+  React.useEffect(() => {
+    if (!rail_docked) { return }
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "\\" || e.code === "Backslash")) {
+        e.preventDefault()
+        toggleRail(false)
+      }
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [rail_docked, rail_open])
 
   const toolbarSx = busy_indicator === "linear" ? PAGE_BUSY_TOOLBAR_SX : undefined
   const pageRootSx = React.useMemo(() => {
@@ -608,32 +633,33 @@ export function render({model, view}) {
     <Box ref={setRoot} className={`mui-${color_scheme}`} sx={pageRootSx}>
       <AppBar position={fullscreen ? "fixed" : "absolute"} color={paper_header ? "inherit" : "primary"} className="header" sx={appBarSx}>
         <Toolbar sx={appBarToolbarSx}>
-          {(menu_toggles_rail || sidebar_toggle) &&
-            <Tooltip enterDelay={500} title={menu_label}>
+          {(rail_docked && !rail_open) &&
+            <Tooltip enterDelay={500} title={`Show navigation (${RAIL_SHORTCUT})`}>
               <IconButton
+                ref={expandRef}
                 color="inherit"
-                aria-label={menu_label}
-                aria-expanded={menu_open}
-                onClick={toggleMenu}
+                aria-label="Show navigation"
+                aria-expanded={false}
+                aria-controls={rail_id}
+                onClick={() => toggleRail(true)}
                 edge="start"
                 sx={PAGE_HEADER_ICON_SX}
-                style={{"--pmui-header-menu-animation": highlight && !menu_toggles_rail ? "pulse 300ms ease-out" : "none"}}
               >
-                {menu_open ? <MenuOpenIcon/> : <MenuIcon />}
+                <KeyboardDoubleArrowRightIcon />
               </IconButton>
             </Tooltip>
           }
-          {(menu_toggles_rail && sidebar_toggle) &&
+          {(has_drawer && drawer_variant !== "permanent") &&
             <Tooltip enterDelay={500} title={open ? "Close drawer" : "Open drawer"}>
               <IconButton
                 color="inherit"
                 aria-label={open ? "Close drawer" : "Open drawer"}
-                aria-expanded={open}
                 onClick={() => setOpen(!open)}
-                sx={PAGE_SIDEBAR_ICON_SX}
+                edge={rail_docked && !rail_open ? false : "start"}
+                sx={PAGE_HEADER_ICON_SX}
                 style={{"--pmui-header-menu-animation": highlight ? "pulse 300ms ease-out" : "none"}}
               >
-                <ViewSidebarOutlinedIcon />
+                {open ? <MenuOpenIcon/> : <MenuIcon />}
               </IconButton>
             </Tooltip>
           }
@@ -721,13 +747,31 @@ export function render({model, view}) {
         }
       </AppBar>
       {rail_docked &&
-      <Box component="nav" className="rail" sx={railSx} aria-hidden={!rail_open}>
+      <Box ref={railRef} component="nav" id={rail_id} className="rail" sx={railSx} aria-hidden={!rail_open}>
         <Toolbar sx={toolbarSx}>
           <Typography variant="h5">&nbsp;</Typography>
         </Toolbar>
         <Box sx={PAGE_RAIL_CONTENT_SX}>
           {render_rail()}
         </Box>
+        {rail_collapse_button && <>
+          <Divider />
+          <Box className="rail-collapse" sx={PAGE_RAIL_COLLAPSE_SX}>
+            <Tooltip enterDelay={500} placement="right" title={`Collapse navigation (${RAIL_SHORTCUT})`}>
+              <IconButton
+                ref={collapseRef}
+                size="small"
+                aria-label="Collapse navigation"
+                aria-expanded={rail_open}
+                aria-controls={rail_id}
+                onClick={() => toggleRail(true)}
+                sx={{color: "text.secondary"}}
+              >
+                <KeyboardDoubleArrowLeftIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
+        </>}
       </Box>}
       {drawer &&
       <Box

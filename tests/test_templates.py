@@ -228,6 +228,7 @@ def test_page_header_color_and_rail_defaults():
     assert page.header_color == "primary"
     assert page.rail == []
     assert page.rail_open is True
+    assert page.rail_collapse_button is True
     assert page.rail_width == 80
 
 

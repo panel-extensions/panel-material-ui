@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 pytest.importorskip('playwright')
@@ -562,8 +564,12 @@ def test_page_rail_docked_on_wide_screens(page):
     expect(rail).to_have_css("width", "80px")
     expect(page.locator("main.main")).to_have_css("margin-left", "0px")
     assert page.locator("main.main").bounding_box()["x"] == 80
-    # The menu button toggles the rail; without a sidebar there is no drawer.
-    expect(page.locator('[aria-label="Hide navigation"]')).to_have_attribute("aria-expanded", "true")
+    # The rail ends with its collapse button and the header has no rail button
+    # while it is open; without a sidebar there is no drawer button either.
+    collapse = rail.get_by_role("button", name="Collapse navigation")
+    expect(collapse).to_have_attribute("aria-expanded", "true")
+    expect(collapse).to_have_attribute("aria-controls", rail.get_attribute("id"))
+    expect(page.locator('[aria-label="Show navigation"]')).to_have_count(0)
     expect(page.locator('[aria-label="Open drawer"]')).to_have_count(0)
     expect(page.locator('[aria-label="Close drawer"]')).to_have_count(0)
 
@@ -590,18 +596,22 @@ def test_page_rail_next_to_sidebar(page):
     # Rail items stay in the rail rather than also showing in the drawer.
     expect(sidebar).not_to_contain_text("Home")
 
-    # The menu button hides only the rail and the sidebar slides into its place.
-    page.locator('[aria-label="Hide navigation"]').click()
+    # Collapsing the rail leaves the sidebar open and it slides into its place;
+    # the header's show button sits left of the drawer button.
+    page.locator('[aria-label="Collapse navigation"]').click()
     wait_until(lambda: not pg.rail_open, page)
     wait_until(lambda: sidebar.bounding_box()["x"] == 0, page)
     assert pg.sidebar_open
-    page.locator('[aria-label="Close drawer"]').click()
+    show = page.locator('[aria-label="Show navigation"]')
+    drawer_button = page.locator('[aria-label="Close drawer"]')
+    assert show.bounding_box()["x"] < drawer_button.bounding_box()["x"]
+    drawer_button.click()
     wait_until(lambda: not pg.sidebar_open, page)
     assert not pg.rail_open
 
 
 @pytest.mark.parametrize("dark", [False, True])
-def test_page_rail_hidden_and_shown_with_the_menu_button(page, dark):
+def test_page_rail_collapsed_and_shown_with_its_buttons(page, dark):
     from panel_material_ui.widgets import NavigationRail
     pg = Page(
         main=[pn.pane.Markdown("# Main")],
@@ -617,21 +627,67 @@ def test_page_rail_hidden_and_shown_with_the_menu_button(page, dark):
     expect(rail).to_have_css("width", "80px")
     expect(page.locator(f".mui-{'dark' if dark else 'light'}").first).to_be_visible()
 
-    page.locator('[aria-label="Hide navigation"]').click()
+    # The collapse button is the rail's last item, below Settings.
+    collapse = rail.get_by_role("button", name="Collapse navigation")
+    settings = rail.get_by_role("button", name="Settings")
+    assert collapse.bounding_box()["y"] > settings.bounding_box()["y"]
+    collapse.hover()
+    expect(page.get_by_role("tooltip")).to_have_text(re.compile(r"^Collapse navigation \((Ctrl\+|\u2318)\\\)$"))
+
+    collapse.click()
     wait_until(lambda: not pg.rail_open, page)
     # The page gets the rail's width back, and the rail can't be tabbed into.
     wait_until(lambda: main.bounding_box()["x"] == 0, page)
     expect(rail).to_have_css("width", "0px")
     expect(rail).to_have_css("visibility", "hidden")
     expect(rail).to_have_attribute("aria-hidden", "true")
-    toggle = page.locator('[aria-label="Show navigation"]')
-    expect(toggle).to_have_attribute("aria-expanded", "false")
+    show = page.locator('[aria-label="Show navigation"]')
+    expect(show).to_have_attribute("aria-expanded", "false")
+    expect(show).to_have_attribute("aria-controls", rail.get_attribute("id"))
+    expect(show).to_be_focused()
+    assert show.bounding_box()["x"] < 40
 
-    toggle.click()
+    show.click()
     wait_until(lambda: pg.rail_open, page)
     wait_until(lambda: main.bounding_box()["x"] == 80, page)
     expect(rail).to_have_css("visibility", "visible")
-    expect(rail.get_by_role("button", name="Settings")).to_be_visible()
+    expect(show).to_have_count(0)
+    expect(collapse).to_be_focused()
+    expect(settings).to_be_visible()
+
+
+@pytest.mark.parametrize("modifier", ["Control", "Meta"])
+def test_page_rail_toggled_with_the_keyboard_shortcut(page, modifier):
+    from panel_material_ui.widgets import NavigationRail
+    pg = Page(main=[pn.pane.Markdown("# Main")], rail=[NavigationRail(items=NAV_ITEMS)])
+
+    serve_component(page, pg)
+
+    expect(page.locator("nav.rail")).to_have_css("width", "80px")
+    page.keyboard.press(f"{modifier}+Backslash")
+    wait_until(lambda: not pg.rail_open, page)
+    expect(page.locator("nav.rail")).to_have_css("width", "0px")
+    page.keyboard.press(f"{modifier}+Backslash")
+    wait_until(lambda: pg.rail_open, page)
+    expect(page.locator("nav.rail")).to_have_css("width", "80px")
+
+
+def test_page_rail_without_collapse_button(page):
+    from panel_material_ui.widgets import NavigationRail
+    pg = Page(main=[pn.pane.Markdown("# Main")], rail=[NavigationRail(items=NAV_ITEMS)], rail_collapse_button=False)
+
+    serve_component(page, pg)
+
+    expect(page.locator("nav.rail")).to_have_css("width", "80px")
+    expect(page.locator('[aria-label="Collapse navigation"]')).to_have_count(0)
+
+    pg.rail_open = False
+    expect(page.locator("nav.rail")).to_have_css("width", "0px")
+    page.locator('[aria-label="Show navigation"]').click()
+    wait_until(lambda: pg.rail_open, page)
+
+    pg.rail_collapse_button = True
+    expect(page.locator('[aria-label="Collapse navigation"]')).to_be_visible()
 
 
 def test_page_rail_open_set_from_python(page):
@@ -645,11 +701,11 @@ def test_page_rail_open_set_from_python(page):
 
     pg.rail_open = True
     expect(page.locator("nav.rail")).to_have_css("width", "80px")
-    expect(page.locator('[aria-label="Hide navigation"]')).to_be_visible()
+    expect(page.locator('[aria-label="Show navigation"]')).to_have_count(0)
 
 
 @pytest.mark.parametrize("dark", [False, True])
-def test_page_hidden_rail_still_in_drawer_on_narrow_screens(page, dark):
+def test_page_collapsed_rail_still_in_drawer_on_narrow_screens(page, dark):
     from panel_material_ui.widgets import NavigationRail
     page.set_viewport_size({"width": 500, "height": 700})
     pg = Page(
@@ -663,8 +719,12 @@ def test_page_hidden_rail_still_in_drawer_on_narrow_screens(page, dark):
     serve_component(page, pg)
 
     expect(page.locator('[aria-label="Show navigation"]')).to_have_count(0)
+    # The shortcut does nothing while the rail lives in the drawer.
+    page.keyboard.press("Control+Backslash")
     page.locator('[aria-label="Open drawer"]').click()
-    expect(page.locator(".MuiDrawer-paper.sidebar")).to_contain_text("Settings")
+    drawer = page.locator(".MuiDrawer-paper.sidebar")
+    expect(drawer).to_contain_text("Settings")
+    expect(drawer.locator('[aria-label="Collapse navigation"]')).to_have_count(0)
     wait_until(lambda: pg.sidebar_open, page)
     assert not pg.rail_open
 
