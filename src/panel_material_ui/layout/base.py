@@ -154,7 +154,9 @@ class MaterialNamedListLike(MaterialLayout, NamedListLike):
         #        replaced by watch precedence support in param
         self.param.watchers['objects']['value'].reverse()
 
-    @property
+    # Panel's NamedListLike.labels returns tuple[str, ...], but a header
+    # supplied as a component has no string label here, so entries may be None.
+    @property  # type: ignore[override]
     def labels(self) -> tuple[str | None, ...]:
         """
         The labels (e.g. tab or section titles) of the objects, in order.
