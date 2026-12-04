@@ -562,7 +562,8 @@ def test_page_rail_docked_on_wide_screens(page):
     expect(rail).to_have_css("width", "80px")
     expect(page.locator("main.main")).to_have_css("margin-left", "0px")
     assert page.locator("main.main").bounding_box()["x"] == 80
-    # The rail is always visible, so there is nothing for the menu button to toggle.
+    # The menu button toggles the rail; without a sidebar there is no drawer.
+    expect(page.locator('[aria-label="Hide navigation"]')).to_have_attribute("aria-expanded", "true")
     expect(page.locator('[aria-label="Open drawer"]')).to_have_count(0)
     expect(page.locator('[aria-label="Close drawer"]')).to_have_count(0)
 
@@ -588,6 +589,88 @@ def test_page_rail_next_to_sidebar(page):
     wait_until(lambda: sidebar.bounding_box()["x"] == 80, page)
     # Rail items stay in the rail rather than also showing in the drawer.
     expect(sidebar).not_to_contain_text("Home")
+
+    # The menu button hides only the rail and the sidebar slides into its place.
+    page.locator('[aria-label="Hide navigation"]').click()
+    wait_until(lambda: not pg.rail_open, page)
+    wait_until(lambda: sidebar.bounding_box()["x"] == 0, page)
+    assert pg.sidebar_open
+    page.locator('[aria-label="Close drawer"]').click()
+    wait_until(lambda: not pg.sidebar_open, page)
+    assert not pg.rail_open
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_page_rail_hidden_and_shown_with_the_menu_button(page, dark):
+    from panel_material_ui.widgets import NavigationRail
+    pg = Page(
+        main=[pn.pane.Markdown("# Main")],
+        rail=[NavigationRail(items=NAV_ITEMS, active=0)],
+        dark_theme=dark,
+        theme_toggle=False,
+    )
+
+    serve_component(page, pg)
+
+    rail = page.locator("nav.rail")
+    main = page.locator("main.main")
+    expect(rail).to_have_css("width", "80px")
+    expect(page.locator(f".mui-{'dark' if dark else 'light'}").first).to_be_visible()
+
+    page.locator('[aria-label="Hide navigation"]').click()
+    wait_until(lambda: not pg.rail_open, page)
+    # The page gets the rail's width back, and the rail can't be tabbed into.
+    wait_until(lambda: main.bounding_box()["x"] == 0, page)
+    expect(rail).to_have_css("width", "0px")
+    expect(rail).to_have_css("visibility", "hidden")
+    expect(rail).to_have_attribute("aria-hidden", "true")
+    toggle = page.locator('[aria-label="Show navigation"]')
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+
+    toggle.click()
+    wait_until(lambda: pg.rail_open, page)
+    wait_until(lambda: main.bounding_box()["x"] == 80, page)
+    expect(rail).to_have_css("visibility", "visible")
+    expect(rail.get_by_role("button", name="Settings")).to_be_visible()
+
+
+def test_page_rail_open_set_from_python(page):
+    from panel_material_ui.widgets import NavigationRail
+    pg = Page(main=[pn.pane.Markdown("# Main")], rail=[NavigationRail(items=NAV_ITEMS)], rail_open=False)
+
+    serve_component(page, pg)
+
+    expect(page.locator("nav.rail")).to_have_css("width", "0px")
+    expect(page.locator('[aria-label="Show navigation"]')).to_be_visible()
+
+    pg.rail_open = True
+    expect(page.locator("nav.rail")).to_have_css("width", "80px")
+    expect(page.locator('[aria-label="Hide navigation"]')).to_be_visible()
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_page_hidden_rail_still_in_drawer_on_narrow_screens(page, dark):
+    from panel_material_ui.widgets import NavigationRail
+    page.set_viewport_size({"width": 500, "height": 700})
+    pg = Page(
+        main=[pn.pane.Markdown("# Main")],
+        rail=[NavigationRail(items=NAV_ITEMS)],
+        rail_open=False,
+        sidebar_open=False,
+        dark_theme=dark,
+    )
+
+    serve_component(page, pg)
+
+    expect(page.locator('[aria-label="Show navigation"]')).to_have_count(0)
+    page.locator('[aria-label="Open drawer"]').click()
+    expect(page.locator(".MuiDrawer-paper.sidebar")).to_contain_text("Settings")
+    wait_until(lambda: pg.sidebar_open, page)
+    assert not pg.rail_open
+
+    page.set_viewport_size({"width": 1000, "height": 700})
+    expect(page.locator("nav.rail")).to_have_css("width", "0px")
+    expect(page.locator('[aria-label="Show navigation"]')).to_be_visible()
 
 
 def test_page_rail_moves_into_drawer_on_narrow_screens(page):

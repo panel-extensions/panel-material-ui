@@ -11,6 +11,7 @@ import MenuOpenIcon from "@mui/icons-material/MenuOpen";
 import DarkMode from "@mui/icons-material/DarkMode";
 import LightMode from "@mui/icons-material/LightMode";
 import TocIcon from "@mui/icons-material/Toc";
+import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
 import Tooltip from "@mui/material/Tooltip";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import {styled, useTheme} from "@mui/material/styles";
@@ -65,6 +66,8 @@ const PAGE_HEADER_ICON_SX = {
     "100%": {transform: "scale(1)"}
   }
 }
+// Mirrored so the panel in the icon sits on the left, like the sidebar.
+const PAGE_SIDEBAR_ICON_SX = {...PAGE_HEADER_ICON_SX, "& .MuiSvgIcon-root": {transform: "scaleX(-1)"}}
 const PAGE_DRAWER_RESIZE_HANDLE_SX = {
   position: "absolute",
   top: 0,
@@ -161,6 +164,7 @@ export function render({model, view}) {
   const [dark_theme, setDarkTheme] = model.useState("dark_theme")
   const [logo] = model.useState("logo")
   const [open, setOpen] = model.useState("sidebar_open")
+  const [rail_open, setRailOpen] = model.useState("rail_open")
   const [rail_width] = model.useState("rail_width")
   const [sidebar_resizable] = model.useState("sidebar_resizable")
   const [sidebar_width, setSidebarWidth] = model.useState("sidebar_width")
@@ -219,6 +223,14 @@ export function render({model, view}) {
   const drawer_variant = variant === "auto" ? (isMobile ? "temporary": "persistent") : variant
   const context_drawer_variant = contextbar_variant === "auto" ? (isMobile ? "temporary" : "persistent") : contextbar_variant
 
+  // On wide screens the menu button shows and hides the rail, and a sidebar
+  // next to it gets a toggle of its own.
+  const menu_toggles_rail = rail_docked
+  const sidebar_toggle = has_drawer && drawer_variant !== "permanent"
+  const menu_open = menu_toggles_rail ? rail_open : open
+  const toggleMenu = () => menu_toggles_rail ? setRailOpen(!rail_open) : setOpen(!open)
+  const menu_label = menu_toggles_rail ? (rail_open ? "Hide navigation" : "Show navigation") : (open ? "Close drawer" : "Open drawer")
+
   const toolbarSx = busy_indicator === "linear" ? PAGE_BUSY_TOOLBAR_SX : undefined
   const pageRootSx = React.useMemo(() => {
     const root = fullscreen ? PAGE_ROOT_SX : PAGE_INLINE_ROOT_SX
@@ -241,18 +253,31 @@ export function render({model, view}) {
       overflowX: "hidden",
     },
   }), [sidebar_width, fullscreen, drawer_variant])
-  const railSx = React.useMemo(() => ({
-    display: "flex",
-    flexDirection: "column",
-    flexShrink: 0,
-    width: rail_width,
-    height: drawerHeight,
-    boxSizing: "border-box",
-    bgcolor: "background.paper",
-    borderRight: 1,
-    borderColor: "divider",
-    overflowX: "hidden",
-  }), [rail_width, drawerHeight])
+  // A hidden rail stays mounted, so its components keep their state, and
+  // shrinks to nothing the way a persistent sidebar slides away. Visibility
+  // flips once it has shrunk, so its buttons can't be tabbed to meanwhile.
+  const railSx = React.useMemo(() => {
+    const easing = rail_open ? theme.transitions.easing.easeOut : theme.transitions.easing.sharp
+    const duration = rail_open ? theme.transitions.duration.enteringScreen : theme.transitions.duration.leavingScreen
+    return {
+      display: "flex",
+      flexDirection: "column",
+      flexShrink: 0,
+      width: rail_open ? rail_width : 0,
+      height: drawerHeight,
+      boxSizing: "border-box",
+      bgcolor: "background.paper",
+      borderRight: rail_open ? 1 : 0,
+      borderColor: "divider",
+      overflowX: "hidden",
+      visibility: rail_open ? "visible" : "hidden",
+      transition: [
+        theme.transitions.create("width", {easing, duration}),
+        `visibility 0ms linear ${rail_open ? 0 : duration}ms`,
+      ].join(", "),
+      "& > *": {minWidth: rail_width},
+    }
+  }, [rail_open, rail_width, drawerHeight, theme])
   const contextDrawerSx = React.useMemo(() => {
     const temporary = context_drawer_variant === "temporary"
     return {
@@ -583,17 +608,32 @@ export function render({model, view}) {
     <Box ref={setRoot} className={`mui-${color_scheme}`} sx={pageRootSx}>
       <AppBar position={fullscreen ? "fixed" : "absolute"} color={paper_header ? "inherit" : "primary"} className="header" sx={appBarSx}>
         <Toolbar sx={appBarToolbarSx}>
-          {(has_drawer && drawer_variant !== "permanent") &&
+          {(menu_toggles_rail || sidebar_toggle) &&
+            <Tooltip enterDelay={500} title={menu_label}>
+              <IconButton
+                color="inherit"
+                aria-label={menu_label}
+                aria-expanded={menu_open}
+                onClick={toggleMenu}
+                edge="start"
+                sx={PAGE_HEADER_ICON_SX}
+                style={{"--pmui-header-menu-animation": highlight && !menu_toggles_rail ? "pulse 300ms ease-out" : "none"}}
+              >
+                {menu_open ? <MenuOpenIcon/> : <MenuIcon />}
+              </IconButton>
+            </Tooltip>
+          }
+          {(menu_toggles_rail && sidebar_toggle) &&
             <Tooltip enterDelay={500} title={open ? "Close drawer" : "Open drawer"}>
               <IconButton
                 color="inherit"
                 aria-label={open ? "Close drawer" : "Open drawer"}
+                aria-expanded={open}
                 onClick={() => setOpen(!open)}
-                edge="start"
-                sx={PAGE_HEADER_ICON_SX}
+                sx={PAGE_SIDEBAR_ICON_SX}
                 style={{"--pmui-header-menu-animation": highlight ? "pulse 300ms ease-out" : "none"}}
               >
-                {open ? <MenuOpenIcon/> : <MenuIcon />}
+                <ViewSidebarOutlinedIcon />
               </IconButton>
             </Tooltip>
           }
@@ -681,7 +721,7 @@ export function render({model, view}) {
         }
       </AppBar>
       {rail_docked &&
-      <Box component="nav" className="rail" sx={railSx}>
+      <Box component="nav" className="rail" sx={railSx} aria-hidden={!rail_open}>
         <Toolbar sx={toolbarSx}>
           <Typography variant="h5">&nbsp;</Typography>
         </Toolbar>

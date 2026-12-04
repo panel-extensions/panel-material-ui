@@ -169,6 +169,13 @@ class Page(MaterialComponent, ResourceComponent):
         items are rendered at the top of the sidebar drawer instead, opened
         from the header's menu button.""")
 
+    rail_open = param.Boolean(default=True, doc="""
+        Whether the navigation rail is shown on screens at or above the 'sm'
+        breakpoint. The header's menu button toggles it there, and hiding the
+        rail gives its width back to the page; a sidebar next to the rail then
+        gets a toggle of its own. Below 'sm' the rail is part of the sidebar
+        drawer and this has no effect. Watch it to remember a user's choice.""")
+
     rail_width = param.Integer(default=80, bounds=(0, None), doc="Width of the navigation rail.")
 
     sidebar = Children(doc="Items rendered in the sidebar.")

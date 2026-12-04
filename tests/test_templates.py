@@ -227,6 +227,7 @@ def test_page_header_color_and_rail_defaults():
     page = pmui.Page()
     assert page.header_color == "primary"
     assert page.rail == []
+    assert page.rail_open is True
     assert page.rail_width == 80
 
 
@@ -246,3 +247,16 @@ def test_page_rail_children_synced(document, comm):
 
     page.rail = []
     assert model.data.rail == []
+
+
+def test_page_rail_open_synced_both_ways(document, comm):
+    page = pmui.Page(rail=[pmui.NavigationRail(items=["Home"])], rail_open=False)
+    model = page.get_root(document, comm=comm)
+    assert model.data.rail_open is False
+
+    page.rail_open = True
+    assert model.data.rail_open is True
+
+    model.data.rail_open = False
+    assert page.rail_open is False
+    assert page.sidebar_open is True
