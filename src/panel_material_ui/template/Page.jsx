@@ -242,7 +242,21 @@ export function render({model, view}) {
     if (!refocus.current) { return }
     refocus.current = false
     const target = rail_open ? collapseRef.current : expandRef.current
-    target?.focus()
+    target?.focus({preventScroll: true})
+  }, [rail_open])
+  // While the rail shrinks to zero width the browser scrolls its boxes to keep
+  // the focused item in view; reopened, the rail would stay scrolled sideways.
+  React.useEffect(() => {
+    const rail = railRef.current
+    if (!rail_open || !rail) { return }
+    const reset = (root) => {
+      for (const el of root.querySelectorAll("*")) {
+        if (el.scrollLeft) { el.scrollLeft = 0 }
+        if (el.shadowRoot) { reset(el.shadowRoot) }
+      }
+    }
+    rail.scrollLeft = 0
+    reset(rail)
   }, [rail_open])
   React.useEffect(() => {
     if (!rail_docked) { return }

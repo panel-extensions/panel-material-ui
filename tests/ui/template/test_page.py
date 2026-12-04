@@ -654,6 +654,10 @@ def test_page_rail_collapsed_and_shown_with_its_buttons(page, dark):
     expect(show).to_have_count(0)
     expect(collapse).to_be_focused()
     expect(settings).to_be_visible()
+    # Shrinking to nothing scrolls the rail sideways to keep the focused item in
+    # view; reopened, its items sit flush with the page edge again.
+    first_item = rail.locator(".pmui-rail-item").first
+    wait_until(lambda: first_item.bounding_box()["x"] == 0, page)
 
 
 @pytest.mark.parametrize("modifier", ["Control", "Meta"])
