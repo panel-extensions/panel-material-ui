@@ -100,6 +100,19 @@ By default, panel-material-ui defines up to 13 text variants:
 - `caption`
 - `overline`
 
+The headings use a more compact scale than Material UI's defaults so that they fit dense dashboards, and the `Page` and `AppBar` titles use `h3` from it:
+
+| Variant | panel-material-ui | Material UI default |
+|---|---|---|
+| `h1` | 2.125rem (34px) | 6rem (96px) |
+| `h2` | 1.75rem (28px) | 3.75rem (60px) |
+| `h3` | 1.5rem (24px) | 3rem (48px) |
+| `h4` | 1.25rem (20px) | 2.125rem (34px) |
+| `h5` | 1.125rem (18px) | 1.5rem (24px) |
+| `h6` | 1rem (16px) | 1.25rem (20px) |
+
+To get Material UI's size for a heading, set its `fontSize` in `theme_config`, for example `{"typography": {"h4": {"fontSize": "2.125rem"}}}`.
+
 Each variant can be independently styled via `theme_config["typography"][<variant>]`:
 
 ```{pyodide}

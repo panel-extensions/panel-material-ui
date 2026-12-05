@@ -198,7 +198,9 @@ export function render({model, view}) {
   const isLg = useMediaQuery(theme.breakpoints.up("lg"))
   const isMd = useMediaQuery(theme.breakpoints.up("md"))
   const isSm = useMediaQuery(theme.breakpoints.up("sm"))
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"))
+  // noSsr resolves the query on the first render, so the mount effect below
+  // sees the real width rather than the server-side default of false.
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"), {noSsr: true})
 
   // A callback ref, since refs are attached parent-last, so a ref object is
   // still unset when a child drawer's portal resolves its container and the
@@ -224,6 +226,14 @@ export function render({model, view}) {
   const has_drawer = sidebar.length > 0 || rail_in_drawer
   const drawer_variant = variant === "auto" ? (isMobile ? "temporary": "persistent") : variant
   const context_drawer_variant = contextbar_variant === "auto" ? (isMobile ? "temporary" : "persistent") : contextbar_variant
+
+  // On a phone the auto sidebar is a temporary drawer that would cover the
+  // page, so it starts closed like MUI's responsive drawer.
+  React.useLayoutEffect(() => {
+    if (variant === "auto" && isMobile && open) {
+      setOpen(false)
+    }
+  }, [])
 
   const rail_id = `pmui-rail-${view.model.id}`
   const collapseRef = React.useRef(null)
