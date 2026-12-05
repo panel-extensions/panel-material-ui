@@ -28,12 +28,12 @@ Many thanks to @TheoMathurin and @MarcSkovMadsen for reporting the issues fixed 
 * Keep explicit Bokeh styles and the styles set in a custom `doc.theme` when a [`Page`](https://panel-material-ui.holoviz.org/reference/page/Page.html) themes a plot, match theme entries by subclass, and stop the themed values from being synced back to the figure, which froze a re-rendered plot in the theme it last had ([#858](https://github.com/panel-extensions/panel-material-ui/pull/858))
 * Keep the temporary drawers of an inline [`Page`](https://panel-material-ui.holoviz.org/reference/page/Page.html) inside it, which made pages embedding one, such as the `Page` reference page, scroll to the bottom on load and on every click ([#846](https://github.com/panel-extensions/panel-material-ui/pull/846))
 * Stop default-colored text and outlined buttons from hovering as a near-white square in dark mode ([#853](https://github.com/panel-extensions/panel-material-ui/pull/853), [#854](https://github.com/panel-extensions/panel-material-ui/pull/854))
-* Start the sidebar of a [`Page`](https://panel-material-ui.holoviz.org/reference/page/Page.html) with the default `sidebar_variant="auto"` closed below the `sm` breakpoint, where it is a temporary drawer that used to cover the page on load; wider screens are unchanged ([#PR](https://github.com/panel-extensions/panel-material-ui/pull/PR))
+* Start the sidebar of a [`Page`](https://panel-material-ui.holoviz.org/reference/page/Page.html) with the default `sidebar_variant="auto"` closed below the `sm` breakpoint, where it is a temporary drawer that used to cover the page on load; wider screens are unchanged ([#869](https://github.com/panel-extensions/panel-material-ui/pull/869))
 * Restore the size of a [`Drawer`](https://panel-material-ui.holoviz.org/reference/layouts/Drawer.html) switched back from `temporary` to an inline variant, which left a blank strip ([#853](https://github.com/panel-extensions/panel-material-ui/pull/853))
 
 ### 📚 Documentation
 
-* Document the compact heading scale `Typography` uses and how to restore Material UI's heading sizes ([#PR](https://github.com/panel-extensions/panel-material-ui/pull/PR))
+* Document the compact heading scale `Typography` uses and how to restore Material UI's heading sizes ([#869](https://github.com/panel-extensions/panel-material-ui/pull/869))
 * Explain where the logo, site name and title of a [`Page`](https://panel-material-ui.holoviz.org/reference/page/Page.html) link to and how to use `site_url` ([#850](https://github.com/panel-extensions/panel-material-ui/pull/850))
 
 ## Version 0.17.0
