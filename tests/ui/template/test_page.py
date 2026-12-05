@@ -8,6 +8,7 @@ import panel as pn
 from panel.io.state import state
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
+
 from panel_material_ui.template import Page
 from panel_material_ui.widgets import Button
 
@@ -895,3 +896,29 @@ def test_page_header_color_paper_dialog_keeps_palette(page):
     paper = page.locator(".MuiDialog-paper")
     expect(paper).to_be_visible()
     expect(paper).to_have_css("background-color", "rgb(255, 255, 255)")
+
+
+def test_page_sidebar_starts_closed_on_phones(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    pg = Page(main=[pn.pane.Markdown("# Main")], sidebar=[pn.pane.Markdown("Filters")])
+
+    serve_component(page, pg)
+
+    expect(page.locator('[aria-label="Open drawer"]')).to_be_visible()
+    wait_until(lambda: not pg.sidebar_open, page)
+    expect(page.locator(".MuiDrawer-paper.sidebar")).not_to_be_visible()
+
+    page.locator('[aria-label="Open drawer"]').click()
+    expect(page.locator(".MuiDrawer-paper.sidebar")).to_contain_text("Filters")
+    wait_until(lambda: pg.sidebar_open, page)
+
+
+@pytest.mark.parametrize("variant", ["auto", "temporary"])
+def test_page_sidebar_open_state_kept_off_phones(page, variant):
+    page.set_viewport_size({"width": 1200, "height": 800})
+    pg = Page(main=[pn.pane.Markdown("# Main")], sidebar=[pn.pane.Markdown("Filters")], sidebar_variant=variant)
+
+    serve_component(page, pg)
+
+    expect(page.locator(".MuiDrawer-paper.sidebar")).to_contain_text("Filters")
+    assert pg.sidebar_open
