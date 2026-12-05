@@ -18,6 +18,7 @@ Many thanks to @TheoMathurin and @MarcSkovMadsen for reporting the issues fixed 
 
 ### 🔧 Enhancements
 
+* Collapse a `Page`'s docked navigation rail: the rail ends with a « button that hides it and gives its width back to the page, a » button at the left of the header brings it back, and Ctrl/Cmd+\ toggles it while focus is in the page. `Page.rail_open` holds the state so apps can persist it, and `rail_collapse_button=False` removes the bottom button. Below the `sm` breakpoint the rail stays in the menu drawer as before ([#866](https://github.com/panel-extensions/panel-material-ui/pull/866))
 * Add a `labels` property to [`Tabs`](https://panel-material-ui.holoviz.org/reference/layouts/Tabs.html) and [`Accordion`](https://panel-material-ui.holoviz.org/reference/layouts/Accordion.html) that returns the tab or section titles in order, with `None` for headers given as components, and can be assigned to relabel them ([#864](https://github.com/panel-extensions/panel-material-ui/pull/864))
 * Support the `center-left`, `center-center` and `center-right` [notification](https://panel-material-ui.holoviz.org/reference/global/Notifications.html) positions, which used to shoot across the screen and vanish ([#856](https://github.com/panel-extensions/panel-material-ui/pull/856))
 
