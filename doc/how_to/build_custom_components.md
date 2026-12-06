@@ -323,19 +323,7 @@ Import map entries are global to the page, so two components that map the same i
 
 ## Compiling Your Component
 
-Until it is compiled, the browser transpiles the component every time the page loads. A package that ships components compiles them ahead of time with `panel compile`:
-
-```bash
-panel compile my_package.components
-```
-
-The bundle contains only your own code and the libraries you added to the `_importmap`. React, `@emotion` and `@mui/material` are left out: the import map resolves them to the bundle of `panel-material-ui` that the other components on the page load, so your component shares their React, theme and dark mode. A compiled `RainbowButton` is a few kilobytes, where bundling its own React and Material UI would make it a few hundred and leave it out of the theme and dark mode of the page.
-
-The component renders from its bundle once the file exists, either next to its module as `<ClassName>.bundle.js` or at the path set on `_bundle`. With `--dev` (autoreload) it renders from its source, so edits show up without recompiling.
-
-```{note}
-Leaving React and Material UI out of the bundle requires a version of Panel whose `panel compile` honors `_esm_externals`.
-```
+Until it is compiled, the browser transpiles the component every time the page loads. A package that ships components compiles them ahead of time with `panel compile`, which leaves React, Material UI and the other libraries of **panel-material-ui** out of the bundle. See [Write and Compile Your Own MaterialUIComponent](compile_custom_components).
 
 ## Summary
 

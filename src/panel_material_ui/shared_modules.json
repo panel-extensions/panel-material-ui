@@ -1,0 +1,1053 @@
+{
+  "modules": {
+    "react": {
+      "export": "React",
+      "file": "react-shim.js",
+      "default": "namespace",
+      "names": [
+        "Children",
+        "Component",
+        "Fragment",
+        "Profiler",
+        "PureComponent",
+        "StrictMode",
+        "Suspense",
+        "act",
+        "cloneElement",
+        "createContext",
+        "createElement",
+        "createFactory",
+        "createRef",
+        "forwardRef",
+        "isValidElement",
+        "lazy",
+        "memo",
+        "startTransition",
+        "unstable_act",
+        "useCallback",
+        "useContext",
+        "useDebugValue",
+        "useDeferredValue",
+        "useEffect",
+        "useId",
+        "useImperativeHandle",
+        "useInsertionEffect",
+        "useLayoutEffect",
+        "useMemo",
+        "useReducer",
+        "useRef",
+        "useState",
+        "useSyncExternalStore",
+        "useTransition",
+        "version"
+      ]
+    },
+    "react/jsx-runtime": {
+      "export": "react_jsx_runtime",
+      "file": "react-jsx-runtime-shim.js",
+      "names": [
+        "Fragment",
+        "jsx",
+        "jsxs"
+      ]
+    },
+    "react-dom": {
+      "export": "react_dom",
+      "file": "react-dom-shim.js",
+      "default": "namespace",
+      "names": [
+        "createPortal",
+        "createRoot",
+        "findDOMNode",
+        "flushSync",
+        "hydrate",
+        "hydrateRoot",
+        "render",
+        "unmountComponentAtNode",
+        "unstable_batchedUpdates",
+        "unstable_renderSubtreeIntoContainer",
+        "version"
+      ]
+    },
+    "react-dom/client": {
+      "export": "react_dom_client",
+      "file": "react-dom-client-shim.js",
+      "names": [
+        "createRoot",
+        "hydrateRoot"
+      ]
+    },
+    "react-is": {
+      "export": "react_is",
+      "file": "react-is-shim.js",
+      "default": "namespace",
+      "names": [
+        "ContextConsumer",
+        "ContextProvider",
+        "Element",
+        "ForwardRef",
+        "Fragment",
+        "Lazy",
+        "Memo",
+        "Portal",
+        "Profiler",
+        "StrictMode",
+        "Suspense",
+        "SuspenseList",
+        "isAsyncMode",
+        "isConcurrentMode",
+        "isContextConsumer",
+        "isContextProvider",
+        "isElement",
+        "isForwardRef",
+        "isFragment",
+        "isLazy",
+        "isMemo",
+        "isPortal",
+        "isProfiler",
+        "isStrictMode",
+        "isSuspense",
+        "isSuspenseList",
+        "isValidElementType",
+        "typeOf"
+      ]
+    },
+    "@emotion/react": {
+      "export": "emotion_react",
+      "file": "emotion-react-shim.js",
+      "names": [
+        "CacheProvider",
+        "ClassNames",
+        "Global",
+        "ThemeContext",
+        "ThemeProvider",
+        "createElement",
+        "css",
+        "jsx",
+        "keyframes",
+        "useTheme",
+        "withEmotionCache",
+        "withTheme"
+      ]
+    },
+    "@emotion/cache": {
+      "export": "emotion_cache",
+      "file": "emotion-cache-shim.js",
+      "default": "default",
+      "names": []
+    },
+    "@mui/material": {
+      "export": "material_ui",
+      "file": "material-ui-shim.js",
+      "names": [
+        "Accordion",
+        "AccordionActions",
+        "AccordionDetails",
+        "AccordionSummary",
+        "Alert",
+        "AlertTitle",
+        "AppBar",
+        "Autocomplete",
+        "Avatar",
+        "AvatarGroup",
+        "Backdrop",
+        "Badge",
+        "BottomNavigation",
+        "BottomNavigationAction",
+        "Box",
+        "Breadcrumbs",
+        "Button",
+        "ButtonBase",
+        "ButtonGroup",
+        "ButtonGroupButtonContext",
+        "ButtonGroupContext",
+        "Card",
+        "CardActionArea",
+        "CardActions",
+        "CardContent",
+        "CardHeader",
+        "CardMedia",
+        "Checkbox",
+        "Chip",
+        "CircularProgress",
+        "ClickAwayListener",
+        "Collapse",
+        "Container",
+        "CssBaseline",
+        "CssVarsProvider",
+        "Dialog",
+        "DialogActions",
+        "DialogContent",
+        "DialogContentText",
+        "DialogTitle",
+        "Divider",
+        "Drawer",
+        "Experimental_CssVarsProvider",
+        "Fab",
+        "Fade",
+        "FilledInput",
+        "FormControl",
+        "FormControlLabel",
+        "FormGroup",
+        "FormHelperText",
+        "FormLabel",
+        "FormLabelRoot",
+        "GlobalStyles",
+        "Grid",
+        "Grow",
+        "Icon",
+        "IconButton",
+        "ImageList",
+        "ImageListItem",
+        "ImageListItemBar",
+        "InitColorSchemeScript",
+        "Input",
+        "InputAdornment",
+        "InputBase",
+        "InputLabel",
+        "LinearProgress",
+        "Link",
+        "List",
+        "ListItem",
+        "ListItemAvatar",
+        "ListItemButton",
+        "ListItemIcon",
+        "ListItemSecondaryAction",
+        "ListItemText",
+        "ListSubheader",
+        "Menu",
+        "MenuItem",
+        "MenuList",
+        "MobileStepper",
+        "Modal",
+        "ModalManager",
+        "NativeSelect",
+        "NoSsr",
+        "OutlinedInput",
+        "Pagination",
+        "PaginationItem",
+        "Paper",
+        "Popover",
+        "PopoverPaper",
+        "PopoverRoot",
+        "Popper",
+        "Portal",
+        "Radio",
+        "RadioGroup",
+        "Rating",
+        "ScopedCssBaseline",
+        "Select",
+        "SelectFocusSourceProvider",
+        "Skeleton",
+        "Slide",
+        "Slider",
+        "SliderMark",
+        "SliderMarkLabel",
+        "SliderRail",
+        "SliderRoot",
+        "SliderThumb",
+        "SliderTrack",
+        "SliderValueLabel",
+        "Snackbar",
+        "SnackbarContent",
+        "SpeedDial",
+        "SpeedDialAction",
+        "SpeedDialIcon",
+        "Stack",
+        "Step",
+        "StepButton",
+        "StepConnector",
+        "StepContent",
+        "StepContext",
+        "StepIcon",
+        "StepLabel",
+        "Stepper",
+        "StepperContext",
+        "StyledEngineProvider",
+        "SvgIcon",
+        "SwipeableDrawer",
+        "Switch",
+        "THEME_ID",
+        "Tab",
+        "TabScrollButton",
+        "Table",
+        "TableBody",
+        "TableCell",
+        "TableContainer",
+        "TableFooter",
+        "TableHead",
+        "TablePagination",
+        "TablePaginationActions",
+        "TableRow",
+        "TableSortLabel",
+        "Tabs",
+        "TextField",
+        "TextareaAutosize",
+        "ThemeProvider",
+        "ToggleButton",
+        "ToggleButtonGroup",
+        "Toolbar",
+        "Tooltip",
+        "Typography",
+        "Unstable_TrapFocus",
+        "Zoom",
+        "accordionActionsClasses",
+        "accordionClasses",
+        "accordionDetailsClasses",
+        "accordionSummaryClasses",
+        "adaptV4Theme",
+        "alertClasses",
+        "alertTitleClasses",
+        "alpha",
+        "appBarClasses",
+        "areEqualValues",
+        "autocompleteClasses",
+        "avatarClasses",
+        "avatarGroupClasses",
+        "backdropClasses",
+        "badgeClasses",
+        "bottomNavigationActionClasses",
+        "bottomNavigationClasses",
+        "boxClasses",
+        "breadcrumbsClasses",
+        "buttonBaseClasses",
+        "buttonClasses",
+        "buttonGroupClasses",
+        "capitalize",
+        "cardActionAreaClasses",
+        "cardActionsClasses",
+        "cardClasses",
+        "cardContentClasses",
+        "cardHeaderClasses",
+        "cardMediaClasses",
+        "checkboxClasses",
+        "chipClasses",
+        "circularProgressClasses",
+        "collapseClasses",
+        "colors",
+        "containerClasses",
+        "createChainedFunction",
+        "createColorScheme",
+        "createFilterOptions",
+        "createStyles",
+        "createSvgIcon",
+        "createTheme",
+        "createTransitions",
+        "css",
+        "darkScrollbar",
+        "darken",
+        "debounce",
+        "decomposeColor",
+        "deprecatedPropType",
+        "dialogActionsClasses",
+        "dialogClasses",
+        "dialogContentClasses",
+        "dialogContentTextClasses",
+        "dialogTitleClasses",
+        "dividerClasses",
+        "drawerClasses",
+        "duration",
+        "easing",
+        "emphasize",
+        "enhanceHighContrast",
+        "experimental_extendTheme",
+        "experimental_sx",
+        "extendTheme",
+        "fabClasses",
+        "filledInputClasses",
+        "formControlClasses",
+        "formControlLabelClasses",
+        "formGroupClasses",
+        "formHelperTextClasses",
+        "formLabelClasses",
+        "generateUtilityClass",
+        "generateUtilityClasses",
+        "getAccordionActionsUtilityClass",
+        "getAccordionDetailsUtilityClass",
+        "getAccordionSummaryUtilityClass",
+        "getAccordionUtilityClass",
+        "getActiveElement",
+        "getAlertTitleUtilityClass",
+        "getAlertUtilityClass",
+        "getAppBarUtilityClass",
+        "getAutocompleteUtilityClass",
+        "getAvatarGroupUtilityClass",
+        "getAvatarUtilityClass",
+        "getBackdropUtilityClass",
+        "getBadgeUtilityClass",
+        "getBottomNavigationActionUtilityClass",
+        "getBottomNavigationUtilityClass",
+        "getBreadcrumbsUtilityClass",
+        "getButtonBaseUtilityClass",
+        "getButtonGroupUtilityClass",
+        "getButtonUtilityClass",
+        "getCardActionAreaUtilityClass",
+        "getCardActionsUtilityClass",
+        "getCardContentUtilityClass",
+        "getCardHeaderUtilityClass",
+        "getCardMediaUtilityClass",
+        "getCardUtilityClass",
+        "getCheckboxUtilityClass",
+        "getChipUtilityClass",
+        "getCircularProgressUtilityClass",
+        "getCollapseUtilityClass",
+        "getContainerUtilityClass",
+        "getContrastRatio",
+        "getDialogActionsUtilityClass",
+        "getDialogContentTextUtilityClass",
+        "getDialogContentUtilityClass",
+        "getDialogTitleUtilityClass",
+        "getDialogUtilityClass",
+        "getDividerUtilityClass",
+        "getDrawerUtilityClass",
+        "getFabUtilityClass",
+        "getFilledInputUtilityClass",
+        "getFormControlLabelUtilityClasses",
+        "getFormControlUtilityClasses",
+        "getFormGroupUtilityClass",
+        "getFormHelperTextUtilityClasses",
+        "getFormLabelUtilityClasses",
+        "getGridUtilityClass",
+        "getIconButtonUtilityClass",
+        "getIconUtilityClass",
+        "getImageListItemBarUtilityClass",
+        "getImageListItemUtilityClass",
+        "getImageListUtilityClass",
+        "getInitColorSchemeScript",
+        "getInputAdornmentUtilityClass",
+        "getInputBaseUtilityClass",
+        "getInputLabelUtilityClasses",
+        "getInputUtilityClass",
+        "getLinearProgressUtilityClass",
+        "getLinkUtilityClass",
+        "getListItemAvatarUtilityClass",
+        "getListItemButtonUtilityClass",
+        "getListItemIconUtilityClass",
+        "getListItemSecondaryActionClassesUtilityClass",
+        "getListItemTextUtilityClass",
+        "getListItemUtilityClass",
+        "getListSubheaderUtilityClass",
+        "getListUtilityClass",
+        "getLuminance",
+        "getMenuItemUtilityClass",
+        "getMenuUtilityClass",
+        "getMobileStepperUtilityClass",
+        "getModalUtilityClass",
+        "getNativeSelectUtilityClasses",
+        "getOffsetLeft",
+        "getOffsetTop",
+        "getOpenInteractionType",
+        "getOutlinedInputUtilityClass",
+        "getOverlayAlpha",
+        "getPaginationItemUtilityClass",
+        "getPaginationUtilityClass",
+        "getPaperUtilityClass",
+        "getPopoverUtilityClass",
+        "getPopperUtilityClass",
+        "getRadioGroupUtilityClass",
+        "getRadioUtilityClass",
+        "getRatingUtilityClass",
+        "getScopedCssBaselineUtilityClass",
+        "getSelectUtilityClasses",
+        "getSkeletonUtilityClass",
+        "getSliderUtilityClass",
+        "getSnackbarContentUtilityClass",
+        "getSnackbarUtilityClass",
+        "getSpeedDialActionUtilityClass",
+        "getSpeedDialIconUtilityClass",
+        "getSpeedDialUtilityClass",
+        "getStackUtilityClass",
+        "getStepButtonUtilityClass",
+        "getStepConnectorUtilityClass",
+        "getStepContentUtilityClass",
+        "getStepIconUtilityClass",
+        "getStepLabelUtilityClass",
+        "getStepUtilityClass",
+        "getStepperUtilityClass",
+        "getSvgIconUtilityClass",
+        "getSwitchUtilityClass",
+        "getTabScrollButtonUtilityClass",
+        "getTabUtilityClass",
+        "getTableBodyUtilityClass",
+        "getTableCellUtilityClass",
+        "getTableContainerUtilityClass",
+        "getTableFooterUtilityClass",
+        "getTableHeadUtilityClass",
+        "getTablePaginationActionsUtilityClass",
+        "getTablePaginationUtilityClass",
+        "getTableRowUtilityClass",
+        "getTableSortLabelUtilityClass",
+        "getTableUtilityClass",
+        "getTabsUtilityClass",
+        "getTextFieldUtilityClass",
+        "getToggleButtonGroupUtilityClass",
+        "getToggleButtonUtilityClass",
+        "getToolbarUtilityClass",
+        "getTooltipUtilityClass",
+        "getTouchRippleUtilityClass",
+        "getTypographyUtilityClass",
+        "gridClasses",
+        "hexToRgb",
+        "hslToRgb",
+        "iconButtonClasses",
+        "iconClasses",
+        "imageListClasses",
+        "imageListItemBarClasses",
+        "imageListItemClasses",
+        "inputAdornmentClasses",
+        "inputBaseClasses",
+        "inputClasses",
+        "inputLabelClasses",
+        "isEmpty",
+        "isMuiElement",
+        "keyframes",
+        "lighten",
+        "linearProgressClasses",
+        "linkClasses",
+        "listClasses",
+        "listItemAvatarClasses",
+        "listItemButtonClasses",
+        "listItemClasses",
+        "listItemIconClasses",
+        "listItemSecondaryActionClasses",
+        "listItemTextClasses",
+        "listSubheaderClasses",
+        "major",
+        "makeStyles",
+        "menuClasses",
+        "menuItemClasses",
+        "mergeSlotProps",
+        "minor",
+        "mobileStepperClasses",
+        "modalClasses",
+        "nativeSelectClasses",
+        "outlinedInputClasses",
+        "ownerDocument",
+        "ownerWindow",
+        "paginationClasses",
+        "paginationItemClasses",
+        "paperClasses",
+        "patch",
+        "popoverClasses",
+        "popperClasses",
+        "private_applyChildrenFocusVisible",
+        "private_createMixins",
+        "private_createTypography",
+        "private_excludeVariablesFromRoot",
+        "radioClasses",
+        "radioGroupClasses",
+        "ratingClasses",
+        "recomposeColor",
+        "requirePropFactory",
+        "responsiveFontSizes",
+        "rgbToHex",
+        "scopedCssBaselineClasses",
+        "selectClasses",
+        "setRef",
+        "shouldSkipGeneratingVar",
+        "skeletonClasses",
+        "sliderClasses",
+        "snackbarClasses",
+        "snackbarContentClasses",
+        "speedDialActionClasses",
+        "speedDialClasses",
+        "speedDialIconClasses",
+        "stackClasses",
+        "stepButtonClasses",
+        "stepClasses",
+        "stepConnectorClasses",
+        "stepContentClasses",
+        "stepIconClasses",
+        "stepLabelClasses",
+        "stepperClasses",
+        "styled",
+        "svgIconClasses",
+        "switchClasses",
+        "tabClasses",
+        "tabScrollButtonClasses",
+        "tableBodyClasses",
+        "tableCellClasses",
+        "tableClasses",
+        "tableContainerClasses",
+        "tableFooterClasses",
+        "tableHeadClasses",
+        "tablePaginationActionsClasses",
+        "tablePaginationClasses",
+        "tableRowClasses",
+        "tableSortLabelClasses",
+        "tabsClasses",
+        "textFieldClasses",
+        "toggleButtonClasses",
+        "toggleButtonGroupClasses",
+        "toolbarClasses",
+        "tooltipClasses",
+        "touchRippleClasses",
+        "typographyClasses",
+        "unstable_ClassNameGenerator",
+        "unstable_composeClasses",
+        "unstable_createBreakpoints",
+        "unstable_createMuiStrictModeTheme",
+        "unstable_enhanceDensity",
+        "unstable_getUnit",
+        "unstable_memoTheme",
+        "unstable_toUnitless",
+        "unstable_useEnhancedEffect",
+        "unstable_useId",
+        "unsupportedProp",
+        "useAutocomplete",
+        "useColorScheme",
+        "useControlled",
+        "useEventCallback",
+        "useForkRef",
+        "useFormControl",
+        "useMediaQuery",
+        "usePagination",
+        "useRadioGroup",
+        "useScrollTrigger",
+        "useSelectFocusSource",
+        "useStepContext",
+        "useStepperContext",
+        "useTheme",
+        "useThemeProps",
+        "version",
+        "withStyles",
+        "withTheme"
+      ]
+    },
+    "@mui/material/styles": {
+      "export": "material_styles",
+      "file": "material-ui-styles-shim.js",
+      "names": [
+        "CssVarsProvider",
+        "Experimental_CssVarsProvider",
+        "StyledEngineProvider",
+        "THEME_ID",
+        "ThemeProvider",
+        "adaptV4Theme",
+        "alpha",
+        "createColorScheme",
+        "createStyles",
+        "createTheme",
+        "createTransitions",
+        "css",
+        "darken",
+        "decomposeColor",
+        "duration",
+        "easing",
+        "emphasize",
+        "enhanceHighContrast",
+        "experimental_extendTheme",
+        "experimental_sx",
+        "extendTheme",
+        "getContrastRatio",
+        "getInitColorSchemeScript",
+        "getLuminance",
+        "getOverlayAlpha",
+        "hexToRgb",
+        "hslToRgb",
+        "keyframes",
+        "lighten",
+        "makeStyles",
+        "private_applyChildrenFocusVisible",
+        "private_createMixins",
+        "private_createTypography",
+        "private_excludeVariablesFromRoot",
+        "recomposeColor",
+        "responsiveFontSizes",
+        "rgbToHex",
+        "shouldSkipGeneratingVar",
+        "styled",
+        "unstable_createBreakpoints",
+        "unstable_createMuiStrictModeTheme",
+        "unstable_enhanceDensity",
+        "unstable_getUnit",
+        "unstable_toUnitless",
+        "useColorScheme",
+        "useTheme",
+        "useThemeProps",
+        "withStyles",
+        "withTheme"
+      ]
+    },
+    "dayjs": {
+      "export": "dayjs",
+      "file": "dayjs-shim.js",
+      "default": "default",
+      "names": []
+    },
+    "@mui/utils": {
+      "export": "mui_utils",
+      "file": "mui-utils-shim.js",
+      "imports": {
+        "deepmerge": [
+          "@mui/utils",
+          "deepmerge"
+        ]
+      }
+    },
+    "@mui/icons-material": {
+      "export": "icons_material",
+      "file": "icons-material-shim.js",
+      "imports": {
+        "Add": [
+          "@mui/icons-material/Add",
+          "default"
+        ],
+        "ArrowBack": [
+          "@mui/icons-material/ArrowBack",
+          "default"
+        ],
+        "ArrowDropDown": [
+          "@mui/icons-material/ArrowDropDown",
+          "default"
+        ],
+        "ArrowDropUp": [
+          "@mui/icons-material/ArrowDropUp",
+          "default"
+        ],
+        "ArrowForward": [
+          "@mui/icons-material/ArrowForward",
+          "default"
+        ],
+        "ArrowRightAlt": [
+          "@mui/icons-material/ArrowRightAlt",
+          "default"
+        ],
+        "ArrowUpward": [
+          "@mui/icons-material/ArrowUpward",
+          "default"
+        ],
+        "Article": [
+          "@mui/icons-material/Article",
+          "default"
+        ],
+        "AttachFile": [
+          "@mui/icons-material/AttachFile",
+          "default"
+        ],
+        "Check": [
+          "@mui/icons-material/Check",
+          "default"
+        ],
+        "CheckCircle": [
+          "@mui/icons-material/CheckCircle",
+          "default"
+        ],
+        "ChevronRight": [
+          "@mui/icons-material/ChevronRight",
+          "default"
+        ],
+        "Clear": [
+          "@mui/icons-material/Clear",
+          "default"
+        ],
+        "Close": [
+          "@mui/icons-material/Close",
+          "default"
+        ],
+        "CloudUpload": [
+          "@mui/icons-material/CloudUpload",
+          "default"
+        ],
+        "ContentCopy": [
+          "@mui/icons-material/ContentCopy",
+          "default"
+        ],
+        "CropSquare": [
+          "@mui/icons-material/CropSquare",
+          "default"
+        ],
+        "DarkMode": [
+          "@mui/icons-material/DarkMode",
+          "default"
+        ],
+        "Delete": [
+          "@mui/icons-material/Delete",
+          "default"
+        ],
+        "DeleteSweep": [
+          "@mui/icons-material/DeleteSweep",
+          "default"
+        ],
+        "EditOutlined": [
+          "@mui/icons-material/EditOutlined",
+          "default"
+        ],
+        "Error": [
+          "@mui/icons-material/Error",
+          "default"
+        ],
+        "ExpandLess": [
+          "@mui/icons-material/ExpandLess",
+          "default"
+        ],
+        "ExpandMore": [
+          "@mui/icons-material/ExpandMore",
+          "default"
+        ],
+        "FastRewind": [
+          "@mui/icons-material/FastRewind",
+          "default"
+        ],
+        "FileDownload": [
+          "@mui/icons-material/FileDownload",
+          "default"
+        ],
+        "FilterList": [
+          "@mui/icons-material/FilterList",
+          "default"
+        ],
+        "FilterNone": [
+          "@mui/icons-material/FilterNone",
+          "default"
+        ],
+        "FirstPage": [
+          "@mui/icons-material/FirstPage",
+          "default"
+        ],
+        "Folder": [
+          "@mui/icons-material/Folder",
+          "default"
+        ],
+        "FolderOpen": [
+          "@mui/icons-material/FolderOpen",
+          "default"
+        ],
+        "FolderRounded": [
+          "@mui/icons-material/FolderRounded",
+          "default"
+        ],
+        "Fullscreen": [
+          "@mui/icons-material/Fullscreen",
+          "default"
+        ],
+        "FullscreenExit": [
+          "@mui/icons-material/FullscreenExit",
+          "default"
+        ],
+        "Image": [
+          "@mui/icons-material/Image",
+          "default"
+        ],
+        "InfoOutlined": [
+          "@mui/icons-material/InfoOutlined",
+          "default"
+        ],
+        "InsertDriveFile": [
+          "@mui/icons-material/InsertDriveFile",
+          "default"
+        ],
+        "KeyboardArrowDown": [
+          "@mui/icons-material/KeyboardArrowDown",
+          "default"
+        ],
+        "KeyboardDoubleArrowLeft": [
+          "@mui/icons-material/KeyboardDoubleArrowLeft",
+          "default"
+        ],
+        "KeyboardDoubleArrowRight": [
+          "@mui/icons-material/KeyboardDoubleArrowRight",
+          "default"
+        ],
+        "LastPage": [
+          "@mui/icons-material/LastPage",
+          "default"
+        ],
+        "LightMode": [
+          "@mui/icons-material/LightMode",
+          "default"
+        ],
+        "Menu": [
+          "@mui/icons-material/Menu",
+          "default"
+        ],
+        "MenuOpen": [
+          "@mui/icons-material/MenuOpen",
+          "default"
+        ],
+        "Minimize": [
+          "@mui/icons-material/Minimize",
+          "default"
+        ],
+        "MoreVert": [
+          "@mui/icons-material/MoreVert",
+          "default"
+        ],
+        "NavigateNext": [
+          "@mui/icons-material/NavigateNext",
+          "default"
+        ],
+        "Pause": [
+          "@mui/icons-material/Pause",
+          "default"
+        ],
+        "PictureAsPdf": [
+          "@mui/icons-material/PictureAsPdf",
+          "default"
+        ],
+        "PlayArrow": [
+          "@mui/icons-material/PlayArrow",
+          "default"
+        ],
+        "RadioButtonUnchecked": [
+          "@mui/icons-material/RadioButtonUnchecked",
+          "default"
+        ],
+        "Refresh": [
+          "@mui/icons-material/Refresh",
+          "default"
+        ],
+        "Remove": [
+          "@mui/icons-material/Remove",
+          "default"
+        ],
+        "Repeat": [
+          "@mui/icons-material/Repeat",
+          "default"
+        ],
+        "Send": [
+          "@mui/icons-material/Send",
+          "default"
+        ],
+        "SkipNext": [
+          "@mui/icons-material/SkipNext",
+          "default"
+        ],
+        "SkipPrevious": [
+          "@mui/icons-material/SkipPrevious",
+          "default"
+        ],
+        "Stop": [
+          "@mui/icons-material/Stop",
+          "default"
+        ],
+        "SyncAlt": [
+          "@mui/icons-material/SyncAlt",
+          "default"
+        ],
+        "TaskAlt": [
+          "@mui/icons-material/TaskAlt",
+          "default"
+        ],
+        "Toc": [
+          "@mui/icons-material/Toc",
+          "default"
+        ],
+        "VideoCameraBack": [
+          "@mui/icons-material/VideoCameraBack",
+          "default"
+        ],
+        "Visibility": [
+          "@mui/icons-material/Visibility",
+          "default"
+        ],
+        "VisibilityOff": [
+          "@mui/icons-material/VisibilityOff",
+          "default"
+        ]
+      }
+    },
+    "@mui/x-date-pickers": {
+      "export": "x_date_pickers",
+      "file": "x-date-pickers-shim.js",
+      "imports": {
+        "AdapterDayjs": [
+          "@mui/x-date-pickers/AdapterDayjs",
+          "AdapterDayjs"
+        ],
+        "DatePicker": [
+          "@mui/x-date-pickers/DatePicker",
+          "DatePicker"
+        ],
+        "DateTimePicker": [
+          "@mui/x-date-pickers/DateTimePicker",
+          "DateTimePicker"
+        ],
+        "LocalizationProvider": [
+          "@mui/x-date-pickers/LocalizationProvider",
+          "LocalizationProvider"
+        ],
+        "TimePicker": [
+          "@mui/x-date-pickers/TimePicker",
+          "TimePicker"
+        ]
+      }
+    },
+    "@mui/x-tree-view": {
+      "export": "x_tree_view",
+      "file": "x-tree-view-shim.js",
+      "imports": {
+        "RichTreeView": [
+          "@mui/x-tree-view/RichTreeView",
+          "RichTreeView"
+        ],
+        "TreeItemCheckbox": [
+          "@mui/x-tree-view/TreeItem",
+          "TreeItemCheckbox"
+        ],
+        "TreeItemDragAndDropOverlay": [
+          "@mui/x-tree-view/TreeItemDragAndDropOverlay",
+          "TreeItemDragAndDropOverlay"
+        ],
+        "TreeItemIcon": [
+          "@mui/x-tree-view/TreeItemIcon",
+          "TreeItemIcon"
+        ],
+        "TreeItemIconContainer": [
+          "@mui/x-tree-view/TreeItem",
+          "TreeItemIconContainer"
+        ],
+        "TreeItemLabel": [
+          "@mui/x-tree-view/TreeItem",
+          "TreeItemLabel"
+        ],
+        "TreeItemProvider": [
+          "@mui/x-tree-view/TreeItemProvider",
+          "TreeItemProvider"
+        ],
+        "useTreeItem": [
+          "@mui/x-tree-view/useTreeItem",
+          "useTreeItem"
+        ],
+        "useTreeItemModel": [
+          "@mui/x-tree-view/hooks",
+          "useTreeItemModel"
+        ]
+      }
+    },
+    "notistack": {
+      "export": "notistack",
+      "file": "notistack-shim.js",
+      "imports": {
+        "SnackbarProvider": [
+          "notistack",
+          "SnackbarProvider"
+        ],
+        "useSnackbar": [
+          "notistack",
+          "useSnackbar"
+        ]
+      }
+    },
+    "mui-color-input": {
+      "export": "mui_color_input",
+      "file": "mui-color-input-shim.js",
+      "imports": {
+        "MuiColorInput": [
+          "mui-color-input",
+          "MuiColorInput"
+        ]
+      }
+    },
+    "react-day-picker": {
+      "export": "react_day_picker",
+      "file": "react-day-picker-shim.js",
+      "imports": {
+        "DayPicker": [
+          "react-day-picker",
+          "DayPicker"
+        ]
+      }
+    }
+  }
+}

@@ -13,6 +13,7 @@ from panel.io.compile import generate_index
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
+from panel_material_ui._shims import load_shared_modules, shim_names
 from panel_material_ui.base import MaterialUIComponent
 from panel_material_ui.template import Page
 
@@ -22,6 +23,11 @@ THEMED_CARD = """
 import {useState} from "react"
 import {Button, Chip} from "@mui/material"
 import {useTheme} from "@mui/material/styles"
+import AddIcon from "@mui/icons-material/Add"
+import {DatePicker} from "@mui/x-date-pickers/DatePicker"
+import {LocalizationProvider} from "@mui/x-date-pickers/LocalizationProvider"
+import {AdapterDayjs} from "@mui/x-date-pickers/AdapterDayjs"
+import dayjs from "dayjs"
 
 export function render({model}) {
   const [clicks, setClicks] = model.useState("clicks")
@@ -29,10 +35,13 @@ export function render({model}) {
   const theme = useTheme()
   return (
     <div>
-      <Button variant="contained" onClick={() => { setClicks(clicks + 1); setLocal(local + 1) }}>
+      <Button variant="contained" startIcon={<AddIcon className="add-icon"/>} onClick={() => { setClicks(clicks + 1); setLocal(local + 1) }}>
         {`clicks ${clicks}, local ${local}`}
       </Button>
       <Chip color="primary" label={`mode ${theme.palette.mode} ${theme.palette.primary.main}`}/>
+      <LocalizationProvider dateAdapter={AdapterDayjs}>
+        <DatePicker label="Day" defaultValue={dayjs("2026-12-06")}/>
+      </LocalizationProvider>
     </div>
   )
 }
@@ -92,7 +101,8 @@ def test_compiled_custom_component_bundles_no_react_or_material_ui(compiled_card
     bundle = compiled_card.read_text(encoding='utf-8')
 
     assert len(bundle) < 20_000
-    assert 'useSyncExternalStore' not in bundle
+    for internal in ('useSyncExternalStore', 'MuiPickersDay', 'isDayjs'):
+        assert internal not in bundle
     assert 'from "react"' in bundle
 
 
@@ -111,6 +121,8 @@ def test_custom_component_shares_react_and_theme_with_the_page(page, compiled, r
 
     chip = page.locator('.MuiChip-root')
     expect(chip).to_have_text('mode light #9c27b0')
+    expect(page.locator('.add-icon')).to_have_count(1)
+    expect(page.locator('input[value="12/06/2026"]')).to_have_count(1)
     page.locator('.MuiButton-root', has_text='clicks').click()
     expect(page.locator('.MuiButton-root', has_text='clicks')).to_have_text('clicks 1, local 1')
     wait_until(lambda: card.clicks == 1, page)
@@ -118,3 +130,24 @@ def test_custom_component_shares_react_and_theme_with_the_page(page, compiled, r
     page.locator('[aria-label="Toggle theme"]').click()
     expect(chip).to_have_text('mode dark #9c27b0')
     assert len(bundles) == 1
+
+
+def test_every_shared_name_exists_at_runtime(page):
+    serve_component(page, SourceCard())
+    expect(page.locator('.MuiChip-root')).to_have_count(1)
+    shared = {module: shim_names(entry) for module, entry in load_shared_modules().items()}
+
+    missing = page.evaluate("""async (shared) => {
+      const missing = []
+      for (const [module, names] of Object.entries(shared)) {
+        const mod = await importShim(module)
+        for (const name of names) {
+          if (mod[name] === undefined) {
+            missing.push(`${module}:${name}`)
+          }
+        }
+      }
+      return missing
+    }""", shared)
+
+    assert missing == []

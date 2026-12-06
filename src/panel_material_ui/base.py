@@ -40,6 +40,7 @@ from jinja2 import Environment, FileSystemLoader, Template
 from markupsafe import Markup
 from panel.config import config
 from panel.custom import PyComponent, ReactComponent
+from panel.io.compile import merge_exports
 from panel.io.document import hold
 from panel.io.location import Location
 from panel.io.resources import EXTENSION_CDN, Resources
@@ -54,6 +55,12 @@ from panel.viewable import Viewable
 from panel.widgets.base import CompositeWidget, WidgetBase
 
 from .__version import __version__  # noqa
+from ._shims import (
+    SHARED_JS_PATH,
+    bundle_exports,
+    load_shared_modules,
+    rewrite_deep_imports,
+)
 from ._utils import conffilter, json_dumps
 from ._watcher import (
     current_bundle_watcher,
@@ -111,10 +118,7 @@ CDN_ROOT = os.environ.get(
 )
 CDN_BASE = f"{CDN_ROOT}{base_version(__version__)}"
 CDN_DIST = f"{CDN_BASE}/panel-material-ui.bundle.js"
-RE_IMPORT = re.compile(r'import\s+(\w+)\s+from\s+[\'"]@mui/material/(\w+)[\'"]')
-RE_IMPORT_REPLACE = r'import {\1} from "panel-material-ui/mui"'
-RE_NAMED_IMPORT = re.compile(r'import\s+{([^}]+)}\s+from\s+[\'"]@mui/material[\'"]')
-RE_NAMED_IMPORT_REPLACE = r'import {\1} from "panel-material-ui/mui"'
+SHARED_MODULES = load_shared_modules()
 RE_REACT_IMPORT = re.compile(r'import\s+(\*\s+as\s+)?React\b')
 
 PN_LOADING_MSG_CSS = """
@@ -467,7 +471,8 @@ class MaterialComponent(ReactComponent):
         'theme_colors': BASE_PATH / "theme_colors.js",
         'bokeh_theme': BASE_PATH / "bokeh_theme.js",
         'menu': BASE_PATH / "menu.jsx",
-        'description': BASE_PATH / 'description.jsx'
+        'description': BASE_PATH / 'description.jsx',
+        'shared': SHARED_JS_PATH,
     }
     _esm_transforms = [LoadingTransform, ThemedTransform]
     _importmap = {
@@ -595,13 +600,9 @@ class MaterialComponent(ReactComponent):
     def _exports__(cls):
         exports = super()._exports__
         exports.update({
-            "react-is": ["*react_is"],
-            "react-dom": ["*react_dom"],
-            "react/jsx-runtime": [("jsx", "jsxs", "Fragment")],
             "./utils": [("apply_global_css","install_theme_hooks","setup_global_styles","ComponentErrorBoundary",)],
-            "@mui/material/styles": ["*material_styles"],
-            "@mui/material": ["*material_ui"],
         })
+        merge_exports(exports, bundle_exports(SHARED_MODULES))
         return exports
 
     @classmethod
@@ -909,9 +910,8 @@ class MaterialUIComponent(MaterialComponent):
     # Resolved through the import map to the shims of the bundle, so that
     # `panel compile` leaves them out of the bundle of a subclass.
     _esm_externals = [
-        "panel-material-ui", "panel-material-ui/mui", "react", "react/jsx-runtime",
-        "react-dom", "react-dom/client", "react-is", "@emotion/cache", "@emotion/react",
-        "@mui/material", "@mui/material/styles", "material-icons/", "@fontsource/roboto/"
+        "panel-material-ui", "panel-material-ui/mui", *SHARED_MODULES,
+        "material-icons/", "@fontsource/roboto/"
     ]
 
     _importmap = {}
@@ -960,16 +960,8 @@ class MaterialUIComponent(MaterialComponent):
             "panel-material-ui/mui": f"{base}/material-ui-shim.js",
             "material-icons/": "https://esm.sh/material-icons@1.13.14/",
             "@fontsource/roboto/": "https://esm.sh/@fontsource/roboto@5.2.5/",
-            "react": f"{base}/react-shim.js",
-            "react/jsx-runtime": f"{base}/react-jsx-runtime-shim.js",
-            "react-dom": f"{base}/react-dom-shim.js",
-            "react-dom/client": f"{base}/react-dom-client-shim.js",
-            "react-is": f"{base}/react-is-shim.js",
-            "@emotion/cache": f"{base}/emotion-cache-shim.js",
-            "@emotion/react": f"{base}/emotion-react-shim.js",
-            "@mui/material": f"{base}/material-ui-shim.js",
-            "@mui/material/styles": f"{base}/material-ui-styles-shim.js"
         })
+        imports.update({module: f"{base}/{entry['file']}" for module, entry in SHARED_MODULES.items()})
         return importmap
 
     @classmethod
@@ -1054,8 +1046,7 @@ class MaterialUIComponent(MaterialComponent):
         ).replace(
             'import * as React from "react"', ''
         )
-        esm_base = RE_IMPORT.sub(RE_IMPORT_REPLACE, esm_base)
-        esm_base = RE_NAMED_IMPORT.sub(RE_NAMED_IMPORT_REPLACE, esm_base)
+        esm_base = rewrite_deep_imports(esm_base, SHARED_MODULES)
         return textwrap.dedent(esm_base)
 
 
