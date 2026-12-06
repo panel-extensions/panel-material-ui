@@ -1,3 +1,7 @@
+import pathlib
+import shutil
+import tempfile
+
 import pytest
 from panel.config import config
 from panel.theme.base import Design
@@ -207,15 +211,21 @@ def test_material_ui_component_without_bundle_renders_its_source(server_document
     assert 'return null' in model.esm
 
 
-def test_material_ui_component_loads_its_compiled_bundle(server_document, tmp_path):
-    bundle = tmp_path / 'Compiled.bundle.js'
+def test_material_ui_component_loads_its_compiled_bundle(server_document):
+    # Served relative to the module, which on Windows may sit on another
+    # drive than the temporary directory.
+    build = pathlib.Path(tempfile.mkdtemp(dir=pathlib.Path(__file__).parent))
+    bundle = build / 'Compiled.bundle.js'
     bundle.write_text('export default {}', encoding='utf-8')
 
     class Compiled(MaterialUIComponent):
         _bundle = bundle
         _esm = "export function render() { return null }"
 
-    model = Compiled().get_root(server_document)
+    try:
+        model = Compiled().get_root(server_document)
+    finally:
+        shutil.rmtree(build, ignore_errors=True)
 
     assert model.bundle == 'url'
     assert model.class_name == 'Compiled'
