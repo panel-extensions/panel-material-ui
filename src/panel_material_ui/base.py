@@ -115,6 +115,7 @@ RE_IMPORT = re.compile(r'import\s+(\w+)\s+from\s+[\'"]@mui/material/(\w+)[\'"]')
 RE_IMPORT_REPLACE = r'import {\1} from "panel-material-ui/mui"'
 RE_NAMED_IMPORT = re.compile(r'import\s+{([^}]+)}\s+from\s+[\'"]@mui/material[\'"]')
 RE_NAMED_IMPORT_REPLACE = r'import {\1} from "panel-material-ui/mui"'
+RE_REACT_IMPORT = re.compile(r'import\s+(\*\s+as\s+)?React\b')
 
 PN_LOADING_MSG_CSS = """
 <style>
@@ -901,45 +902,134 @@ class MaterialUIComponent(MaterialComponent):
     - https://panel-material-ui.holoviz.org/custom.html
     """
 
+    _bundle = None
+
+    _esm_shared = {}
+
+    # Resolved through the import map to the shims of the bundle, so that
+    # `panel compile` leaves them out of the bundle of a subclass.
+    _esm_externals = [
+        "panel-material-ui", "panel-material-ui/mui", "react", "react/jsx-runtime",
+        "react-dom", "react-dom/client", "react-is", "@emotion/cache", "@emotion/react",
+        "@mui/material", "@mui/material/styles", "material-icons/", "@fontsource/roboto/"
+    ]
+
     _importmap = {}
 
     __abstract = True
 
+    @classproperty  # type: ignore
+    def _bundle_path(cls) -> os.PathLike | None:
+        # Renders from its source unless it was compiled, and with autoreload
+        # always from its source so that edits show up.
+        if config.autoreload:
+            return None
+        if isinstance(cls._bundle, os.PathLike):
+            return cls._bundle if os.path.isfile(cls._bundle) else None
+        return super(MaterialComponent, cls)._bundle_path
+
+    @classproperty  # type: ignore
+    def _exports__(cls):
+        # The render module of a compiled component takes React from its
+        # bundle, which imports it from the shims rather than bundling it.
+        return {
+            "react": ["React"],
+            "react-dom/client": [("createRoot",)],
+            "@emotion/cache": ["createCache"],
+            "@emotion/react": [("CacheProvider",)],
+        }
+
     @classmethod
-    def _process_importmap(cls):
+    def _process_importmap(cls, bundle_url: str | None = None):
+        """
+        The import map resolving React, Material UI and the bundle to the
+        bundle the other components of the page load.
+
+        Parameters
+        ----------
+        bundle_url: str | None
+            The URL of the bundle, defaults to the CDN. The shims are
+            loaded from next to it.
+        """
+        bundle_url = bundle_url or CDN_DIST
+        base = bundle_url.split('?')[0].rsplit('/', 1)[0]
         importmap = dict(cls._importmap)
-        if 'imports' not in importmap:
-            importmap['imports'] = {}
-        importmap['imports'].update({
-            "panel-material-ui": CDN_DIST,
-            "panel-material-ui/mui": f"{CDN_BASE}/material-ui-shim.js",
+        importmap['imports'] = imports = dict(importmap.get('imports', {}))
+        imports.update({
+            "panel-material-ui": bundle_url,
+            "panel-material-ui/mui": f"{base}/material-ui-shim.js",
             "material-icons/": "https://esm.sh/material-icons@1.13.14/",
             "@fontsource/roboto/": "https://esm.sh/@fontsource/roboto@5.2.5/",
-            "react": f"{CDN_BASE}/react-shim.js",
-            "react/jsx-runtime": f"{CDN_BASE}/react-jsx-runtime-shim.js",
-            "react-dom/client": f"{CDN_BASE}/react-dom-client-shim.js",
-            "@emotion/cache": f"{CDN_BASE}/emotion-cache-shim.js",
-            "@emotion/react": f"{CDN_BASE}/emotion-react-shim.js",
-            "@mui/material/styles": f"{CDN_BASE}/material-ui-styles-shim.js"
+            "react": f"{base}/react-shim.js",
+            "react/jsx-runtime": f"{base}/react-jsx-runtime-shim.js",
+            "react-dom": f"{base}/react-dom-shim.js",
+            "react-dom/client": f"{base}/react-dom-client-shim.js",
+            "react-is": f"{base}/react-is-shim.js",
+            "@emotion/cache": f"{base}/emotion-cache-shim.js",
+            "@emotion/react": f"{base}/emotion-react-shim.js",
+            "@mui/material": f"{base}/material-ui-shim.js",
+            "@mui/material/styles": f"{base}/material-ui-styles-shim.js"
         })
         return importmap
 
     @classmethod
+    def _shared_bundle_url(cls, doc: Document | None, comm: Comm | None) -> str:
+        """
+        The URL the components of this package load the bundle from in a
+        document. The shims import the bundle from the same URL, since a
+        second copy would bring its own React, Material UI and dark mode
+        state, which hooks, theming and the theme toggle do not share.
+        """
+        resources = _settings.resources(default='server')
+        notebook = MaterialComponent._notebook_endpoint()
+        if (
+            (comm is None and not config.autoreload and IS_RELEASE and resources == 'cdn') or
+            ((comm or state._is_pyodide) and not (config.inline or notebook))
+        ):
+            return CDN_DIST
+        is_session = bool(doc and doc.session_context and doc.session_context.server_context)
+        if not is_session and (comm is None or not notebook):
+            # The bundle is inlined, which an import map cannot refer to.
+            return CDN_DIST
+        if config.autoreload:
+            modified = BUNDLE_PATH.stat().st_mtime if BUNDLE_PATH.is_file() else 0
+            query = hashlib.sha256(str(modified).encode('utf-8')).hexdigest()
+        else:
+            query = hashlib.md5(__version__.encode('utf-8')).hexdigest()
+        url = f"{MaterialComponent._component_resource_path(BUNDLE_PATH, True)}?{query}"
+        if not is_session:
+            return notebook_extension_url(url) or CDN_DIST
+        return ('' if state.rel_path else './') + url
+
+    @classmethod
     def _render_esm(cls, compiled: bool | t.Literal['compiling'] = True, server: bool = False):
+        if compiled == 'compiling':
+            esm = cls._render_esm_base()
+            if not RE_REACT_IMPORT.search(esm):
+                # Sources may refer to React without importing it, as the
+                # browser adds the import when it compiles them.
+                esm = f'import * as React from "react"\n{esm}'
+            return esm
+        elif compiled and cls._bundle_path is not None:
+            return ReactComponent._render_esm.__func__(cls, compiled=True, server=server)
         return cls._render_esm_base()
 
     def _get_model(
         self, doc: Document, root: Model | None = None,
         parent: Model | None = None, comm: Comm | None = None
     ) -> Model:
-        return ReactComponent._get_model(self, doc, root, parent, comm)
+        model = ReactComponent._get_model(self, doc, root, parent, comm)
+        model.importmap = self._process_importmap(self._shared_bundle_url(doc, comm))
+        return model
 
     def _get_properties(self, doc: Document | None) -> dict[str, t.Any]:
         props = super()._get_properties(doc)
-        # Renders its own ESM, so it keeps its own name rather than the one of
-        # the ancestor it would be looked up by in the bundle, and needs the
-        # import map that is omitted for components loaded from the bundle.
-        props.update(bundle=None, class_name=type(self).__name__, importmap=self._process_importmap())
+        # Keeps its own name rather than the one of the ancestor it would be
+        # looked up by in the bundle of this package, and needs the import
+        # map that Panel omits for compiled bundles, which it imports from.
+        props.update(class_name=type(self).__name__, importmap=self._process_importmap())
+        if self._bundle_path is None:
+            props['bundle'] = None
         return props
 
     @classmethod

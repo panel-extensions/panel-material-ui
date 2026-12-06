@@ -1,4 +1,4 @@
-import pnmui_bundle from "./panel-material-ui.bundle.js";
+import pnmui_bundle from "panel-material-ui";
 
 export const {
   createRoot

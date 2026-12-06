@@ -1,4 +1,4 @@
-import pnmui_bundle from "./panel-material-ui.bundle.js";
+import pnmui_bundle from "panel-material-ui";
 const reactIs = pnmui_bundle.react_is;
 
 export default reactIs;

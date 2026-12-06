@@ -150,6 +150,93 @@ def test_material_ui_component_keeps_importmap_in_server_session(server_document
     assert model.importmap['imports']['react'].endswith('react-shim.js')
 
 
+def test_material_ui_component_imports_the_bundle_the_page_loads(server_document):
+    button = Button().get_root(server_document)
+    model = _TestComponentESM().get_root(server_document)
+
+    imports = model.importmap['imports']
+    assert imports['panel-material-ui'] == button.esm
+    base = button.esm.split('?')[0].rsplit('/', 1)[0]
+    assert imports['react'] == f'{base}/react-shim.js'
+    assert imports['@mui/material'] == f'{base}/material-ui-shim.js'
+
+
+def test_material_ui_component_shims_load_next_to_the_bundle():
+    imports = MaterialUIComponent._process_importmap('https://cdn.example.org/v1/panel-material-ui.bundle.js')['imports']
+
+    assert imports['panel-material-ui'] == 'https://cdn.example.org/v1/panel-material-ui.bundle.js'
+    assert imports['react-dom'] == 'https://cdn.example.org/v1/react-dom-shim.js'
+    assert imports['@mui/material/styles'] == 'https://cdn.example.org/v1/material-ui-styles-shim.js'
+
+
+def test_material_ui_component_shims_import_the_bundle_through_the_import_map():
+    from panel_material_ui.base import DIST_PATH
+
+    shims = sorted(DIST_PATH.glob('*-shim.js'))
+    assert shims
+    for shim in shims:
+        assert 'from "panel-material-ui"' in shim.read_text(encoding='utf-8'), shim.name
+
+
+def test_material_ui_component_react_shim_exports_the_hooks_panel_uses():
+    from panel_material_ui.base import DIST_PATH
+
+    shim = (DIST_PATH / 'react-shim.js').read_text(encoding='utf-8')
+    for name in ('useSyncExternalStore', 'useLayoutEffect', 'useId', 'PureComponent'):
+        assert f'  {name},' in shim
+
+
+def test_material_ui_component_externals_cover_the_shims():
+    imports = MaterialUIComponent._process_importmap()['imports']
+
+    assert set(imports) == set(MaterialUIComponent._esm_externals)
+
+
+def test_material_ui_component_compiles_without_react_and_material_ui():
+    esm = _TestComponentESM._render_esm('compiling')
+
+    assert esm.startswith('import * as React from "react"')
+    assert set(_TestComponentESM._exports__) == {'react', 'react-dom/client', '@emotion/cache', '@emotion/react'}
+    assert _TestComponentESM._esm_shared == {}
+
+
+def test_material_ui_component_without_bundle_renders_its_source(server_document):
+    model = _TestComponentESM().get_root(server_document)
+
+    assert model.bundle is None
+    assert 'return null' in model.esm
+
+
+def test_material_ui_component_loads_its_compiled_bundle(server_document, tmp_path):
+    bundle = tmp_path / 'Compiled.bundle.js'
+    bundle.write_text('export default {}', encoding='utf-8')
+
+    class Compiled(MaterialUIComponent):
+        _bundle = bundle
+        _esm = "export function render() { return null }"
+
+    model = Compiled().get_root(server_document)
+
+    assert model.bundle == 'url'
+    assert model.class_name == 'Compiled'
+    assert model.importmap['imports']['react'].endswith('react-shim.js')
+
+
+def test_material_ui_component_renders_its_source_with_autoreload(server_document, tmp_path):
+    bundle = tmp_path / 'Compiled.bundle.js'
+    bundle.write_text('export default {}', encoding='utf-8')
+
+    class Compiled(MaterialUIComponent):
+        _bundle = bundle
+        _esm = "export function render() { return null }"
+
+    with config.set(autoreload=True):
+        model = Compiled().get_root(server_document)
+
+    assert model.bundle is None
+    assert 'return null' in model.esm
+
+
 def test_render_esm_from_file(tmp_path, monkeypatch):
     (tmp_path / 'component.jsx').write_text('export function render() { return null }')
     monkeypatch.setattr('inspect.getfile', lambda cls: str(tmp_path / 'module.py'))
