@@ -41,6 +41,8 @@ Pass any `theme` other than `'default'` and panel-material-ui leaves the table a
 pn.widgets.Tabulator(df, theme='bootstrap5')
 ```
 
+Tables with another theme are not adapted to panel-material-ui's dark mode toggle or palette.
+
 `theme='simple'` is Panel's default value, so it cannot be told apart from not passing a theme and still gets the Material look.
 
 ## Density, borders and wrapping
@@ -70,7 +72,7 @@ The stylesheet reads a few `--pmui-*` CSS variables you can set from your own st
 pn.widgets.Tabulator(df, stylesheets=[':host { --pmui-row-height: 36px; --pmui-cell-px: 8px; }'])
 ```
 
-`--pmui-row-height`, `--pmui-header-height`, `--pmui-cell-px` (horizontal cell padding) and `--pmui-filter-height` (header filter inputs) control the sizes. The colours come from the theme, so change them with a [custom palette](customize_palette) rather than per table.
+`--pmui-row-height`, `--pmui-header-height`, `--pmui-cell-px` (horizontal cell padding) and `--pmui-filter-height` (header filter inputs) control the sizes, and take precedence over the density classes. The colours come from the theme, so change them with a [custom palette](customize_palette) rather than per table.
 
 ## Things to know
 

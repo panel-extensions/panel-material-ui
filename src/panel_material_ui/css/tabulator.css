@@ -37,10 +37,10 @@
   --pmui-overlay-8: var(--mui-overlays-8, none);
   --pmui-selected-opacity: var(--mui-palette-action-selectedOpacity, 0.08);
   --pmui-hover-opacity: var(--mui-palette-action-hoverOpacity, 0.04);
-  --pmui-row-height: 40px;
-  --pmui-cell-px: 12px;
-  --pmui-header-height: 44px;
-  --pmui-filter-height: 32px;
+  --pmui-density-row-height: 40px;
+  --pmui-density-cell-px: 12px;
+  --pmui-density-header-height: 44px;
+  --pmui-density-filter-height: 32px;
   --pmui-selected: rgba(var(--pmui-primary-channel) / var(--pmui-selected-opacity));
   --pmui-selected-hover: rgba(var(--pmui-primary-channel) / calc(var(--pmui-selected-opacity) + var(--pmui-hover-opacity)));
   --pmui-sort-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z'/%3E%3C/svg%3E");
@@ -62,18 +62,24 @@
   font-variant-numeric: tabular-nums;
   scrollbar-width: thin;
   scrollbar-color: var(--pmui-text-disabled) transparent;
+  /* The public --pmui-* sizes are left undefined so that an override on :host
+     wins over the density classes, which only set the --pmui-density-* ones. */
+  --pmui-_row-height: var(--pmui-row-height, var(--pmui-density-row-height));
+  --pmui-_header-height: var(--pmui-header-height, var(--pmui-density-header-height));
+  --pmui-_cell-px: var(--pmui-cell-px, var(--pmui-density-cell-px));
+  --pmui-_filter-height: var(--pmui-filter-height, var(--pmui-density-filter-height));
 }
 :host(:not(#_)) .pnx-tabulator.tabulator.pmui-compact {
-  --pmui-row-height: 32px;
-  --pmui-header-height: 36px;
-  --pmui-cell-px: 8px;
-  --pmui-filter-height: 28px;
+  --pmui-density-row-height: 32px;
+  --pmui-density-header-height: 36px;
+  --pmui-density-cell-px: 8px;
+  --pmui-density-filter-height: 28px;
 }
 :host(:not(#_)) .pnx-tabulator.tabulator.pmui-comfortable {
-  --pmui-row-height: 52px;
-  --pmui-header-height: 56px;
-  --pmui-cell-px: 16px;
-  --pmui-filter-height: 36px;
+  --pmui-density-row-height: 52px;
+  --pmui-density-header-height: 56px;
+  --pmui-density-cell-px: 16px;
+  --pmui-density-filter-height: 36px;
 }
 :host(:not(#_)) .pnx-tabulator.tabulator.pmui-borderless {
   border: 0;
@@ -91,18 +97,18 @@
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col {
   background-color: transparent;
   border-right: 0;
-  min-height: var(--pmui-header-height);
+  min-height: var(--pmui-_header-height);
 }
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-col-content {
-  padding: 0 var(--pmui-cell-px);
-  min-height: var(--pmui-header-height);
+  padding: 0 var(--pmui-_cell-px);
+  min-height: var(--pmui-_header-height);
   display: flex;
   flex-direction: column;
   justify-content: center;
 }
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header:has(.tabulator-header-filter) .tabulator-col .tabulator-col-content {
   justify-content: flex-start;
-  padding-top: calc((var(--pmui-header-height) - 28px) / 2);
+  padding-top: calc((var(--pmui-_header-height) - 28px) / 2);
 }
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-col-title {
   font: var(--pmui-font);
@@ -187,7 +193,7 @@
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-header-filter input,
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-header-filter select {
   box-sizing: border-box;
-  height: var(--pmui-filter-height);
+  height: var(--pmui-_filter-height);
   padding: 0 8px !important;
   border: 1px solid rgba(var(--pmui-on-background-channel) / 0.23) !important;
   border-radius: var(--pmui-radius);
@@ -228,15 +234,15 @@
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-row-even {
   background-color: transparent;
   border-bottom: 1px solid var(--pmui-divider);
-  min-height: var(--pmui-row-height);
+  min-height: var(--pmui-_row-height);
   color: var(--pmui-text);
 }
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell {
   border-right: 0;
-  padding: 0 var(--pmui-cell-px);
-  height: calc(var(--pmui-row-height) - 1px);
+  padding: 0 var(--pmui-_cell-px);
+  height: calc(var(--pmui-_row-height) - 1px);
   min-height: 0;
-  line-height: calc(var(--pmui-row-height) - 1px);
+  line-height: calc(var(--pmui-_row-height) - 1px);
   display: inline-flex;
   align-items: center;
 }
@@ -267,7 +273,7 @@
   outline: 2px solid var(--pmui-primary);
   outline-offset: -2px;
   background-color: var(--pmui-paper);
-  padding: 0 var(--pmui-cell-px);
+  padding: 0 var(--pmui-_cell-px);
 }
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.tabulator-editing input,
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.tabulator-editing select,
@@ -345,8 +351,8 @@
   border-top: 0;
   border-right: 0;
   border-bottom: 1px solid var(--pmui-divider);
-  min-height: var(--pmui-row-height);
-  padding: 0 var(--pmui-cell-px);
+  min-height: var(--pmui-_row-height);
+  padding: 0 var(--pmui-_cell-px);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -396,7 +402,12 @@
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-selected .tabulator-cell.tabulator-frozen {
   background-image: linear-gradient(var(--pmui-selected), var(--pmui-selected));
 }
-:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.tabulator-frozen.tabulator-frozen-left:not([tabulator-field="_index"]):not([style*="width: 40px"]),
+/* The 40 px width match skips the selection and expand columns until Panel
+   classes them as .pnx-expand and .pnx-button (holoviz/panel#9232). */
+:host(:not(#_))
+  .pnx-tabulator.tabulator
+  .tabulator-row
+  .tabulator-cell.tabulator-frozen.tabulator-frozen-left:not([tabulator-field="_index"]):not(.pnx-expand):not(.pnx-button):not([style*="width: 40px"]),
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col.tabulator-frozen.tabulator-frozen-left[tabulator-field]:not([tabulator-field="_index"]) {
   border-right: 1px solid var(--pmui-divider);
   box-shadow: 2px 0 4px -2px rgba(0 0 0 / 0.21);
@@ -405,7 +416,7 @@
 /* ------------------------------------------------- row content and buttons */
 
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .row-content {
-  padding: 8px var(--pmui-cell-px) 12px calc(var(--pmui-cell-px) + 40px);
+  padding: 8px var(--pmui-_cell-px) 12px calc(var(--pmui-_cell-px) + 40px);
   border-top: 1px dashed var(--pmui-divider);
   background: transparent;
   color: var(--pmui-text-secondary);
@@ -656,7 +667,7 @@
 
 :host(:not(#_)) .pnx-tabulator.tabulator.pmui-wrap .tabulator-row .tabulator-cell {
   height: auto;
-  min-height: var(--pmui-row-height);
+  min-height: var(--pmui-_row-height);
   line-height: 20px;
   padding-top: 10px;
   padding-bottom: 10px;
@@ -691,6 +702,6 @@
 }
 @media (max-width: 599px) {
   :host(:not(#_)) .pnx-tabulator.tabulator {
-    --pmui-cell-px: 8px;
+    --pmui-density-cell-px: 8px;
   }
 }

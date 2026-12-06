@@ -6,7 +6,7 @@ import panel as pn
 from bokeh.models import ImportedStyleSheet, InlineStyleSheet
 from panel.widgets import Tabulator
 
-from panel_material_ui.layout import Column
+from panel_material_ui.layout import Column, MaterialWrapper
 from panel_material_ui.template import Page
 from panel_material_ui.theme import MaterialDesign
 
@@ -42,6 +42,14 @@ def test_tabulator_gets_pmui_theme(document, comm, container):
     sheets = stylesheets(table, root)
     assert has_pmui_css(sheets)
     assert theme_css(sheets) == ['tabulator.min.css']
+
+
+def test_tabulator_in_a_notebook_is_wrapped_and_themed(document, comm):
+    table = Tabulator(DF)
+    assert isinstance(table._design._wrapper(table), MaterialWrapper)
+    root = table.get_root(document, comm=comm)
+    assert root is not table._models[root.ref['id']][0]
+    assert has_pmui_css(stylesheets(table, root))
 
 
 def test_tabulator_pmui_css_loads_after_material_css(document, comm):

@@ -182,7 +182,9 @@ class MaterialDesign(Material):
         # adds for its own look are replaced, not layered underneath.
         Tabulator: {
             'theme': 'default',
-            'stylesheets': [f'{CDN_DIST}bundled/theme/material.css', MATERIAL_UI_ICONS, 'css/tabulator.css']
+            'stylesheets': [
+                s for s in Material.modifiers[Viewable]['stylesheets'] if s is not Inherit
+            ] + [MATERIAL_UI_ICONS, 'css/tabulator.css']
         },
     }
 

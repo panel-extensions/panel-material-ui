@@ -341,6 +341,15 @@ def test_tabulator_example_density(page, dark):
     screenshot(page, 'density', dark)
 
 
+@pytest.mark.parametrize('cls', ['pmui-compact', None, 'pmui-comfortable'])
+def test_tabulator_host_row_height_overrides_density(page, cls):
+    tab = serve(page, table(
+        DF.head(3)[["project", "state"]], show_index=False, classes=[cls] if cls else [],
+        stylesheets=[':host { --pmui-row-height: 36px; }'],
+    ))
+    assert_base(tab, colors(False), row_height=36)
+
+
 def test_tabulator_phone_pager(page):
     tab = serve(page, EXAMPLES['pagination'](), width=390)
     expect(tab.locator('.tabulator-page[data-page="first"]')).to_be_hidden()
@@ -440,7 +449,9 @@ def test_tabulator_theme_survives_stylesheets_change(page):
     assert_themed(page)
 
 
-@pytest.mark.xfail(reason='Panel drops design stylesheets when Tabulator.theme changes after render', strict=False)
+# Strict so that it fails once Panel keeps the stylesheets (holoviz/panel#9232);
+# then drop the marker and the caveat in doc/how_to/style_tabulator.md.
+@pytest.mark.xfail(reason='Panel drops design stylesheets when Tabulator.theme changes after render', strict=True)
 def test_tabulator_theme_survives_theme_change(page):
     table = pn.widgets.Tabulator(DF_SMALL)
     serve_component(page, pn.Column(table))
