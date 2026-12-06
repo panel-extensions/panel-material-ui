@@ -64,6 +64,7 @@ pytest-xdist = "*"
 mypy = "*"
 plotly = "*"
 fsspec = "*"
+pandas = "*"
 
 [feature.test-unit-task.tasks]
 _install = "pip install --no-deps --disable-pip-version-check -e ."

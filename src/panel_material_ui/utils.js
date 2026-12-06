@@ -931,15 +931,6 @@ function apply_bokeh_theme(model, theme, dark, font_family, custom_theme={}, sta
         --border-color: rgba(${theme.palette.common.onBackgroundChannel} / 0.23);
       }
     `)
-  } else if (model_type.endsWith("DataTabulator")) {
-    const view = Bokeh.index.find_one_by_id(model.id)
-    const elevation = view ? find_on_parent(view, "elevation") : 0
-    model.stylesheets = themed_stylesheets(model, "pmui-tabulator", `
-      :host {
-        --mdc-theme-background: ${elevation_color(elevation, theme, dark)};
-        --mdc-theme-surface: ${elevation_color(elevation+1, theme, dark, true)};
-      }
-    `)
   } else if (model_type.endsWith("VizzuChart")) {
     const view = Bokeh.index.find_one_by_id(model.id)
     const elevation = view ? find_on_parent(view, "elevation") : 0
