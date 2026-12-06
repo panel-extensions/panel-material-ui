@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import typing as t
 from collections.abc import Callable
 from functools import partial
@@ -13,9 +12,6 @@ from panel.viewable import Child, Children, Viewable
 
 from ..base import ThemedTransform
 from .base import MaterialPaneBase
-
-if t.TYPE_CHECKING:
-    import pandas as pd
 
 #: The cell kinds a column can have; see :class:`DataTable` for the value each one takes.
 KINDS = (
@@ -56,7 +52,15 @@ LOCALE_TEXT = {
 
 
 def _is_frame(value: t.Any) -> bool:
-    return type(value).__name__ == "DataFrame" and hasattr(value, "to_json")
+    """Whether narwhals takes *value* as a frame, lazy frame or series."""
+    if value is None or isinstance(value, (list, dict, str, bytes)):
+        return False
+    import narwhals.stable.v2 as nw
+    try:
+        nw.from_native(value, allow_series=True)
+    except TypeError:
+        return False
+    return True
 
 
 def _infer_kind(value: t.Any) -> str:
@@ -76,41 +80,54 @@ def _infer_kind(value: t.Any) -> str:
 
 
 def _frame_kind(dtype: t.Any) -> str:
-    kind = getattr(dtype, "kind", "")
-    if kind in "iuf" and kind:
+    import narwhals.stable.v2 as nw
+    if dtype.is_numeric():
         return "number"
-    if kind == "M" or str(dtype).startswith("datetime64"):
+    if isinstance(dtype, (nw.Date, nw.Datetime)):
         return "date"
     return "text"
 
 
-def _frame_records(df: pd.DataFrame, row_key: str, show_index: bool) -> tuple[list[dict], list[dict]]:
-    ids = [str(i) for i in df.index]
-    if show_index:
-        df = df.reset_index()
-    df = df.rename(columns=str)
-    records = json.loads(df.to_json(orient="records", date_format="iso", default_handler=str))
+def _frame_records(obj: t.Any, row_key: str, show_index: bool) -> tuple[list[dict], list[dict]]:
+    import narwhals.stable.v2 as nw
+    ids = None
+    if type(obj).__module__.startswith("pandas"):
+        # Only pandas has an index: it identifies the rows and can be shown.
+        if obj.ndim == 1:
+            obj = obj.to_frame()
+        ids = [str(i) for i in obj.index]
+        obj = obj.reset_index() if show_index else obj.reset_index(drop=True)
+        obj = obj.rename(columns=str)
+    df = nw.from_native(obj, allow_series=True)
+    if isinstance(df, nw.Series):
+        df = df.to_frame()
+    if isinstance(df, nw.LazyFrame):
+        df = df.collect()
+    df = df.rename({c: str(c) for c in df.columns})
+    records = [{k: _json_value(v) for k, v in row.items()} for row in df.rows(named=True)]
     if row_key not in df.columns:
-        for record, key in zip(records, ids, strict=True):
-            record[row_key] = key
+        for i, record in enumerate(records):
+            record[row_key] = ids[i] if ids is not None else str(i)
     columns = [
         {"key": key, "label": key, "kind": _frame_kind(dtype)}
-        for key, dtype in df.dtypes.items()
+        for key, dtype in df.schema.items()
     ]
     return records, columns
 
 
 def _json_value(value: t.Any) -> t.Any:
     import datetime as dt
-    if isinstance(value, (dt.date, dt.datetime)):
-        return value.isoformat()
+    name = type(value).__name__
+    if name in ("NaTType", "NAType"):
+        return None
     if type(value).__module__ == "numpy" and hasattr(value, "item"):
+        if getattr(value, "dtype", None) is not None and value.dtype.kind == "M":
+            return None if value != value else str(value)
         value = value.item()
-        if isinstance(value, float) and value != value:
-            return None
-        return value
-    if hasattr(value, "isoformat") and type(value).__name__ in ("Timestamp", "NaTType"):
-        return None if type(value).__name__ == "NaTType" else value.isoformat()
+    if isinstance(value, float) and value != value:
+        return None
+    if isinstance(value, (dt.date, dt.datetime, dt.time)):
+        return value.isoformat()
     return value
 
 
@@ -121,8 +138,9 @@ class DataTable(MaterialPaneBase, PaneBase):
     avatars, status dots, switches, editable tags, links, buttons and a
     per-row action menu.
 
-    The ``object`` holds the rows, as a list of dicts or a pandas
-    ``DataFrame``; they travel to the browser once. Typing in the search box, sorting and paging don't make a
+    The ``object`` holds the rows, as a list of dicts or any data frame or
+    series narwhals supports (pandas, polars, pyarrow, lazy frames...); they
+    travel to the browser once. Typing in the search box, sorting and paging don't make a
     round trip; Python hears only about actions: a menu item, a button, a
     switch or tags edit, a row click and the selection. Since every row lives
     in the browser, the `DataTable` suits tables of up to a few thousand rows;
@@ -162,7 +180,7 @@ class DataTable(MaterialPaneBase, PaneBase):
     ``"sortable": False``, and are searched unless ``"searchable": False``.
 
     Without ``columns``, the table shows every key of the rows (or column of
-    the ``DataFrame``), with numbers and dates as such.
+    the data frame), with numbers and dates as such.
 
     :References:
 
@@ -185,8 +203,9 @@ class DataTable(MaterialPaneBase, PaneBase):
     """
 
     object = param.Parameter(default=None, doc="""
-        The rows, as a list of dicts keyed by the column keys, or a pandas
-        DataFrame.""")
+        The rows, as a list of dicts keyed by the column keys, or a data
+        frame or series narwhals supports, such as pandas, polars or
+        pyarrow; a lazy frame is collected.""")
 
     clickable = param.Boolean(default=False, doc="""
         Whether clicking a row calls the on_click callbacks.""")
@@ -225,7 +244,8 @@ class DataTable(MaterialPaneBase, PaneBase):
 
     row_key = param.String(default="id", doc="""
         The key of the rows' unique ids. Rows without one are identified by
-        their position, and the rows of a DataFrame by its index.""")
+        their position, and the rows of a pandas DataFrame or Series by its
+        index.""")
 
     search = param.String(default="", doc="""
         What the rows are searched for.""")
@@ -243,7 +263,7 @@ class DataTable(MaterialPaneBase, PaneBase):
         The ids of the selected rows.""")
 
     show_index = param.Boolean(default=False, doc="""
-        Whether to show the index of a DataFrame as a column.""")
+        Whether to show the index of a pandas DataFrame or Series as a column.""")
 
     size = param.Selector(default="small", objects=["small", "medium"], doc="""
         The size of the controls in the table: checkboxes, switches, buttons,

@@ -341,3 +341,19 @@ def test_the_flat_variant_has_no_border(page):
     table.variant = "outlined"
 
     expect(root).to_have_css("border-top-width", "1px")
+
+
+def test_a_polars_frame_renders_and_sorts_dates(page):
+    pl = pytest.importorskip("polars")
+    import datetime as dt
+    df = pl.DataFrame({
+        "name": ["late", "early"],
+        "built": [dt.date(2022, 3, 1), dt.date(2019, 7, 4)],
+    })
+    table = DataTable(df)
+    serve_component(page, table)
+
+    expect(page.locator(".pmui-table-row")).to_have_count(2)
+    page.locator(".pmui-table-head-built .MuiTableSortLabel-root").click()
+
+    expect(page.locator(".pmui-table-row .pmui-cell-name")).to_have_text(["early", "late"])

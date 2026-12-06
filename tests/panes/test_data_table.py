@@ -229,3 +229,89 @@ def test_changing_the_object_resends_rows_and_columns():
 
     assert props["object"] == [{"m": 2.5, "id": "0"}]
     assert props["columns"] == [{"key": "m", "label": "m", "kind": "number"}]
+
+
+def _kinds(props):
+    return [(c["key"], c["kind"]) for c in props["columns"]]
+
+
+def test_a_polars_frame_becomes_rows_and_columns_by_dtype():
+    pl = pytest.importorskip("polars")
+    df = pl.DataFrame({
+        "name": ["a", "b"],
+        "mw": [1.5, None],
+        "built": [dt.date(2020, 1, 1), dt.date(2021, 6, 30)],
+    })
+    table = DataTable(df)
+
+    props = _props(table)
+
+    assert _kinds(props) == [("name", "text"), ("mw", "number"), ("built", "date")]
+    assert props["object"] == [
+        {"name": "a", "mw": 1.5, "built": "2020-01-01", "id": "0"},
+        {"name": "b", "mw": None, "built": "2021-06-30", "id": "1"},
+    ]
+
+
+def test_a_polars_frame_keeps_its_own_row_key_column():
+    pl = pytest.importorskip("polars")
+    table = DataTable(pl.DataFrame({"id": ["p", "q"], "v": [1, 2]}))
+
+    assert [r["id"] for r in _props(table)["object"]] == ["p", "q"]
+
+
+def test_a_polars_lazy_frame_is_collected():
+    pl = pytest.importorskip("polars")
+    lazy = pl.LazyFrame({"v": [3, 1, 2]}).filter(pl.col("v") > 1)
+    table = DataTable(lazy)
+
+    props = _props(table)
+
+    assert props["object"] == [{"v": 3, "id": "0"}, {"v": 2, "id": "1"}]
+    assert _kinds(props) == [("v", "number")]
+
+
+def test_a_pyarrow_table_becomes_rows():
+    pa = pytest.importorskip("pyarrow")
+    table = DataTable(pa.table({
+        "when": pa.array([dt.datetime(2024, 5, 1, 12, 30)], type=pa.timestamp("s")),
+        "n": [7],
+    }))
+
+    props = _props(table)
+
+    assert _kinds(props) == [("when", "date"), ("n", "number")]
+    assert props["object"] == [{"when": "2024-05-01T12:30:00", "n": 7, "id": "0"}]
+
+
+def test_a_pandas_series_is_one_column_keyed_by_its_index():
+    series = pd.Series([1.5, float("nan")], index=["x", "y"], name="mw")
+    table = DataTable(series)
+
+    props = _props(table)
+
+    assert _kinds(props) == [("mw", "number")]
+    assert props["object"] == [{"mw": 1.5, "id": "x"}, {"mw": None, "id": "y"}]
+
+
+def test_missing_pandas_dates_are_null():
+    df = pd.DataFrame({"t": pd.to_datetime(["2020-01-01", None])})
+
+    rows = _props(DataTable(df))["object"]
+
+    assert rows[0]["t"].startswith("2020-01-01") and rows[1]["t"] is None
+
+
+def test_it_applies_to_every_frame_narwhals_takes_below_panels_dataframe_pane():
+    pl = pytest.importorskip("polars")
+    pa = pytest.importorskip("pyarrow")
+    frames = [
+        pd.DataFrame({"a": [1]}),
+        pd.Series([1]),
+        pl.DataFrame({"a": [1]}),
+        pl.LazyFrame({"a": [1]}),
+        pa.table({"a": [1]}),
+    ]
+
+    assert [DataTable.applies(f) for f in frames] == [0.29] * len(frames)
+    assert type(pn.panel(pl.DataFrame({"a": [1]}))) is pn.pane.DataFrame
