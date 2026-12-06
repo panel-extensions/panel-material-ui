@@ -131,6 +131,16 @@ Integrate **panel-material-ui** with **Bokeh**, **hvPlot**, **HoloViews**, and *
 [Learn more »](theme_plotting_libraries)
 :::
 
+:::{grid-item-card} {octicon}`table;2.5em;sd-mr-1` Style Tabulator Tables
+:link: style_tabulator
+:link-type: doc
+
+How Panel's Tabulator picks up the Material look, how to change its density, borders and wrapping, and how to opt out.
+
++++
+[Learn more »](style_tabulator)
+:::
+
 ::::
 
 
@@ -155,4 +165,5 @@ build_custom_components
 compile_custom_components
 apply_branding
 theme_plotting_libraries
+style_tabulator
 ```

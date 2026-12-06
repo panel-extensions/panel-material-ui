@@ -18,6 +18,7 @@ from panel.theme.base import THEME_CSS, Design, Inherit, Theme
 from panel.theme.material import Material, MaterialDarkTheme, MaterialDefaultTheme
 from panel.util import relative_to
 from panel.viewable import Viewable
+from panel.widgets import Tabulator
 
 # Panel 1.10 resolves generated widgets and loading resources through the
 # active Design, which replaces patching Panel's globals at import time.
@@ -175,6 +176,14 @@ class MaterialDesign(Material):
         Markdown: {
             'stylesheets': [Inherit, 'css/markdown.css']
         },
+        # Tabulator's plain theme is the smallest base for css/tabulator.css
+        # to restyle; an explicitly passed theme is kept. The stylesheets are
+        # listed rather than inherited so that the Tabulator rules Material
+        # adds for its own look are replaced, not layered underneath.
+        Tabulator: {
+            'theme': 'default',
+            'stylesheets': [f'{CDN_DIST}bundled/theme/material.css', MATERIAL_UI_ICONS, 'css/tabulator.css']
+        },
     }
 
     _resources = {}
@@ -196,6 +205,10 @@ class MaterialDesign(Material):
         is_server = bool(state.curdoc.session_context) if not state._is_pyodide and state.curdoc else False
         modifiers, child_modifiers = cls._resolve_modifiers(type(viewable), theme_type, is_server=is_server)  # type: ignore
         modifiers = dict(modifiers)
+        if isinstance(viewable, Tabulator) and viewable.theme not in ('default', viewable.param.theme.default):
+            # The pmui stylesheet would restyle an explicitly chosen Tabulator theme.
+            own = cls._resolve_stylesheets(['css/tabulator.css'], MaterialDesign, [])
+            modifiers['stylesheets'] = [s for s in modifiers['stylesheets'] if s not in own]
         if hasattr(viewable, '_esm_base'):
             del modifiers['stylesheets']
         else:

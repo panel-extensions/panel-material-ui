@@ -1,0 +1,696 @@
+/* panel-material-ui theme for Panel's Tabulator, applied on top of Tabulator's
+   "default" theme. Every colour, font, radius and shadow comes from a --mui-* CSS
+   variable, so light/dark, custom palettes and runtime theme changes need no JS.
+   The --pmui-* tokens fall back to MUI's light defaults for pages that render no
+   pmui component and therefore define no --mui-* variables.
+
+   Theme classes (Tabulator(theme_classes=[...])):
+     pmui-compact, pmui-comfortable   row density (standard is 40 px)
+     pmui-borderless                  no outline, e.g. inside a Card
+     pmui-wrap                        wrap long cell text
+     pmui-numbered-pages              numbered page buttons in the pager
+
+   :host(:not(#_)) lifts these rules above the Tabulator block of Panel's
+   bundled/theme/material.css, which MaterialDesign inherits through
+   Material.modifiers[Viewable] and whose selectors reach (0,7,0). Drop the
+   prefix once the oldest supported Panel has that block in its own
+   Tabulator stylesheet (holoviz/panel#9232). */
+
+:host {
+  --pmui-text: var(--mui-palette-text-primary, rgba(0 0 0 / 0.87));
+  --pmui-text-secondary: var(--mui-palette-text-secondary, rgba(0 0 0 / 0.6));
+  --pmui-text-disabled: var(--mui-palette-text-disabled, rgba(0 0 0 / 0.38));
+  --pmui-divider: var(--mui-palette-divider, rgba(0 0 0 / 0.12));
+  --pmui-hover: var(--mui-palette-action-hover, rgba(0 0 0 / 0.04));
+  --pmui-action-selected: var(--mui-palette-action-selected, rgba(0 0 0 / 0.08));
+  --pmui-icon: var(--mui-palette-action-active, rgba(0 0 0 / 0.54));
+  --pmui-action-disabled: var(--mui-palette-action-disabled, rgba(0 0 0 / 0.26));
+  --pmui-primary: var(--mui-palette-primary-main, #1976d2);
+  --pmui-primary-channel: var(--mui-palette-primary-mainChannel, 25 118 210);
+  --pmui-primary-contrast: var(--mui-palette-primary-contrastText, #fff);
+  --pmui-paper: var(--mui-palette-background-paper, #fff);
+  --pmui-success: var(--mui-palette-success-main, #2e7d32);
+  --pmui-on-background-channel: var(--mui-palette-common-onBackgroundChannel, 0 0 0);
+  --pmui-font: var(--mui-font-body2, 400 0.875rem / 1.43 Roboto, Helvetica, Arial, sans-serif);
+  --pmui-radius: var(--mui-shape-borderRadius, 4px);
+  --pmui-shadow-8: var(--mui-shadows-8, 0px 5px 5px -3px rgba(0 0 0 / 0.2), 0px 8px 10px 1px rgba(0 0 0 / 0.14), 0px 3px 14px 2px rgba(0 0 0 / 0.12));
+  --pmui-overlay-8: var(--mui-overlays-8, none);
+  --pmui-selected-opacity: var(--mui-palette-action-selectedOpacity, 0.08);
+  --pmui-hover-opacity: var(--mui-palette-action-hoverOpacity, 0.04);
+  --pmui-row-height: 40px;
+  --pmui-cell-px: 12px;
+  --pmui-header-height: 44px;
+  --pmui-filter-height: 32px;
+  --pmui-selected: rgba(var(--pmui-primary-channel) / var(--pmui-selected-opacity));
+  --pmui-selected-hover: rgba(var(--pmui-primary-channel) / calc(var(--pmui-selected-opacity) + var(--pmui-hover-opacity)));
+  --pmui-sort-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z'/%3E%3C/svg%3E");
+  --pmui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z'/%3E%3C/svg%3E");
+  --pmui-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E");
+  --pmui-dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 11h14v2H5z'/%3E%3C/svg%3E");
+  --pmui-first: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18.41 16.59 13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z'/%3E%3C/svg%3E");
+  --pmui-prev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z'/%3E%3C/svg%3E");
+}
+
+/* ------------------------------------------------------------------ frame */
+
+:host(:not(#_)) .pnx-tabulator.tabulator {
+  background-color: transparent;
+  border: 1px solid var(--pmui-divider);
+  border-radius: var(--pmui-radius);
+  color: var(--pmui-text);
+  font: var(--pmui-font);
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pmui-text-disabled) transparent;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator.pmui-compact {
+  --pmui-row-height: 32px;
+  --pmui-header-height: 36px;
+  --pmui-cell-px: 8px;
+  --pmui-filter-height: 28px;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator.pmui-comfortable {
+  --pmui-row-height: 52px;
+  --pmui-header-height: 56px;
+  --pmui-cell-px: 16px;
+  --pmui-filter-height: 36px;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator.pmui-borderless {
+  border: 0;
+  border-radius: 0;
+}
+
+/* ----------------------------------------------------------------- header */
+
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header {
+  background-color: transparent;
+  border-bottom: 1px solid var(--pmui-divider);
+  color: var(--pmui-text);
+  font-weight: 500;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col {
+  background-color: transparent;
+  border-right: 0;
+  min-height: var(--pmui-header-height);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-col-content {
+  padding: 0 var(--pmui-cell-px);
+  min-height: var(--pmui-header-height);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header:has(.tabulator-header-filter) .tabulator-col .tabulator-col-content {
+  justify-content: flex-start;
+  padding-top: calc((var(--pmui-header-height) - 28px) / 2);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-col-title {
+  font: var(--pmui-font);
+  font-weight: 500;
+  letter-spacing: 0.01071em;
+  padding-right: 0;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-col-title-holder {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-col-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col-title-holder:has(> .tabulator-col-title[style*="right"]) {
+  flex-direction: row-reverse;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col.tabulator-sortable.tabulator-col-sorter-element:hover {
+  background-color: transparent;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-col-resize-handle,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col-resize-handle {
+  position: relative;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 30%;
+  bottom: 30%;
+  left: 2px;
+  border-left: 1px solid var(--pmui-divider);
+}
+
+/* sort icon: MUI ArrowUpward, hidden until hover, rotated for descending */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-sorter {
+  position: static;
+  width: 28px;
+  height: 28px;
+  /* Tabulator rounds the fitted column width down, which can leave it a
+     fraction of a pixel short of the title plus this button; the button,
+     hidden until hover, gives up the difference instead of the title. */
+  flex: 0 100 auto;
+  min-width: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-sorter .tabulator-arrow {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background-color: var(--pmui-icon);
+  -webkit-mask: var(--pmui-sort-icon) center / 18px no-repeat;
+  mask: var(--pmui-sort-icon) center / 18px no-repeat;
+  opacity: 0;
+  transform: rotate(180deg);
+  transition:
+    opacity 150ms,
+    transform 150ms;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover .tabulator-col-sorter .tabulator-arrow {
+  opacity: 0.5;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover .tabulator-col-sorter {
+  background-color: var(--pmui-hover);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort="ascending"] .tabulator-col-sorter .tabulator-arrow,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort="descending"] .tabulator-col-sorter .tabulator-arrow {
+  opacity: 1;
+  border: 0;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort="ascending"] .tabulator-col-sorter .tabulator-arrow {
+  transform: none;
+}
+
+/* header filters as MUI outlined small inputs */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col .tabulator-header-filter {
+  margin: 4px 0 8px;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-header-filter input,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-header-filter select {
+  box-sizing: border-box;
+  height: var(--pmui-filter-height);
+  padding: 0 8px !important;
+  border: 1px solid rgba(var(--pmui-on-background-channel) / 0.23) !important;
+  border-radius: var(--pmui-radius);
+  background: transparent;
+  color: var(--pmui-text);
+  font: var(--pmui-font);
+  outline: none;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-header-filter input:hover {
+  border-color: var(--pmui-text) !important;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-header-filter input:focus {
+  border-color: var(--pmui-primary) !important;
+  box-shadow: inset 0 0 0 1px var(--pmui-primary);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-header-filter input::placeholder {
+  color: var(--pmui-text-secondary);
+  opacity: 1;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-header-filter input[readonly] {
+  cursor: pointer;
+  padding-right: 28px !important;
+  background: no-repeat right 4px center / 20px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%238a8a8a'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+}
+
+/* ------------------------------------------------------------------- rows */
+
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-tableholder {
+  background: transparent;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-tableholder .tabulator-table {
+  background: transparent;
+  color: inherit;
+  min-width: 100%;
+  max-width: none;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-row-even {
+  background-color: transparent;
+  border-bottom: 1px solid var(--pmui-divider);
+  min-height: var(--pmui-row-height);
+  color: var(--pmui-text);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell {
+  border-right: 0;
+  padding: 0 var(--pmui-cell-px);
+  height: calc(var(--pmui-row-height) - 1px);
+  min-height: 0;
+  line-height: calc(var(--pmui-row-height) - 1px);
+  display: inline-flex;
+  align-items: center;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell > div {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-selectable:hover {
+  background-color: var(--pmui-hover);
+  cursor: default;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-selected,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-selected.tabulator-row-even {
+  background-color: var(--pmui-selected);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-selected:hover {
+  background-color: var(--pmui-selected-hover);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell:focus {
+  outline: 1px solid rgba(var(--pmui-primary-channel) / 0.5);
+  outline-offset: -1px;
+}
+
+/* editing: the cell becomes an MUI input, focused */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.tabulator-editing {
+  border: 0;
+  outline: 2px solid var(--pmui-primary);
+  outline-offset: -2px;
+  background-color: var(--pmui-paper);
+  padding: 0 var(--pmui-cell-px);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.tabulator-editing input,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.tabulator-editing select,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.tabulator-editing textarea {
+  padding: 0 !important;
+  border: 0;
+  background: transparent;
+  color: var(--pmui-text);
+  font: var(--pmui-font);
+  outline: none;
+}
+
+/* row selection checkboxes as MUI Checkbox */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell:has(> input[type="checkbox"]) {
+  padding: 0;
+  justify-content: center;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 2px solid var(--pmui-text-secondary);
+  border-radius: 2px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  vertical-align: middle;
+  box-shadow: 0 0 0 9px transparent;
+  transition:
+    box-shadow 150ms,
+    background-color 150ms;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator input[type="checkbox"]:hover {
+  box-shadow: 0 0 0 9px var(--pmui-hover);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator input[type="checkbox"]:checked,
+:host(:not(#_)) .pnx-tabulator.tabulator input[type="checkbox"]:indeterminate {
+  background-color: var(--pmui-primary);
+  border-color: var(--pmui-primary);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator input[type="checkbox"]:checked::before,
+:host(:not(#_)) .pnx-tabulator.tabulator input[type="checkbox"]:indeterminate::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background-color: var(--pmui-primary-contrast);
+  -webkit-mask: var(--pmui-check) center / 14px no-repeat;
+  mask: var(--pmui-check) center / 14px no-repeat;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator input[type="checkbox"]:indeterminate::before {
+  -webkit-mask-image: var(--pmui-dash);
+  mask-image: var(--pmui-dash);
+}
+
+/* tickCross formatter in theme colours */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-cell svg path[fill="#2DC214"] {
+  fill: var(--pmui-success);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-cell svg path[fill="#CE1515"] {
+  fill: var(--pmui-text-disabled);
+}
+
+/* progress formatter in the primary colour */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-cell [data-max][data-min] {
+  background-color: var(--pmui-primary) !important;
+  border-radius: 2px;
+}
+
+/* ------------------------------------------------------------ group rows */
+
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-group {
+  background-color: var(--pmui-hover);
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 1px solid var(--pmui-divider);
+  min-height: var(--pmui-row-height);
+  padding: 0 var(--pmui-cell-px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  color: var(--pmui-text);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-group:hover {
+  background-color: var(--pmui-action-selected);
+  cursor: pointer;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-group span {
+  margin-left: 4px;
+  color: var(--pmui-text-secondary);
+  font-weight: 400;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-group .tabulator-group-toggle {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  margin-right: 4px;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-group .tabulator-arrow {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 0;
+  background-color: var(--pmui-icon);
+  -webkit-mask: var(--pmui-chevron) center / 20px no-repeat;
+  mask: var(--pmui-chevron) center / 20px no-repeat;
+  transition: transform 150ms;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-group.tabulator-group-visible .tabulator-arrow {
+  transform: rotate(90deg);
+  border: 0;
+}
+
+/* -------------------------------------------------------- frozen columns */
+
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.tabulator-frozen,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col.tabulator-frozen {
+  background-color: var(--pmui-paper);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row:hover .tabulator-cell.tabulator-frozen {
+  background-image: linear-gradient(var(--pmui-hover), var(--pmui-hover));
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row.tabulator-selected .tabulator-cell.tabulator-frozen {
+  background-image: linear-gradient(var(--pmui-selected), var(--pmui-selected));
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.tabulator-frozen.tabulator-frozen-left:not([tabulator-field="_index"]):not([style*="width: 40px"]),
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-header .tabulator-col.tabulator-frozen.tabulator-frozen-left[tabulator-field]:not([tabulator-field="_index"]) {
+  border-right: 1px solid var(--pmui-divider);
+  box-shadow: 2px 0 4px -2px rgba(0 0 0 / 0.21);
+}
+
+/* ------------------------------------------------- row content and buttons */
+
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .row-content {
+  padding: 8px var(--pmui-cell-px) 12px calc(var(--pmui-cell-px) + 40px);
+  border-top: 1px dashed var(--pmui-divider);
+  background: transparent;
+  color: var(--pmui-text-secondary);
+}
+/* The expand toggle and button cells: .pnx-expand and .pnx-button once Panel
+   classes them, matched by their content until then. */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell:is(.pnx-expand, :not([tabulator-field]):not(.empty):not(.pnx-button):not(:has(*))) {
+  font-size: 0;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell:is(.pnx-expand, :not([tabulator-field]):not(.empty):not(.pnx-button):not(:has(*)))::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background-color: var(--pmui-icon);
+  -webkit-mask: var(--pmui-chevron) center / 20px no-repeat;
+  mask: var(--pmui-chevron) center / 20px no-repeat;
+  transition: transform 150ms;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell.pnx-expand[aria-expanded="true"]::before,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row:has(.row-content) .tabulator-cell:not([tabulator-field]):not(.empty):not(.pnx-button):not(:has(*))::before {
+  transform: rotate(90deg);
+}
+
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell:is(.pnx-button, :not([tabulator-field]):not(.pnx-expand):has(> span, > i)) {
+  justify-content: center;
+  color: var(--pmui-icon);
+  cursor: pointer;
+  padding: 0;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell:is(.pnx-button, :not([tabulator-field]):not(.pnx-expand):has(> span, > i)) > * {
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-row .tabulator-cell:is(.pnx-button, :not([tabulator-field]):not(.pnx-expand):has(> span, > i)):hover > * {
+  background-color: var(--pmui-hover);
+}
+
+/* ----------------------------------------------- popups: MUI Menu / Paper */
+
+:host(:not(#_)) .tabulator-popup-container,
+.tabulator-popup-container {
+  background: var(--pmui-paper);
+  background-image: var(--pmui-overlay-8);
+  border: 0;
+  border-radius: var(--pmui-radius);
+  box-shadow: var(--pmui-shadow-8);
+  color: var(--pmui-text);
+  font: var(--pmui-font);
+  padding: 8px 0;
+}
+:host(:not(#_)) .tabulator-edit-list .tabulator-edit-list-item,
+.tabulator-edit-list .tabulator-edit-list-item {
+  padding: 6px 16px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  color: var(--pmui-text);
+  outline: none;
+}
+:host(:not(#_)) .tabulator-edit-list .tabulator-edit-list-item:hover,
+:host(:not(#_)) .tabulator-edit-list .tabulator-edit-list-item.focused,
+.tabulator-edit-list .tabulator-edit-list-item:hover,
+.tabulator-edit-list .tabulator-edit-list-item.focused {
+  background: var(--pmui-hover);
+  color: var(--pmui-text);
+  cursor: pointer;
+}
+:host(:not(#_)) .tabulator-edit-list .tabulator-edit-list-item.active,
+.tabulator-edit-list .tabulator-edit-list-item.active {
+  background: var(--pmui-selected);
+  color: var(--pmui-text);
+}
+:host(:not(#_)) .tabulator-edit-list .tabulator-edit-list-notice,
+.tabulator-edit-list .tabulator-edit-list-notice {
+  color: var(--pmui-text-secondary);
+  padding: 6px 16px;
+}
+
+/* --------------------------------------- footer: MUI TablePagination layout */
+
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer {
+  background-color: transparent;
+  border-top: 1px solid var(--pmui-divider);
+  color: var(--pmui-text);
+  font: var(--pmui-font);
+  font-weight: 400;
+  padding: 0 8px;
+  min-height: 52px;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-footer-contents {
+  min-height: 52px;
+  padding: 0;
+  justify-content: flex-end;
+  gap: 24px;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page-counter {
+  order: 1;
+  margin: 0;
+  color: var(--pmui-text);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-paginator {
+  order: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  color: var(--pmui-text);
+  font: inherit;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-paginator > label {
+  order: -2;
+  margin-right: 8px;
+  color: var(--pmui-text);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page-size {
+  order: -1;
+  margin: 0 24px 0 0;
+  padding: 4px 24px 4px 8px;
+  border: 0;
+  border-radius: var(--pmui-radius);
+  background: transparent;
+  color: var(--pmui-text);
+  font: inherit;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page-size:hover {
+  background: var(--pmui-hover);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-pages {
+  display: none;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page {
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: transparent;
+  font-size: 0;
+  display: inline-grid;
+  place-items: center;
+  opacity: 1;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page::before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  background-color: var(--pmui-icon);
+  -webkit-mask: var(--pmui-prev) center / 24px no-repeat;
+  mask: var(--pmui-prev) center / 24px no-repeat;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page[data-page="first"]::before,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page[data-page="last"]::before {
+  -webkit-mask-image: var(--pmui-first);
+  mask-image: var(--pmui-first);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page[data-page="next"]::before,
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page[data-page="last"]::before {
+  transform: scaleX(-1);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page:not([disabled]):hover {
+  background-color: var(--pmui-hover);
+  color: transparent;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page[disabled]::before {
+  background-color: var(--pmui-action-disabled);
+}
+:host(:not(#_)) .pnx-tabulator.tabulator.pmui-numbered-pages .tabulator-footer .tabulator-pages {
+  display: inline-flex;
+  gap: 4px;
+  margin: 0 4px;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator.pmui-numbered-pages .tabulator-footer .tabulator-pages .tabulator-page {
+  width: auto;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  font-size: 0.875rem;
+  color: var(--pmui-text);
+  border-radius: 16px;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator.pmui-numbered-pages .tabulator-footer .tabulator-pages .tabulator-page::before {
+  content: none;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator.pmui-numbered-pages .tabulator-footer .tabulator-pages .tabulator-page.active {
+  background: var(--pmui-selected);
+  color: var(--pmui-text);
+}
+
+/* ----------------------------------------------------- empty and loading */
+
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-placeholder {
+  background: transparent;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-placeholder .tabulator-placeholder-contents {
+  color: var(--pmui-text-secondary);
+  font: var(--pmui-font);
+  font-weight: 400;
+  padding: 32px 16px;
+}
+:host(.pn-loading:not(#_)) .pnx-tabulator.tabulator .tabulator-tableholder {
+  opacity: 0.5;
+}
+:host(.pn-loading:not(#_)) .pnx-tabulator.tabulator .tabulator-header {
+  position: relative;
+}
+:host(.pn-loading:not(#_)) .pnx-tabulator.tabulator .tabulator-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 4px;
+  background:
+    linear-gradient(90deg, transparent 0 30%, var(--pmui-primary) 30% 70%, transparent 70%) 0 0 / 200% 100% no-repeat,
+    rgba(var(--pmui-primary-channel) / 0.24);
+  animation: pmui-progress 1.4s linear infinite;
+  z-index: 3;
+}
+@keyframes pmui-progress {
+  from {
+    background-position:
+      150% 0,
+      0 0;
+  }
+  to {
+    background-position:
+      -150% 0,
+      0 0;
+  }
+}
+:host(.pn-loading)::before {
+  display: none;
+}
+:host(.pn-loading) {
+  background: none !important;
+}
+
+/* ------------------------------------------------------------ long text */
+
+:host(:not(#_)) .pnx-tabulator.tabulator.pmui-wrap .tabulator-row .tabulator-cell {
+  height: auto;
+  min-height: var(--pmui-row-height);
+  line-height: 20px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  white-space: normal;
+  align-items: flex-start;
+}
+:host(:not(#_)) .pnx-tabulator.tabulator.pmui-wrap .tabulator-row .tabulator-cell > div {
+  white-space: normal;
+}
+
+/* ------------------------------------------------------------ phone */
+
+/* The footer is the size container rather than :host: inline-size containment
+   on :host would collapse a table that is sized by its content. */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer {
+  container-type: inline-size;
+}
+@container (max-width: 599px) {
+  :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-paginator > label {
+    display: none;
+  }
+  :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page-size {
+    margin-right: 8px;
+  }
+  :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-footer-contents {
+    gap: 8px;
+  }
+  :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page[data-page="first"],
+  :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page[data-page="last"] {
+    display: none;
+  }
+}
+@media (max-width: 599px) {
+  :host(:not(#_)) .pnx-tabulator.tabulator {
+    --pmui-cell-px: 8px;
+  }
+}
