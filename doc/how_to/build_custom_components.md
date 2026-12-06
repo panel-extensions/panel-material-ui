@@ -321,6 +321,10 @@ IconComponent()
 
 Import map entries are global to the page, so two components that map the same icon to different URLs conflict. Keep the URL for each icon identical across your components.
 
+## Compiling Your Component
+
+Until it is compiled, the browser transpiles the component every time the page loads. A package that ships components compiles them ahead of time with `panel compile`, which leaves React, Material UI and the other libraries of **panel-material-ui** out of the bundle. See [Write and Compile Your Own MaterialUIComponent](compile_custom_components).
+
 ## Summary
 
 Hopefully, this has given you a good introduction to building custom Material UI components using Panel. The `MaterialUIComponent` class not only allows you to build custom components leveraging the powerful `@mui/material` library, but handles theming and styling out of the box and lets you extend it by importing additional libraries to add completely novel functionality.

@@ -92,6 +92,16 @@ Learn how to build custom components extending **panel-material-ui**.
 [Learn more »](build_custom_components)
 :::
 
+:::{grid-item-card} {octicon}`package;2.5em;sd-mr-1` Compile Custom Components
+:link: compile_custom_components
+:link-type: doc
+
+Compile your own `MaterialUIComponent` against the React and Material UI of **panel-material-ui**.
+
++++
+[Learn more »](compile_custom_components)
+:::
+
 :::{grid-item-card} {octicon}`paintbrush;2.5em;sd-mr-1` Apply Branding
 :link: apply_branding
 :link-type: doc
@@ -142,6 +152,7 @@ control_dark_mode
 pick_colors
 using_mui_icons
 build_custom_components
+compile_custom_components
 apply_branding
 theme_plotting_libraries
 ```

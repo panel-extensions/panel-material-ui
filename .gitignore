@@ -381,6 +381,7 @@ pixi.lock
 
 src/panel_material_ui/_version.py
 src/panel_material_ui/dist/*.js
+!src/panel_material_ui/dist/*-shim.js
 src/panel_material_ui/dist/*.css
 src/panel_material_ui/dist/*.woff*
 
