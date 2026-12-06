@@ -182,3 +182,30 @@ def test_every_shared_name_exists_at_runtime(page):
     }""", shared)
 
     assert missing == []
+
+
+@pytest.mark.parametrize('prefix', ['', '/proxied'], ids=['root', 'prefix'])
+def test_compiled_custom_component_loads_after_in_page_navigation(page, compiled_card, prefix):
+    # Loaded on a two segment route, the app navigates in-page to a one
+    # segment route and only then renders the compiled component, whose
+    # bundle imports React through the import map.
+    def app():
+        main = pn.Column()
+
+        def navigate():
+            pn.state.location.pathname = f'{prefix}/data'
+            main.append(CompiledCard())
+
+        pn.state.onload(navigate)
+        return Page(main=[main])
+
+    errors, failed = [], []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('response', lambda r: r.status >= 400 and failed.append(r.url))
+
+    serve_component(page, {'admin/[^/]+': app, 'data': app}, suffix=f'{prefix}/admin/users', prefix=prefix)
+
+    expect(page.locator('.MuiChip-root')).to_have_count(1)
+    assert page.evaluate('window.location.pathname') == f'{prefix}/data'
+    assert errors == []
+    assert failed == []
