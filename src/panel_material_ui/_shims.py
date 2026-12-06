@@ -136,17 +136,23 @@ def bundle_exports(modules: dict[str, dict[str, t.Any]]) -> dict[str, list[str |
     return exports
 
 
-def rewrite_deep_imports(esm: str, modules: dict[str, dict[str, t.Any]]) -> str:
+def rewrite_deep_imports(
+    esm: str, modules: dict[str, dict[str, t.Any]], mapped: t.Container[str] = ()
+) -> str:
     """
     Rewrites imports of deep paths of the shared libraries, e.g.
     ``import Add from "@mui/icons-material/Add"``, to imports from the
     shared module, since only those resolve to the bundle.
+
+    Imports of specifiers in ``mapped``, the import map of the component,
+    and imports of names a partially shared library does not share are
+    left alone, so that they resolve through the import map.
     """
     material = modules.get('@mui/material', {}).get('names', [])
 
     def replace(match: re.Match) -> str:
         spec = match['spec']
-        if spec in modules:
+        if spec in modules or spec in mapped:
             return match[0]
         module = package_of(spec, modules)
         if module is None and spec.startswith('@mui/material/') and spec.split('/')[2] in material:
@@ -159,6 +165,9 @@ def rewrite_deep_imports(esm: str, modules: dict[str, dict[str, t.Any]]) -> str:
             names.append(name if name == match['default'] else f'{name} as {match["default"]}')
         for name, alias in _parse_named(match['named'] or ''):
             names.append(name if name == alias else f'{name} as {alias}')
+        entry = modules[module]
+        if 'imports' in entry and any(n.split(' as ')[0] not in entry['imports'] for n in names):
+            return match[0]
         return f'import {{{", ".join(names)}}} from "{module}"'
 
     return _IMPORT_RE.sub(replace, esm)

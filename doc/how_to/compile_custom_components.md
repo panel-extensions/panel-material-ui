@@ -56,7 +56,7 @@ export function render({model}) {
 }
 ```
 
-Import the shared libraries by their usual names, as shown above. Deep imports such as `@mui/material/Button`, `@mui/icons-material/Add` or `@mui/x-date-pickers/DatePicker` are rewritten to imports from the shared module, so a default import may use any local name (`import AddIcon from "@mui/icons-material/Add"`).
+Import the shared libraries by their usual names, as shown above. Deep imports such as `@mui/material/Button`, `@mui/icons-material/Add` or `@mui/x-date-pickers/DatePicker` are rewritten to imports from the shared module, so a default import may use any local name (`import AddIcon from "@mui/icons-material/Add"`). Use `import X from "..."` or `import {X, Y as Z} from "..."`: namespace imports (`import * as Icons from "..."`), re-exports (`export {X} from "..."`) and side-effect imports of deep paths are not rewritten and fail to load. A deep import whose specifier you map in the `_importmap` yourself, or of a name the shared module does not share, is left alone, so it resolves through your import map.
 
 ## Compile it
 
@@ -71,7 +71,7 @@ Libraries you add to the `_importmap` yourself, for example from esm.sh, are ins
 The component renders from its bundle once the file exists. With `--dev` (autoreload) it renders from its source, so edits show up without recompiling.
 
 ```{note}
-`panel compile` leaves the shared libraries out of the bundle with a version of Panel that supports `_esm_externals`. With older versions, run esbuild yourself on the output of `ThemedCard._render_esm('compiling')`, passing `--external:<module>` for each entry of `ThemedCard._esm_externals` (`--external:<module>*` for entries ending in `/`).
+`panel compile` leaves the shared libraries out of the bundle from Panel 1.11.3, which supports `_esm_externals`. With older versions, run esbuild yourself on the output of `ThemedCard._render_esm('compiling')`, passing `--external:<module>` for each entry of `ThemedCard._esm_externals` (`--external:<module>*` for entries ending in `/`).
 ```
 
 ## Shared libraries
@@ -97,6 +97,7 @@ The full list, including every shared icon and name, is `shared_modules.json` in
 
 ## Gotchas
 
+- Always set `_bundle` on a `MaterialUIComponent` subclass, and compile it separately from components that bundle their own React, such as a plain `ReactComponent`. `panel compile` leaves the shared libraries out of the whole bundle, and Panel gives a component loaded from a bundle no import map, so a plain `ReactComponent` in the same bundle could not resolve `react`. Without `_bundle`, the component would look for the shared bundle of its module, `<module>.bundle.js`, which other components may use.
 - Standalone HTML files saved with `.save()` inline the bundle of **panel-material-ui**, and an import map cannot point to an inlined module. There, the component loads a second copy of the bundle from the CDN, renders correctly, but does not share the page's theme state.
 - Only import the shared libraries by the names above. Other Material UI packages such as `@mui/lab` or `@mui/system` are not shared and would be bundled, with their own copy of Material UI internals.
 - The bundle refers to the shared libraries by name only, not to a version of **panel-material-ui**. It does not need to be recompiled when **panel-material-ui** is upgraded.

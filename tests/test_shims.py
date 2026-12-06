@@ -1,8 +1,13 @@
 import pytest
 
 from panel_material_ui._shims import (
-    DIST_PATH, SHARED_JS_PATH, load_shared_modules, render_shared_js,
-    render_shim, rewrite_deep_imports, scan_partial_imports,
+    DIST_PATH,
+    SHARED_JS_PATH,
+    load_shared_modules,
+    render_shared_js,
+    render_shim,
+    rewrite_deep_imports,
+    scan_partial_imports,
 )
 from panel_material_ui.base import MaterialUIComponent
 from panel_material_ui.widgets import Button
@@ -58,6 +63,13 @@ def test_full_modules_list_their_names():
     ('import {DatePicker} from "@mui/x-date-pickers/DatePicker"', 'import {DatePicker} from "@mui/x-date-pickers"'),
     ('import {useTheme} from "@mui/material/styles"', 'import {useTheme} from "@mui/material/styles"'),
     ('import confetti from "confetti"', 'import confetti from "confetti"'),
+    ('import FavoriteIcon from "@mui/icons-material/Favorite"', 'import FavoriteIcon from "@mui/icons-material/Favorite"'),
 ])
 def test_rewrite_deep_imports(source, expected):
     assert rewrite_deep_imports(source, MODULES) == expected
+
+
+def test_rewrite_deep_imports_leaves_mapped_specifiers_alone():
+    source = 'import AddIcon from "@mui/icons-material/Add"'
+
+    assert rewrite_deep_imports(source, MODULES, {'@mui/icons-material/Add': 'https://esm.sh/x'}) == source

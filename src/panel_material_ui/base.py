@@ -35,6 +35,7 @@ import panel
 import panel.io.convert
 import param
 from bokeh.embed.bundle import extension_dirs
+from bokeh.models import ImportedStyleSheet
 from bokeh.settings import settings as _settings
 from jinja2 import Environment, FileSystemLoader, Template
 from markupsafe import Markup
@@ -613,6 +614,16 @@ class MaterialComponent(ReactComponent):
         """
         return not config.autoreload and notebook_extension_url('static/extensions/panel-material-ui/') is not None
 
+    @classmethod
+    def _bundle_from_cdn(cls, comm: Comm | None = None) -> bool:
+        """
+        Whether a document loads the bundle from the CDN rather than from
+        the server or the Jupyter server extension.
+        """
+        if comm is None and not config.autoreload and IS_RELEASE and _settings.resources(default='server') == 'cdn':
+            return True
+        return bool((comm or state._is_pyodide) and not (config.inline or cls._notebook_endpoint()))
+
     @classproperty
     def _bundle_css(cls):
         from panel.io.resources import RESOURCE_MODE
@@ -673,10 +684,7 @@ class MaterialComponent(ReactComponent):
             doc.add_next_tick_callback(partial(_align_rendered_explicit, self, doc))
         # Ensure model loads ESM and CSS bundles from CDN
         # if requested or if in notebook
-        if (
-            (comm is None and not config.autoreload and IS_RELEASE and _settings.resources(default='server') == 'cdn') or
-            ((comm or state._is_pyodide) and not (config.inline or self._notebook_endpoint())) or model.esm is CDN_DIST
-        ):
+        if self._bundle_from_cdn(comm) or model.esm is CDN_DIST:
             model.update(
                 bundle='url',
                 css_bundle=CDN_DIST.replace('.js', '.css'),
@@ -908,7 +916,9 @@ class MaterialUIComponent(MaterialComponent):
     _esm_shared = {}
 
     # Resolved through the import map to the shims of the bundle, so that
-    # `panel compile` leaves them out of the bundle of a subclass.
+    # `panel compile` leaves them out of the bundle of a subclass. Panel
+    # applies them to the whole bundle, so subclasses set their own
+    # _bundle rather than share one with components bundling React.
     _esm_externals = [
         "panel-material-ui", "panel-material-ui/mui", *SHARED_MODULES,
         "material-icons/", "@fontsource/roboto/"
@@ -924,8 +934,12 @@ class MaterialUIComponent(MaterialComponent):
         # always from its source so that edits show up.
         if config.autoreload:
             return None
-        if isinstance(cls._bundle, os.PathLike):
-            return cls._bundle if os.path.isfile(cls._bundle) else None
+        bundle = cls._bundle
+        if isinstance(bundle, str) and bundle.endswith('.js'):
+            owner = next(c for c in cls.__mro__ if '_bundle' in vars(c))
+            bundle = owner._module_path / bundle
+        if isinstance(bundle, os.PathLike):
+            return bundle if os.path.isfile(bundle) else None
         return super(MaterialComponent, cls)._bundle_path
 
     @classproperty  # type: ignore
@@ -972,13 +986,9 @@ class MaterialUIComponent(MaterialComponent):
         second copy would bring its own React, Material UI and dark mode
         state, which hooks, theming and the theme toggle do not share.
         """
-        resources = _settings.resources(default='server')
-        notebook = MaterialComponent._notebook_endpoint()
-        if (
-            (comm is None and not config.autoreload and IS_RELEASE and resources == 'cdn') or
-            ((comm or state._is_pyodide) and not (config.inline or notebook))
-        ):
+        if MaterialComponent._bundle_from_cdn(comm):
             return CDN_DIST
+        notebook = MaterialComponent._notebook_endpoint()
         is_session = bool(doc and doc.session_context and doc.session_context.server_context)
         if not is_session and (comm is None or not notebook):
             # The bundle is inlined, which an import map cannot refer to.
@@ -992,6 +1002,12 @@ class MaterialUIComponent(MaterialComponent):
         if not is_session:
             return notebook_extension_url(url) or CDN_DIST
         return ('' if state.rel_path else './') + url
+
+    @classmethod
+    def _shared_css_url(cls, doc: Document | None, comm: Comm | None) -> str:
+        """The URL of the stylesheet of the bundle the page loads."""
+        path, _, query = cls._shared_bundle_url(doc, comm).removeprefix('./').partition('?')
+        return path.removesuffix('.js') + '.css' + (f'?{query}' if query else '')
 
     @classmethod
     def _render_esm(cls, compiled: bool | t.Literal['compiling'] = True, server: bool = False):
@@ -1011,15 +1027,32 @@ class MaterialUIComponent(MaterialComponent):
         parent: Model | None = None, comm: Comm | None = None
     ) -> Model:
         model = ReactComponent._get_model(self, doc, root, parent, comm)
+        # Needs the import map that Panel omits for compiled bundles, since
+        # these import React and Material UI from the bundle of the page.
         model.importmap = self._process_importmap(self._shared_bundle_url(doc, comm))
+        model.stylesheets = self._with_bundle_css(model.stylesheets, doc, comm)
         return model
+
+    def _with_bundle_css(self, stylesheets: list, doc: Document | None, comm: Comm | None) -> list:
+        # The stylesheet of the bundle, e.g. the Material Icons font, which
+        # Panel only adds for a compiled bundle of the class itself. It is
+        # added as a stylesheet since Panel inlines the css_bundle of a
+        # component rendered from its source.
+        return [*stylesheets, ImportedStyleSheet(url=self._shared_css_url(doc, comm))]
+
+    def _update_model(
+        self, events: dict[str, param.parameterized.Event], msg: dict[str, t.Any],
+        root: Model, model: Model, doc: Document, comm: Comm | None
+    ) -> None:
+        if 'stylesheets' in msg:
+            msg['stylesheets'] = self._with_bundle_css(msg['stylesheets'], doc, comm)
+        super()._update_model(events, msg, root, model, doc, comm)
 
     def _get_properties(self, doc: Document | None) -> dict[str, t.Any]:
         props = super()._get_properties(doc)
         # Keeps its own name rather than the one of the ancestor it would be
-        # looked up by in the bundle of this package, and needs the import
-        # map that Panel omits for compiled bundles, which it imports from.
-        props.update(class_name=type(self).__name__, importmap=self._process_importmap())
+        # looked up by in the bundle of this package.
+        props['class_name'] = type(self).__name__
         if self._bundle_path is None:
             props['bundle'] = None
         return props
@@ -1046,7 +1079,7 @@ class MaterialUIComponent(MaterialComponent):
         ).replace(
             'import * as React from "react"', ''
         )
-        esm_base = rewrite_deep_imports(esm_base, SHARED_MODULES)
+        esm_base = rewrite_deep_imports(esm_base, SHARED_MODULES, cls._importmap.get('imports', {}))
         return textwrap.dedent(esm_base)
 
 

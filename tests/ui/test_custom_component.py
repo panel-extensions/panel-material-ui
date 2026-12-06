@@ -21,7 +21,7 @@ pytestmark = pytest.mark.ui
 
 THEMED_CARD = """
 import {useState} from "react"
-import {Button, Chip} from "@mui/material"
+import {Button, Chip, Icon} from "@mui/material"
 import {useTheme} from "@mui/material/styles"
 import AddIcon from "@mui/icons-material/Add"
 import {DatePicker} from "@mui/x-date-pickers/DatePicker"
@@ -38,6 +38,7 @@ export function render({model}) {
       <Button variant="contained" startIcon={<AddIcon className="add-icon"/>} onClick={() => { setClicks(clicks + 1); setLocal(local + 1) }}>
         {`clicks ${clicks}, local ${local}`}
       </Button>
+      <Icon className="font-icon">favorite</Icon>
       <Chip color="primary" label={`mode ${theme.palette.mode} ${theme.palette.primary.main}`}/>
       <LocalizationProvider dateAdapter={AdapterDayjs}>
         <DatePicker label="Day" defaultValue={dayjs("2026-12-06")}/>
@@ -122,6 +123,8 @@ def test_custom_component_shares_react_and_theme_with_the_page(page, compiled, r
     chip = page.locator('.MuiChip-root')
     expect(chip).to_have_text('mode light #9c27b0')
     expect(page.locator('.add-icon')).to_have_count(1)
+    font_icon = page.locator('.font-icon')
+    expect(font_icon).to_have_css('font-family', '"Material Icons"')
     expect(page.locator('input[value="12/06/2026"]')).to_have_count(1)
     page.locator('.MuiButton-root', has_text='clicks').click()
     expect(page.locator('.MuiButton-root', has_text='clicks')).to_have_text('clicks 1, local 1')
@@ -130,6 +133,34 @@ def test_custom_component_shares_react_and_theme_with_the_page(page, compiled, r
     page.locator('[aria-label="Toggle theme"]').click()
     expect(chip).to_have_text('mode dark #9c27b0')
     assert len(bundles) == 1
+
+
+class IconComponent(MaterialUIComponent):
+
+    _importmap = {
+        "imports": {
+            "@mui/icons-material/Favorite": "https://esm.sh/@mui/icons-material@9.0.1/Favorite?external=react",
+        }
+    }
+
+    _esm = """
+import IconButton from "@mui/material/IconButton";
+import FavoriteIcon from "@mui/icons-material/Favorite";
+
+export function render({ model }) {
+  return (
+    <IconButton id="icon-btn" color="primary">
+      <FavoriteIcon style={{width: 35, height: 35, fill: "currentColor"}} />
+    </IconButton>
+  );
+}
+"""
+
+
+def test_custom_component_imports_an_icon_of_its_import_map(page):
+    serve_component(page, IconComponent())
+
+    expect(page.locator('#icon-btn svg')).to_have_count(1)
 
 
 def test_every_shared_name_exists_at_runtime(page):

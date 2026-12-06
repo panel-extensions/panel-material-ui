@@ -1,5 +1,6 @@
 import pathlib
 import shutil
+import sys
 import tempfile
 
 import pytest
@@ -163,6 +164,93 @@ def test_material_ui_component_imports_the_bundle_the_page_loads(server_document
     base = button.esm.split('?')[0].rsplit('/', 1)[0]
     assert imports['react'] == f'{base}/react-shim.js'
     assert imports['@mui/material'] == f'{base}/material-ui-shim.js'
+
+
+def _stylesheet_urls(model):
+    return [getattr(sts, 'url', None) for sts in model.stylesheets]
+
+
+def test_material_ui_component_loads_the_stylesheet_the_page_loads(server_document):
+    button = Button().get_root(server_document)
+    model = _TestComponentESM().get_root(server_document)
+
+    assert button.css_bundle in _stylesheet_urls(model)
+
+
+def test_material_ui_component_keeps_the_stylesheet_when_its_stylesheets_change(server_document):
+    component = _TestComponentESM()
+    model = component.get_root(server_document)
+    css = component._shared_css_url(server_document, None)
+
+    component.stylesheets = [':host { color: red; }']
+
+    assert _stylesheet_urls(model).count(css) == 1
+
+
+def test_material_ui_component_loads_the_bundle_from_the_cdn(monkeypatch):
+    base = sys.modules[MaterialUIComponent.__module__]
+
+    monkeypatch.setattr(base, 'IS_RELEASE', True)
+    monkeypatch.setattr(base._settings, 'resources', lambda default=None: 'cdn')
+
+    assert MaterialUIComponent._shared_bundle_url(None, None) == base.CDN_DIST
+    assert MaterialUIComponent._shared_css_url(None, None) == base.CDN_DIST.replace('.js', '.css')
+
+
+def test_material_ui_component_imports_the_bundle_from_the_jupyter_endpoint(document, comm, monkeypatch):
+    import panel.custom
+
+    base = sys.modules[MaterialUIComponent.__module__]
+
+    def endpoint(path):
+        return f'https://jupyter.example.org/panel-preview/{path}' if path.startswith('static/extensions/') else None
+
+    monkeypatch.setattr(base, 'notebook_extension_url', endpoint)
+    monkeypatch.setattr(panel.custom, 'notebook_extension_url', endpoint)
+
+    button = Button().get_root(document, comm)
+    model = _TestComponentESM().get_root(document, comm)
+
+    assert button.esm.startswith('https://jupyter.example.org/')
+    assert model.importmap['imports']['panel-material-ui'] == button.esm
+    assert button.css_bundle in _stylesheet_urls(model)
+
+
+def test_material_ui_component_imports_the_bundle_the_page_loads_with_autoreload(server_document):
+    with config.set(autoreload=True):
+        button = Button().get_root(server_document)
+        model = _TestComponentESM().get_root(server_document)
+
+    assert '?' in button.esm
+    assert model.importmap['imports']['panel-material-ui'] == button.esm
+
+
+def test_material_ui_component_renders_its_source_until_a_relative_bundle_is_compiled(server_document):
+    class Uncompiled(MaterialUIComponent):
+        _bundle = 'uncompiled.bundle.js'
+        _esm = "export function render() { return null }"
+
+    model = Uncompiled().get_root(server_document)
+
+    assert model.bundle is None
+    assert 'return null' in model.esm
+
+
+def test_material_ui_component_keeps_imports_of_its_own_import_map():
+    class IconComponent(MaterialUIComponent):
+        _esm = (
+            'import FavoriteIcon from "@mui/icons-material/Favorite"\n'
+            'import AddIcon from "@mui/icons-material/Add"\n'
+            'export function render() { return <FavoriteIcon/> }'
+        )
+        _importmap = {"imports": {"@mui/icons-material/Favorite": "https://esm.sh/@mui/icons-material/Favorite"}}
+
+    esm = IconComponent._render_esm_base()
+    imports = IconComponent._process_importmap()['imports']
+
+    assert 'import FavoriteIcon from "@mui/icons-material/Favorite"' in esm
+    assert 'import {Add as AddIcon} from "@mui/icons-material"' in esm
+    assert imports['@mui/icons-material/Favorite'] == "https://esm.sh/@mui/icons-material/Favorite"
 
 
 def test_material_ui_component_shims_load_next_to_the_bundle():

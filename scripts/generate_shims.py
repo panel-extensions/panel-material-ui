@@ -19,8 +19,13 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / 'src'))
 
 from panel_material_ui._shims import (  # noqa: E402
-    DIST_PATH, SHARED_JS_PATH, SHARED_MODULES_PATH, load_shared_modules,
-    render_shared_js, render_shim, scan_partial_imports,
+    DIST_PATH,
+    SHARED_JS_PATH,
+    SHARED_MODULES_PATH,
+    load_shared_modules,
+    render_shared_js,
+    render_shim,
+    scan_partial_imports,
 )
 
 NODE_NAMES = r"""
