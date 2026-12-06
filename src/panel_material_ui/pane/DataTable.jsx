@@ -479,7 +479,8 @@ function Cell({column, value, row, emit, local, setLocal, ctx}) {
 }
 
 export function render({model}) {
-  const [rows] = model.useState("rows")
+  const [object] = model.useState("object")
+  const rows = object || []
   const [allColumns] = model.useState("columns")
   const [rowKey] = model.useState("row_key")
   const [labelKey] = model.useState("label_key")

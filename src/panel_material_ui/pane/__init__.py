@@ -1,4 +1,5 @@
 from .base import *  # noqa
+from .data_table import *  # noqa
 
 
 def __getattr__(name):

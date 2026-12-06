@@ -7,9 +7,12 @@ from functools import partial
 
 import param
 from panel.io.state import state
+from panel.layout import Panel, Row
+from panel.pane.base import PaneBase
 from panel.viewable import Child, Children, Viewable
 
-from ..base import MaterialComponent, ThemedTransform
+from ..base import ThemedTransform
+from .base import MaterialPaneBase
 
 if t.TYPE_CHECKING:
     import pandas as pd
@@ -111,15 +114,15 @@ def _json_value(value: t.Any) -> t.Any:
     return value
 
 
-class DataTable(MaterialComponent):
+class DataTable(MaterialPaneBase, PaneBase):
     """
     The `DataTable` displays rows of data with search, sorting, paging and
     selection that all run in the browser, plus rich cells: chips, icons,
     avatars, status dots, switches, editable tags, links, buttons and a
     per-row action menu.
 
-    The rows travel to the browser once, as a list of dicts or a pandas
-    ``DataFrame``. Typing in the search box, sorting and paging don't make a
+    The ``object`` holds the rows, as a list of dicts or a pandas
+    ``DataFrame``; they travel to the browser once. Typing in the search box, sorting and paging don't make a
     round trip; Python hears only about actions: a menu item, a button, a
     switch or tags edit, a row click and the selection. Since every row lives
     in the browser, the `DataTable` suits tables of up to a few thousand rows;
@@ -163,12 +166,12 @@ class DataTable(MaterialComponent):
 
     :References:
 
-    - https://panel-material-ui.holoviz.org/reference/widgets/DataTable.html
+    - https://panel-material-ui.holoviz.org/reference/panes/DataTable.html
 
     :Example:
 
     >>> DataTable(
-    ...     rows=[
+    ...     [
     ...         {"id": "a", "name": "Alice", "visits": 12, "active": True},
     ...         {"id": "b", "name": "Bob", "visits": 3, "active": False},
     ...     ],
@@ -180,6 +183,10 @@ class DataTable(MaterialComponent):
     ...     searchable=True,
     ... )
     """
+
+    object = param.Parameter(default=None, doc="""
+        The rows, as a list of dicts keyed by the column keys, or a pandas
+        DataFrame.""")
 
     clickable = param.Boolean(default=False, doc="""
         Whether clicking a row calls the on_click callbacks.""")
@@ -203,7 +210,7 @@ class DataTable(MaterialComponent):
 
     locale_text = param.Dict(default={}, doc="""
         Text the table shows or reads out, overriding the defaults in
-        panel_material_ui.widgets.data_table.LOCALE_TEXT, e.g. to translate it.
+        panel_material_ui.pane.data_table.LOCALE_TEXT, e.g. to translate it.
         Placeholders in braces, such as {query} or {label}, are filled in.""")
 
     page = param.Integer(default=0, bounds=(0, None), doc="""
@@ -219,10 +226,6 @@ class DataTable(MaterialComponent):
     row_key = param.String(default="id", doc="""
         The key of the rows' unique ids. Rows without one are identified by
         their position, and the rows of a DataFrame by its index.""")
-
-    rows = param.ClassSelector(default=[], class_=(list, object), doc="""
-        The rows, as a list of dicts keyed by the column keys, or a pandas
-        DataFrame.""")
 
     search = param.String(default="", doc="""
         What the rows are searched for.""")
@@ -256,25 +259,41 @@ class DataTable(MaterialComponent):
         Whether the table sits in an outlined box, on a raised paper or
         directly on the page.""")
 
+    default_layout = param.ClassSelector(default=Row, class_=Panel, is_instance=False, precedence=-1, doc="""
+        The layout the pane is wrapped in when it is unpacked.""")
+
     _slots = Children(default=[], doc="""
         The components of the slot cells.""")
 
+    priority: t.ClassVar[float | bool | None] = None
+
     _esm_base = "DataTable.jsx"
+    _rename = {"object": "object"}
     _esm_transforms = [ThemedTransform]
     _constants = {"class_prefix": "pmui"}
 
-    def __init__(self, **params):
+    def __init__(self, object=None, **params):
         params.setdefault("sizing_mode", "stretch_width")
         params.setdefault("margin", 0)
-        super().__init__(**params)
+        super().__init__(object=object, **params)
         self._action_callbacks: list[Callable[[str, str], t.Any]] = []
         self._click_callbacks: list[Callable[[str], t.Any]] = []
         self._edit_callbacks: list[Callable[[str, str, t.Any], t.Any]] = []
         self._update_slots()
-        self.param.watch(self._update_slots, ["rows", "columns", "show_index"])
+        self.param.watch(self._update_slots, ["object", "columns", "show_index"])
+
+    @classmethod
+    def applies(cls, obj: t.Any) -> float | bool | None:
+        # Below Panel's DataFrame (0.3) and JSON (0.1) panes, so pn.panel
+        # keeps choosing those; DataTable is picked when asked for.
+        if _is_frame(obj):
+            return 0.29
+        if isinstance(obj, list) and all(isinstance(row, dict) for row in obj):
+            return 0.09
+        return False
 
     def _normalized(self) -> tuple[list[dict], list[dict]]:
-        rows = self.rows
+        rows = self.object
         if _is_frame(rows):
             records, inferred = _frame_records(rows, self.row_key, self.show_index)
         else:
@@ -301,14 +320,14 @@ class DataTable(MaterialComponent):
         ]
 
     def _update_slots(self, *events):
-        if _is_frame(self.rows):
+        if _is_frame(self.object):
             self._slots = []
             return
         rows, columns = self._normalized()
         self._slots = [rows[i][key] for i, key in self._slot_cells(rows, columns)]
 
     def _process_param_change(self, params):
-        changed = {"rows", "columns", "row_key", "show_index"} & set(params)
+        changed = {"object", "columns", "row_key", "show_index"} & set(params)
         locale = params.pop("locale_text", None)
         empty = params.pop("empty", None)
         placeholder = params.pop("search_placeholder", None)
@@ -318,7 +337,7 @@ class DataTable(MaterialComponent):
             for slot, (i, key) in enumerate(self._slot_cells(rows, columns)):
                 rows[i] = {**rows[i], key: {"slot": slot}}
             if changed - {"columns"}:
-                props["rows"] = rows
+                props["object"] = rows
             props["columns"] = columns
         if locale is not None or empty is not None or placeholder is not None:
             props["locale_text"] = {

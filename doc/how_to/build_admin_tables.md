@@ -1,6 +1,6 @@
 # Build Admin Tables with DataTable
 
-[`DataTable`](https://panel-material-ui.holoviz.org/reference/widgets/DataTable.html) is made for the lists of an application: the people with access, the data sources, the saved dashboards. Each row is a record with a few rich cells and a menu of things to do with it. This guide builds such a list, wires its actions to Python, refuses an edit, and translates its text.
+[`DataTable`](https://panel-material-ui.holoviz.org/reference/panes/DataTable.html) is made for the lists of an application: the people with access, the data sources, the saved dashboards. Each row is a record with a few rich cells and a menu of things to do with it. This guide builds such a list, wires its actions to Python, refuses an edit, and translates its text.
 
 ## DataTable or Tabulator?
 
@@ -43,7 +43,7 @@ def row(name, source):
     }
 
 table = pmui.DataTable(
-    rows=[row(name, source) for name, source in SOURCES.items()],
+    [row(name, source) for name, source in SOURCES.items()],
     columns=[
         {"key": "name", "label": "Source", "width": "2fr"},
         {"key": "tables", "label": "Tables", "kind": "number", "width": "1fr"},
@@ -70,7 +70,7 @@ table
 status = pmui.Typography()
 
 def refresh():
-    table.rows = [row(name, source) for name, source in SOURCES.items()]
+    table.object = [row(name, source) for name, source in SOURCES.items()]
 
 def on_action(name, action):
     if action == "remove":
@@ -124,7 +124,7 @@ A search drops the rows it hides from the selection, so a bulk action never reac
 
 ```python
 pmui.DataTable(
-    rows=rows,
+    rows,
     columns=columns,
     search_placeholder="Quellen suchen",
     empty="Noch keine Quellen.",
@@ -142,4 +142,4 @@ pmui.DataTable(
 )
 ```
 
-`panel_material_ui.widgets.data_table.LOCALE_TEXT` lists every key with its English default.
+`panel_material_ui.pane.data_table.LOCALE_TEXT` lists every key with its English default.
