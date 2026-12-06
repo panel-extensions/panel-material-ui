@@ -1,0 +1,391 @@
+from __future__ import annotations
+
+import json
+import typing as t
+from collections.abc import Callable
+from functools import partial
+
+import param
+from panel.io.state import state
+from panel.viewable import Child, Children, Viewable
+
+from ..base import MaterialComponent, ThemedTransform
+
+if t.TYPE_CHECKING:
+    import pandas as pd
+
+#: The cell kinds a column can have; see :class:`DataTable` for the value each one takes.
+KINDS = (
+    "text",
+    "number",
+    "date",
+    "chip",
+    "icons",
+    "person",
+    "status",
+    "switch",
+    "tags",
+    "button",
+    "link",
+    "actions",
+    "slot",
+)
+
+#: The text the table shows or reads out, keyed by what it is for. Placeholders
+#: in braces are filled in by the browser.
+LOCALE_TEXT = {
+    "search": "Search",
+    "clear_search": "Clear search",
+    "empty": "Nothing here yet.",
+    "no_match": 'Nothing matches "{query}".',
+    "loading": "Loading…",
+    "select_page": "Select the rows on this page",
+    "select_row": "Select {label}",
+    "row_actions": "More actions for {label}",
+    "tags_placeholder": "Add",
+    "set_in_code": "Set in code",
+    "displayed_rows": "{from}–{to} of {count}",
+    "first_page": "Go to first page",
+    "previous_page": "Go to previous page",
+    "next_page": "Go to next page",
+    "last_page": "Go to last page",
+}
+
+
+def _is_frame(value: t.Any) -> bool:
+    return type(value).__name__ == "DataFrame" and hasattr(value, "to_json")
+
+
+def _infer_kind(value: t.Any) -> str:
+    import datetime as dt
+    if isinstance(value, bool):
+        return "text"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, (dt.date, dt.datetime)):
+        return "date"
+    if type(value).__module__ == "numpy":
+        kind = getattr(getattr(value, "dtype", None), "kind", "")
+        return {"i": "number", "u": "number", "f": "number", "M": "date"}.get(kind, "text")
+    if isinstance(value, Viewable):
+        return "slot"
+    return "text"
+
+
+def _frame_kind(dtype: t.Any) -> str:
+    kind = getattr(dtype, "kind", "")
+    if kind in "iuf" and kind:
+        return "number"
+    if kind == "M" or str(dtype).startswith("datetime64"):
+        return "date"
+    return "text"
+
+
+def _frame_records(df: pd.DataFrame, row_key: str, show_index: bool) -> tuple[list[dict], list[dict]]:
+    ids = [str(i) for i in df.index]
+    if show_index:
+        df = df.reset_index()
+    df = df.rename(columns=str)
+    records = json.loads(df.to_json(orient="records", date_format="iso", default_handler=str))
+    if row_key not in df.columns:
+        for record, key in zip(records, ids, strict=True):
+            record[row_key] = key
+    columns = [
+        {"key": key, "label": key, "kind": _frame_kind(dtype)}
+        for key, dtype in df.dtypes.items()
+    ]
+    return records, columns
+
+
+def _json_value(value: t.Any) -> t.Any:
+    import datetime as dt
+    if isinstance(value, (dt.date, dt.datetime)):
+        return value.isoformat()
+    if type(value).__module__ == "numpy" and hasattr(value, "item"):
+        value = value.item()
+        if isinstance(value, float) and value != value:
+            return None
+        return value
+    if hasattr(value, "isoformat") and type(value).__name__ in ("Timestamp", "NaTType"):
+        return None if type(value).__name__ == "NaTType" else value.isoformat()
+    return value
+
+
+class DataTable(MaterialComponent):
+    """
+    The `DataTable` displays rows of data with search, sorting, paging and
+    selection that all run in the browser, plus rich cells: chips, icons,
+    avatars, status dots, switches, editable tags, links, buttons and a
+    per-row action menu.
+
+    The rows travel to the browser once, as a list of dicts or a pandas
+    ``DataFrame``. Typing in the search box, sorting and paging don't make a
+    round trip; Python hears only about actions: a menu item, a button, a
+    switch or tags edit, a row click and the selection. Since every row lives
+    in the browser, the `DataTable` suits tables of up to a few thousand rows;
+    for larger data, or for editing cells in place, use Panel's ``Tabulator``.
+
+    Each column is a dict with a ``key`` into the rows, a ``label``, a
+    ``width`` (``"64px"`` or a share of what is left, ``"2fr"``), an optional
+    ``align``, an optional ``hide_below`` width in px under which the table
+    leaves the column out, and a ``kind``:
+
+    - ``text``: a string, or ``{"text", "secondary", "mono", "code", "muted",
+      "badges", "icon", "bar", "tone", "title"}`` for a second line, chips
+      after the text, an icon before it, a bar ``{"share", "tone"}`` under it,
+      a colour (``error``, ``warning``, ``success``, ``primary``) and a tooltip.
+    - ``number`` and ``date``: a value, or ``{"value", "text", "secondary"}``
+      that shows *text* and sorts by *value*.
+    - ``chip``: a label, ``{"label", "tone", "title"}`` or a list of them; a
+      tone is ``primary``, ``success``, ``warning``, ``error`` or ``outlined``.
+      ``{"lock": text, "title": where}`` is the lock of a setting made in code
+      and ``{"text": text}`` plain secondary text.
+    - ``icons``: Material icon names or ``{"icon", "label", "title", "tone", "off"}``,
+      each with an optional label such as a count after it.
+    - ``person``: a name, or ``{"name", "color", "secondary"}``, with an avatar.
+    - ``status``: ``{"tone", "text", "title"}``, a coloured dot and its text.
+    - ``switch``: a bool or ``{"value", "disabled", "title"}``; toggling it
+      calls the :meth:`on_edit` callbacks.
+    - ``tags``: ``{"value", "options", "fixed", "disabled", "placeholder"}``,
+      an editable list of tags after the *fixed* ones; also calls :meth:`on_edit`.
+    - ``button``: ``{"icon", "action", "title", "color", "disabled"}``.
+    - ``link``: like ``text`` with an ``action``; clicking either calls the
+      :meth:`on_action` callbacks.
+    - ``actions``: a list of menu items ``{"label", "icon", "action", "disabled"}``.
+    - ``slot``: a Panel component, rendered in the cell.
+
+    A row's ``"_search"`` text is searched as well as its cells. Any cell
+    may carry ``"sort"`` to sort by. Columns sort unless they say
+    ``"sortable": False``, and are searched unless ``"searchable": False``.
+
+    Without ``columns``, the table shows every key of the rows (or column of
+    the ``DataFrame``), with numbers and dates as such.
+
+    :References:
+
+    - https://panel-material-ui.holoviz.org/reference/widgets/DataTable.html
+
+    :Example:
+
+    >>> DataTable(
+    ...     rows=[
+    ...         {"id": "a", "name": "Alice", "visits": 12, "active": True},
+    ...         {"id": "b", "name": "Bob", "visits": 3, "active": False},
+    ...     ],
+    ...     columns=[
+    ...         {"key": "name", "label": "Name", "kind": "person", "width": "2fr"},
+    ...         {"key": "visits", "label": "Visits", "kind": "number"},
+    ...         {"key": "active", "label": "Active", "kind": "switch", "width": "80px"},
+    ...     ],
+    ...     searchable=True,
+    ... )
+    """
+
+    clickable = param.Boolean(default=False, doc="""
+        Whether clicking a row calls the on_click callbacks.""")
+
+    columns = param.List(default=[], doc="""
+        The columns, one dict each with a key, label, width, align and kind.
+        Empty shows every key of the rows.""")
+
+    density = param.Selector(default="standard", objects=["compact", "standard", "comfortable"], doc="""
+        How much vertical space each row takes.""")
+
+    empty = param.String(default=LOCALE_TEXT["empty"], doc="""
+        What an empty table says.""")
+
+    footer = Child(doc="""
+        A component below the rows and pager.""")
+
+    label_key = param.String(default="", doc="""
+        The key of the rows' names, used in the labels of their checkbox and
+        action menu.""")
+
+    locale_text = param.Dict(default={}, doc="""
+        Text the table shows or reads out, overriding the defaults in
+        panel_material_ui.widgets.data_table.LOCALE_TEXT, e.g. to translate it.
+        Placeholders in braces, such as {query} or {label}, are filled in.""")
+
+    page = param.Integer(default=0, bounds=(0, None), doc="""
+        The current page, from 0.""")
+
+    page_size = param.Integer(default=None, allow_None=True, bounds=(1, None), doc="""
+        Rows per page, or None to show all rows.""")
+
+    row_class = param.String(default="", doc="""
+        The CSS class of each row; it also gets this class suffixed with
+        its id. Defaults to pmui-table-row.""")
+
+    row_key = param.String(default="id", doc="""
+        The key of the rows' unique ids. Rows without one are identified by
+        their position, and the rows of a DataFrame by its index.""")
+
+    rows = param.ClassSelector(default=[], class_=(list, object), doc="""
+        The rows, as a list of dicts keyed by the column keys, or a pandas
+        DataFrame.""")
+
+    search = param.String(default="", doc="""
+        What the rows are searched for.""")
+
+    search_placeholder = param.String(default=LOCALE_TEXT["search"], doc="""
+        The placeholder and label of the search box.""")
+
+    searchable = param.Boolean(default=False, doc="""
+        Whether to show a search box.""")
+
+    selectable = param.Boolean(default=False, doc="""
+        Whether rows have a selection checkbox.""")
+
+    selection = param.List(default=[], doc="""
+        The ids of the selected rows.""")
+
+    show_index = param.Boolean(default=False, doc="""
+        Whether to show the index of a DataFrame as a column.""")
+
+    size = param.Selector(default="small", objects=["small", "medium"], doc="""
+        The size of the controls in the table: checkboxes, switches, buttons,
+        chips and the search box.""")
+
+    sort = param.List(default=[], doc="""
+        The column key and direction, asc or desc, if sorted.""")
+
+    toolbar = Child(doc="""
+        A component above the header.""")
+
+    variant = param.Selector(default="outlined", objects=["outlined", "elevation", "flat"], doc="""
+        Whether the table sits in an outlined box, on a raised paper or
+        directly on the page.""")
+
+    _slots = Children(default=[], doc="""
+        The components of the slot cells.""")
+
+    _esm_base = "DataTable.jsx"
+    _esm_transforms = [ThemedTransform]
+    _constants = {"class_prefix": "pmui"}
+
+    def __init__(self, **params):
+        params.setdefault("sizing_mode", "stretch_width")
+        params.setdefault("margin", 0)
+        super().__init__(**params)
+        self._action_callbacks: list[Callable[[str, str], t.Any]] = []
+        self._click_callbacks: list[Callable[[str], t.Any]] = []
+        self._edit_callbacks: list[Callable[[str, str, t.Any], t.Any]] = []
+        self._update_slots()
+        self.param.watch(self._update_slots, ["rows", "columns", "show_index"])
+
+    def _normalized(self) -> tuple[list[dict], list[dict]]:
+        rows = self.rows
+        if _is_frame(rows):
+            records, inferred = _frame_records(rows, self.row_key, self.show_index)
+        else:
+            records = [
+                {k: _json_value(v) for k, v in row.items()} for row in (rows or [])
+            ]
+            inferred = []
+            if not self.columns:
+                kinds: dict[str, str | None] = {}
+                for row in rows or []:
+                    for key, value in row.items():
+                        if not str(key).startswith("_") and kinds.get(key) is None:
+                            kinds[key] = None if value is None else _infer_kind(value)
+                inferred = [
+                    {"key": key, "label": str(key), "kind": kind or "text"} for key, kind in kinds.items()
+                ]
+        return records, list(self.columns) or inferred
+
+    def _slot_cells(self, rows: list[dict], columns: list[dict]) -> list[tuple[int, str]]:
+        keys = [c["key"] for c in columns if c.get("kind") == "slot"]
+        return [
+            (i, key) for i, row in enumerate(rows) for key in keys
+            if isinstance(row.get(key), Viewable)
+        ]
+
+    def _update_slots(self, *events):
+        if _is_frame(self.rows):
+            self._slots = []
+            return
+        rows, columns = self._normalized()
+        self._slots = [rows[i][key] for i, key in self._slot_cells(rows, columns)]
+
+    def _process_param_change(self, params):
+        changed = {"rows", "columns", "row_key", "show_index"} & set(params)
+        locale = params.pop("locale_text", None)
+        empty = params.pop("empty", None)
+        placeholder = params.pop("search_placeholder", None)
+        props = super()._process_param_change(params)
+        if changed:
+            rows, columns = self._normalized()
+            for slot, (i, key) in enumerate(self._slot_cells(rows, columns)):
+                rows[i] = {**rows[i], key: {"slot": slot}}
+            if changed - {"columns"}:
+                props["rows"] = rows
+            props["columns"] = columns
+        if locale is not None or empty is not None or placeholder is not None:
+            props["locale_text"] = {
+                **LOCALE_TEXT,
+                "empty": self.empty,
+                "search": self.search_placeholder,
+                **self.locale_text,
+            }
+        return props
+
+    def on_action(self, callback: Callable[[str, str], t.Any]):
+        """
+        Call ``callback(row_id, action)`` when a menu item, button or link is clicked.
+
+        Parameters
+        ----------
+        callback: (callable)
+            The callback to run; it may be a coroutine function.
+        """
+        self._action_callbacks.append(callback)
+
+    def on_click(self, callback: Callable[[str], t.Any]):
+        """
+        Call ``callback(row_id)`` when a row is clicked; needs ``clickable``.
+
+        Parameters
+        ----------
+        callback: (callable)
+            The callback to run; it may be a coroutine function.
+        """
+        self._click_callbacks.append(callback)
+
+    def on_edit(self, callback: Callable[[str, str, t.Any], t.Any]):
+        """
+        Call ``callback(row_id, key, value)`` when a switch or tags cell changes.
+
+        Parameters
+        ----------
+        callback: (callable)
+            The callback to run; it may be a coroutine function.
+        """
+        self._edit_callbacks.append(callback)
+
+    def reset_edits(self):
+        """
+        Show the rows' own values again in the switch and tags cells.
+
+        A cell shows an edit as soon as it is made; call this when an
+        :meth:`on_edit` callback refuses one without changing the rows.
+        """
+        self._send_msg({"type": "reset"})
+
+    def _handle_msg(self, msg: t.Any):
+        if not isinstance(msg, dict):
+            return
+        row = str(msg.get("row", ""))
+        kind = msg.get("type")
+        if kind == "action":
+            calls = [partial(cb, row, str(msg.get("action", ""))) for cb in self._action_callbacks]
+        elif kind == "click":
+            calls = [partial(cb, row) for cb in self._click_callbacks]
+        elif kind == "edit":
+            calls = [partial(cb, row, str(msg.get("key", "")), msg.get("value")) for cb in self._edit_callbacks]
+        else:
+            return
+        for call in calls:
+            state.execute(call, schedule=False)
+
+
+__all__ = ["DataTable"]
