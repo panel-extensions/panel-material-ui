@@ -13,7 +13,7 @@ from panel.viewable import Child, Children, Viewable
 from ..base import ThemedTransform
 from .base import MaterialPaneBase
 
-#: The cell kinds a column can have; see :class:`DataTable` for the value each one takes.
+#: The cell kinds a column can have; see :class:`Table` for the value each one takes.
 KINDS = (
     "text",
     "number",
@@ -131,20 +131,20 @@ def _json_value(value: t.Any) -> t.Any:
     return value
 
 
-class DataTable(MaterialPaneBase, PaneBase):
+class Table(MaterialPaneBase, PaneBase):
     """
-    The `DataTable` displays rows of data with search, sorting, paging and
-    selection that all run in the browser, plus rich cells: chips, icons,
-    avatars, status dots, switches, editable tags, links, buttons and a
-    per-row action menu.
+    The `Table` shows rows of records with search, sorting, paging and
+    selection, plus rich cells: chips, icons, avatars, status dots, switches,
+    editable tags, links, buttons and a per-row action menu. Every row lives
+    in the browser, so it suits up to a few thousand rows; for large data use
+    Panel's ``Tabulator``.
 
     The ``object`` holds the rows, as a list of dicts or any data frame or
     series narwhals supports (pandas, polars, pyarrow, lazy frames...); they
-    travel to the browser once. Typing in the search box, sorting and paging don't make a
-    round trip; Python hears only about actions: a menu item, a button, a
-    switch or tags edit, a row click and the selection. Since every row lives
-    in the browser, the `DataTable` suits tables of up to a few thousand rows;
-    for larger data, or for editing cells in place, use Panel's ``Tabulator``.
+    travel to the browser once. Typing in the search box, sorting and paging
+    don't make a round trip; Python hears only about actions: a menu item, a button, a
+    switch or tags edit, a row click and the selection. Editing cells in
+    place is also ``Tabulator``'s job.
 
     Each column is a dict with a ``key`` into the rows, a ``label``, a
     ``width`` (``"64px"`` or a share of what is left, ``"2fr"``), an optional
@@ -184,11 +184,11 @@ class DataTable(MaterialPaneBase, PaneBase):
 
     :References:
 
-    - https://panel-material-ui.holoviz.org/reference/panes/DataTable.html
+    - https://panel-material-ui.holoviz.org/reference/panes/Table.html
 
     :Example:
 
-    >>> DataTable(
+    >>> Table(
     ...     [
     ...         {"id": "a", "name": "Alice", "visits": 12, "active": True},
     ...         {"id": "b", "name": "Bob", "visits": 3, "active": False},
@@ -229,7 +229,7 @@ class DataTable(MaterialPaneBase, PaneBase):
 
     locale_text = param.Dict(default={}, doc="""
         Text the table shows or reads out, overriding the defaults in
-        panel_material_ui.pane.data_table.LOCALE_TEXT, e.g. to translate it.
+        panel_material_ui.pane.table.LOCALE_TEXT, e.g. to translate it.
         Placeholders in braces, such as {query} or {label}, are filled in.""")
 
     page = param.Integer(default=0, bounds=(0, None), doc="""
@@ -287,7 +287,7 @@ class DataTable(MaterialPaneBase, PaneBase):
 
     priority: t.ClassVar[float | bool | None] = None
 
-    _esm_base = "DataTable.jsx"
+    _esm_base = "Table.jsx"
     _rename = {"object": "object"}
     _esm_transforms = [ThemedTransform]
     _constants = {"class_prefix": "pmui"}
@@ -305,7 +305,7 @@ class DataTable(MaterialPaneBase, PaneBase):
     @classmethod
     def applies(cls, obj: t.Any) -> float | bool | None:
         # Below Panel's DataFrame (0.3) and JSON (0.1) panes, so pn.panel
-        # keeps choosing those; DataTable is picked when asked for.
+        # keeps choosing those; Table is picked when asked for.
         if _is_frame(obj):
             return 0.29
         if isinstance(obj, list) and all(isinstance(row, dict) for row in obj):
@@ -427,4 +427,4 @@ class DataTable(MaterialPaneBase, PaneBase):
             state.execute(call, schedule=False)
 
 
-__all__ = ["DataTable"]
+__all__ = ["Table"]

@@ -1,15 +1,15 @@
-# Build Admin Tables with DataTable
+# Build Admin Tables
 
-[`DataTable`](https://panel-material-ui.holoviz.org/reference/panes/DataTable.html) is made for the lists of an application: the people with access, the data sources, the saved dashboards. Each row is a record with a few rich cells and a menu of things to do with it. This guide builds such a list, wires its actions to Python, refuses an edit, and translates its text.
+[`Table`](https://panel-material-ui.holoviz.org/reference/panes/Table.html) is made for the lists of an application: the people with access, the data sources, the saved dashboards. Each row is a record with a few rich cells and a menu of things to do with it. This guide builds such a list, wires its actions to Python, refuses an edit, and translates its text.
 
-## DataTable or Tabulator?
+## `Table` or `Tabulator`?
 
 The two cover different ground:
 
-- **`DataTable`** sends every row to the browser once. Search, sorting, paging and selection run there, without a round trip, and cells can be chips, avatars, status dots, switches, tags, links, buttons, an action menu or any Panel component. Python hears only about actions. It suits up to a few thousand rows.
+- **`Table`** sends every row to the browser once. Search, sorting, paging and selection run there, without a round trip, and cells can be chips, avatars, status dots, switches, tags, links, buttons, an action menu or any Panel component. Python hears only about actions. It suits up to a few thousand rows.
 - **Panel's [`Tabulator`](https://panel.holoviz.org/reference/widgets/Tabulator.html)** is a data grid: it pages and filters on the server for large data, edits cells in place, filters per column, freezes and groups columns and streams or patches rows. panel-material-ui gives it a matching Material look; see [Style Tabulator Tables](style_tabulator.md).
 
-Reach for `DataTable` when a row is an object with actions, and for `Tabulator` when the table is the data.
+Reach for `Table` when a row is an object with actions, and for `Tabulator` when the table is the data.
 
 ## A list of data sources
 
@@ -42,7 +42,7 @@ def row(name, source):
         ],
     }
 
-table = pmui.DataTable(
+table = pmui.Table(
     [row(name, source) for name, source in SOURCES.items()],
     columns=[
         {"key": "name", "label": "Source", "width": "2fr"},
@@ -123,7 +123,7 @@ A search drops the rows it hides from the selection, so a bulk action never reac
 `empty` and `search_placeholder` are parameters; `locale_text` replaces any other text the table shows or reads out. Placeholders in braces are filled in by the browser:
 
 ```python
-pmui.DataTable(
+pmui.Table(
     rows,
     columns=columns,
     search_placeholder="Quellen suchen",
@@ -142,4 +142,4 @@ pmui.DataTable(
 )
 ```
 
-`panel_material_ui.pane.data_table.LOCALE_TEXT` lists every key with its English default.
+`panel_material_ui.pane.table.LOCALE_TEXT` lists every key with its English default.

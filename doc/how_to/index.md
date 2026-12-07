@@ -141,11 +141,11 @@ How Panel's Tabulator picks up the Material look, how to change its density, bor
 [Learn more »](style_tabulator)
 :::
 
-:::{grid-item-card} {octicon}`list-unordered;2.5em;sd-mr-1` Build Admin Tables with DataTable
+:::{grid-item-card} {octicon}`list-unordered;2.5em;sd-mr-1` Build Admin Tables
 :link: build_admin_tables
 :link-type: doc
 
-List records with rich cells and row actions using `DataTable`, refuse edits, act on a selection, translate the table's text, and choose between `DataTable` and `Tabulator`.
+List records with rich cells and row actions using `Table`, refuse edits, act on a selection, translate the table's text, and choose between `Table` and `Tabulator`.
 
 +++
 [Learn more »](build_admin_tables)

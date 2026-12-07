@@ -10,7 +10,7 @@ from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
 import panel_material_ui as pmui
-from panel_material_ui.pane import DataTable
+from panel_material_ui.pane import Table
 
 pytestmark = pytest.mark.ui
 
@@ -41,7 +41,7 @@ def _rows(n=30):
 
 
 def _serve(page, **params):
-    table = DataTable(_rows(), columns=COLUMNS, label_key="id", **params)
+    table = Table(_rows(), columns=COLUMNS, label_key="id", **params)
     events = []
     table.on_action(lambda row, action: events.append(("action", row, action)))
     table.on_click(lambda row: events.append(("click", row)))
@@ -172,7 +172,7 @@ def test_a_refused_switch_edit_snaps_back(page):
 
 def test_the_table_marks_its_roles_and_sort(page):
     table, _ = _serve(page)
-    expect(page.locator(".pmui-data-table[role=table]")).to_have_count(1)
+    expect(page.locator(".pmui-table[role=table]")).to_have_count(1)
     head = page.locator(".pmui-table-head-versions")
     expect(head).to_have_attribute("aria-sort", "none")
 
@@ -201,7 +201,7 @@ def test_it_follows_the_page_into_dark_mode(page):
 
 def test_a_column_is_left_out_below_its_width(page):
     columns = [*COLUMNS[:2], {**COLUMNS[2], "hide_below": 700}, *COLUMNS[3:]]
-    table = DataTable(
+    table = Table(
         _rows(3), columns=columns, label_key="id", sizing_mode="fixed", width=600
     )
     serve_component(page, pmui.Page(main=[table]))
@@ -230,7 +230,7 @@ def test_icons_show_their_labels(page):
             ],
         }
     ]
-    serve_component(page, pmui.Page(main=[DataTable(rows, columns=columns)]))
+    serve_component(page, pmui.Page(main=[Table(rows, columns=columns)]))
 
     used = page.locator(".pmui-table-row .pmui-cell-used")
     expect(used).to_contain_text("3")
@@ -240,7 +240,7 @@ def test_icons_show_their_labels(page):
 
 def test_a_dataframe_shows_its_columns_and_sorts_numbers(page):
     df = pd.DataFrame({"name": ["b", "a", "c"], "mw": [20.5, 3.0, 100.0]})
-    table = DataTable(df)
+    table = Table(df)
     serve_component(page, table)
 
     expect(page.locator(".pmui-table-row")).to_have_count(3)
@@ -253,7 +253,7 @@ def test_a_dataframe_shows_its_columns_and_sorts_numbers(page):
 
 def test_clicking_a_dataframe_row_reports_its_index(page):
     df = pd.DataFrame({"v": [1, 2]}, index=["x", "y"])
-    table = DataTable(df, clickable=True)
+    table = Table(df, clickable=True)
     events = []
     table.on_click(events.append)
     serve_component(page, table)
@@ -264,7 +264,7 @@ def test_clicking_a_dataframe_row_reports_its_index(page):
 
 
 def test_the_text_can_be_translated(page):
-    table = DataTable(
+    table = Table(
         _rows(),
         columns=COLUMNS,
         searchable=True,
@@ -287,12 +287,12 @@ def test_the_text_can_be_translated(page):
 
 
 def test_loading_shows_progress_and_says_so_while_empty(page):
-    table = DataTable(columns=COLUMNS, loading=True)
+    table = Table(columns=COLUMNS, loading=True)
     serve_component(page, table)
 
     expect(page.locator(".pmui-table-progress")).to_be_visible()
     expect(page.locator(".pmui-table-empty")).to_have_text("Loading…")
-    expect(page.locator(".pmui-data-table")).to_have_attribute("aria-busy", "true")
+    expect(page.locator(".pmui-table")).to_have_attribute("aria-busy", "true")
 
     table.loading = False
 
@@ -304,7 +304,7 @@ def test_a_slot_cell_renders_its_component(page):
     button = pmui.Button(label="Run")
     clicks = []
     button.on_click(lambda _: clicks.append(1))
-    table = DataTable(
+    table = Table(
         [{"id": "a", "name": "A", "run": button}],
         columns=[{"key": "name", "label": "Name"}, {"key": "run", "label": "", "kind": "slot"}],
         clickable=True,
@@ -320,7 +320,7 @@ def test_a_slot_cell_renders_its_component(page):
 
 
 def test_density_sets_the_row_height(page):
-    table = DataTable(_rows(2), columns=COLUMNS[:1], density="compact")
+    table = Table(_rows(2), columns=COLUMNS[:1], density="compact")
     serve_component(page, table)
     row = page.locator(".pmui-table-row").first
     expect(row).to_be_visible()
@@ -332,9 +332,9 @@ def test_density_sets_the_row_height(page):
 
 
 def test_the_flat_variant_has_no_border(page):
-    table = DataTable(_rows(2), columns=COLUMNS[:1], variant="flat")
+    table = Table(_rows(2), columns=COLUMNS[:1], variant="flat")
     serve_component(page, table)
-    root = page.locator(".pmui-data-table")
+    root = page.locator(".pmui-table")
 
     expect(root).to_have_css("border-top-width", "0px")
 
@@ -350,10 +350,34 @@ def test_a_polars_frame_renders_and_sorts_dates(page):
         "name": ["late", "early"],
         "built": [dt.date(2022, 3, 1), dt.date(2019, 7, 4)],
     })
-    table = DataTable(df)
+    table = Table(df)
     serve_component(page, table)
 
     expect(page.locator(".pmui-table-row")).to_have_count(2)
     page.locator(".pmui-table-head-built .MuiTableSortLabel-root").click()
 
     expect(page.locator(".pmui-table-row .pmui-cell-name")).to_have_text(["early", "late"])
+
+
+def test_every_row_it_is_constructed_with_renders(page):
+    first = Table(_rows(2), columns=COLUMNS, label_key="id")
+    table = Table(first.object + _rows(4)[2:], columns=first.columns, label_key="id", width=640)
+    serve_component(page, pmui.Column(first, table))
+
+    expect(table_rows := page.locator(".pmui-table").nth(1).locator(".pmui-table-row")).to_have_count(4)
+    expect(table_rows.nth(3)).to_contain_text("Dashboard 03")
+
+
+def test_setting_the_object_rerenders_the_rows(page):
+    table = Table(_rows(2), columns=COLUMNS, label_key="id")
+    serve_component(page, table)
+    expect(page.locator(".pmui-table-row")).to_have_count(2)
+
+    table.object = _rows(5)
+
+    expect(page.locator(".pmui-table-row")).to_have_count(5)
+
+    table.object = pd.DataFrame({"name": ["only"]})
+
+    expect(page.locator(".pmui-table-row")).to_have_count(1)
+    expect(page.locator(".pmui-table-row")).to_contain_text("only")

@@ -5,13 +5,13 @@ import pandas as pd
 import panel as pn
 import pytest
 
-from panel_material_ui.pane import DataTable
-from panel_material_ui.pane.data_table import KINDS, LOCALE_TEXT
+from panel_material_ui.pane import Table
+from panel_material_ui.pane.table import KINDS, LOCALE_TEXT
 
 
 @pytest.fixture
 def table():
-    table = DataTable([{"id": "a", "name": "A"}], columns=[{"key": "name", "label": "Name"}])
+    table = Table([{"id": "a", "name": "A"}], columns=[{"key": "name", "label": "Name"}])
     events = []
     table.on_action(lambda row, action: events.append(("action", row, action)))
     table.on_click(lambda row: events.append(("click", row)))
@@ -51,7 +51,7 @@ def test_a_row_id_reaches_python_as_text(table):
 
 
 async def test_a_callback_may_be_a_coroutine_function():
-    table = DataTable()
+    table = Table()
     events = []
 
     async def on_click(row):
@@ -65,7 +65,7 @@ async def test_a_callback_may_be_a_coroutine_function():
 
 
 def test_it_stretches_and_has_no_margin_by_default():
-    table = DataTable()
+    table = Table()
 
     assert table.sizing_mode == "stretch_width"
     assert table.margin == 0
@@ -73,7 +73,7 @@ def test_it_stretches_and_has_no_margin_by_default():
 
 def test_the_given_columns_are_sent_as_they_are():
     columns = [{"key": "name", "label": "Name", "kind": "person", "width": "2fr"}]
-    table = DataTable([{"id": "a", "name": "Ann", "hidden": 1}], columns=columns)
+    table = Table([{"id": "a", "name": "Ann", "hidden": 1}], columns=columns)
 
     props = _props(table)
 
@@ -86,7 +86,7 @@ def test_without_columns_every_key_of_the_rows_is_shown_by_its_kind():
         {"id": "a", "name": "Ann", "visits": None, "_search": "x"},
         {"id": "b", "name": "Bob", "visits": 3, "joined": dt.date(2024, 1, 2)},
     ]
-    table = DataTable(rows)
+    table = Table(rows)
 
     props = _props(table)
 
@@ -106,7 +106,7 @@ def test_a_dataframe_becomes_rows_and_columns_by_dtype():
         },
         index=["x", "y"],
     )
-    table = DataTable(df)
+    table = Table(df)
 
     props = _props(table)
 
@@ -120,7 +120,7 @@ def test_a_dataframe_becomes_rows_and_columns_by_dtype():
 
 def test_a_dataframe_index_is_a_column_on_request():
     df = pd.DataFrame({"v": [1, 2]}, index=pd.Index(["x", "y"], name="key"))
-    table = DataTable(df, show_index=True)
+    table = Table(df, show_index=True)
 
     props = _props(table)
 
@@ -130,13 +130,13 @@ def test_a_dataframe_index_is_a_column_on_request():
 
 def test_a_dataframe_keeps_its_own_row_key_column():
     df = pd.DataFrame({"id": ["p", "q"], "v": [1, 2]})
-    table = DataTable(df)
+    table = Table(df)
 
     assert [r["id"] for r in _props(table)["object"]] == ["p", "q"]
 
 
 def test_changing_only_the_columns_does_not_resend_the_rows():
-    table = DataTable([{"id": "a", "n": 1}], columns=[{"key": "n"}])
+    table = Table([{"id": "a", "n": 1}], columns=[{"key": "n"}])
 
     table.columns = [{"key": "id"}]
     props = table._process_param_change({"columns": table.columns})
@@ -147,7 +147,7 @@ def test_changing_only_the_columns_does_not_resend_the_rows():
 
 def test_slot_cells_render_their_components():
     first, second = pn.pane.Markdown("one"), pn.pane.Markdown("two")
-    table = DataTable(
+    table = Table(
         [{"id": "a", "chart": first}, {"id": "b", "chart": second}, {"id": "c", "chart": "none"}],
         columns=[{"key": "chart", "kind": "slot"}],
     )
@@ -161,7 +161,7 @@ def test_slot_cells_render_their_components():
 
 
 def test_the_text_defaults_and_can_be_overridden():
-    table = DataTable(
+    table = Table(
         empty="Keine Zeilen.",
         search_placeholder="Suchen",
         locale_text={"no_match": 'Keine Treffer für "{query}".'},
@@ -177,7 +177,7 @@ def test_the_text_defaults_and_can_be_overridden():
 
 
 def test_changing_the_empty_text_resends_the_text():
-    table = DataTable()
+    table = Table()
 
     table.empty = "None yet."
     props = table._process_param_change({"empty": table.empty})
@@ -190,7 +190,7 @@ def test_the_kinds_include_slot():
 
 
 def test_it_renders_a_model():
-    table = DataTable(pd.DataFrame({"a": [1, 2]}), searchable=True, page_size=1)
+    table = Table(pd.DataFrame({"a": [1, 2]}), searchable=True, page_size=1)
 
     model = table.get_root()
 
@@ -201,28 +201,28 @@ def test_it_renders_a_model():
 def test_the_rows_are_the_first_argument():
     rows = [{"id": "a"}]
 
-    assert DataTable(rows).object is rows
+    assert Table(rows).object is rows
 
 
 def test_an_object_that_is_not_rows_is_refused():
     with pytest.raises(ValueError):
-        DataTable("text")
+        Table("text")
 
 
 def test_it_applies_to_rows_below_panels_own_panes():
     df = pd.DataFrame({"a": [1]})
 
-    assert DataTable.applies(df) == 0.29
-    assert DataTable.applies([{"a": 1}]) == 0.09
-    assert DataTable.applies([]) == 0.09
-    assert DataTable.applies([1, 2]) is False
-    assert DataTable.applies({"a": 1}) is False
+    assert Table.applies(df) == 0.29
+    assert Table.applies([{"a": 1}]) == 0.09
+    assert Table.applies([]) == 0.09
+    assert Table.applies([1, 2]) is False
+    assert Table.applies({"a": 1}) is False
     assert type(pn.panel(df)) is pn.pane.DataFrame
     assert type(pn.panel([{"a": 1}])) is pn.pane.JSON
 
 
 def test_changing_the_object_resends_rows_and_columns():
-    table = DataTable([{"id": "a", "n": 1}])
+    table = Table([{"id": "a", "n": 1}])
 
     table.object = pd.DataFrame({"m": [2.5]})
     props = table._process_param_change({"object": table.object})
@@ -242,7 +242,7 @@ def test_a_polars_frame_becomes_rows_and_columns_by_dtype():
         "mw": [1.5, None],
         "built": [dt.date(2020, 1, 1), dt.date(2021, 6, 30)],
     })
-    table = DataTable(df)
+    table = Table(df)
 
     props = _props(table)
 
@@ -255,7 +255,7 @@ def test_a_polars_frame_becomes_rows_and_columns_by_dtype():
 
 def test_a_polars_frame_keeps_its_own_row_key_column():
     pl = pytest.importorskip("polars")
-    table = DataTable(pl.DataFrame({"id": ["p", "q"], "v": [1, 2]}))
+    table = Table(pl.DataFrame({"id": ["p", "q"], "v": [1, 2]}))
 
     assert [r["id"] for r in _props(table)["object"]] == ["p", "q"]
 
@@ -263,7 +263,7 @@ def test_a_polars_frame_keeps_its_own_row_key_column():
 def test_a_polars_lazy_frame_is_collected():
     pl = pytest.importorskip("polars")
     lazy = pl.LazyFrame({"v": [3, 1, 2]}).filter(pl.col("v") > 1)
-    table = DataTable(lazy)
+    table = Table(lazy)
 
     props = _props(table)
 
@@ -273,7 +273,7 @@ def test_a_polars_lazy_frame_is_collected():
 
 def test_a_pyarrow_table_becomes_rows():
     pa = pytest.importorskip("pyarrow")
-    table = DataTable(pa.table({
+    table = Table(pa.table({
         "when": pa.array([dt.datetime(2024, 5, 1, 12, 30)], type=pa.timestamp("s")),
         "n": [7],
     }))
@@ -286,7 +286,7 @@ def test_a_pyarrow_table_becomes_rows():
 
 def test_a_pandas_series_is_one_column_keyed_by_its_index():
     series = pd.Series([1.5, float("nan")], index=["x", "y"], name="mw")
-    table = DataTable(series)
+    table = Table(series)
 
     props = _props(table)
 
@@ -297,7 +297,7 @@ def test_a_pandas_series_is_one_column_keyed_by_its_index():
 def test_missing_pandas_dates_are_null():
     df = pd.DataFrame({"t": pd.to_datetime(["2020-01-01", None])})
 
-    rows = _props(DataTable(df))["object"]
+    rows = _props(Table(df))["object"]
 
     assert rows[0]["t"].startswith("2020-01-01") and rows[1]["t"] is None
 
@@ -313,5 +313,5 @@ def test_it_applies_to_every_frame_narwhals_takes_below_panels_dataframe_pane():
         pa.table({"a": [1]}),
     ]
 
-    assert [DataTable.applies(f) for f in frames] == [0.29] * len(frames)
+    assert [Table.applies(f) for f in frames] == [0.29] * len(frames)
     assert type(pn.panel(pl.DataFrame({"a": [1]}))) is pn.pane.DataFrame

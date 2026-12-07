@@ -672,7 +672,7 @@ export function render({model}) {
   const pagerLabel = {first: text.first_page, last: text.last_page, next: text.next_page, previous: text.previous_page}
 
   return (
-    <Box ref={root} role="table" aria-busy={loading ? "true" : undefined} className={cls("data-table")} sx={{width: "100%", boxSizing: "border-box", ...frame, fontSize: "0.875rem", lineHeight: 1.43, letterSpacing: "0.15px", color: "text.primary", position: "relative", ...sx}}>
+    <Box ref={root} role="table" aria-busy={loading ? "true" : undefined} className={cls("table")} sx={{width: "100%", boxSizing: "border-box", ...frame, fontSize: "0.875rem", lineHeight: 1.43, letterSpacing: "0.15px", color: "text.primary", position: "relative", ...sx}}>
       {searchable ? (
         <Box className={cls("table-search")} sx={{px: `${PAD_X}px`, py: 1, borderBottom: "1px solid", borderColor: "divider"}}>
           <TextField
