@@ -51,16 +51,15 @@ LOCALE_TEXT = {
 }
 
 
-def _is_frame(value: t.Any) -> bool:
-    """Whether narwhals takes *value* as a frame, lazy frame or series."""
+def _as_frame(value: t.Any) -> t.Any:
+    """The narwhals frame, lazy frame or series of *value*, or None if it isn't one."""
     if value is None or isinstance(value, (list, dict, str, bytes)):
-        return False
+        return None
     import narwhals.stable.v2 as nw
     try:
-        nw.from_native(value, allow_series=True)
+        return nw.from_native(value, allow_series=True)
     except TypeError:
-        return False
-    return True
+        return None
 
 
 def _infer_kind(value: t.Any) -> str:
@@ -88,46 +87,65 @@ def _frame_kind(dtype: t.Any) -> str:
     return "text"
 
 
-def _frame_records(obj: t.Any, row_key: str, show_index: bool) -> tuple[list[dict], list[dict]]:
+def _frame_table(obj: t.Any, show_index: bool) -> tuple[t.Any, list[str] | None]:
+    """The narwhals frame of *obj* with string column names, and the row ids its index gives."""
     import narwhals.stable.v2 as nw
     ids = None
     if type(obj).__module__.startswith("pandas"):
         # Only pandas has an index: it identifies the rows and can be shown.
         if obj.ndim == 1:
             obj = obj.to_frame()
-        ids = [str(i) for i in obj.index]
+        if obj.index.is_unique:
+            ids = [str(i) for i in obj.index]
         obj = obj.reset_index() if show_index else obj.reset_index(drop=True)
         obj = obj.rename(columns=str)
     df = nw.from_native(obj, allow_series=True)
     if isinstance(df, nw.Series):
         df = df.to_frame()
+    names = df.collect_schema().names() if isinstance(df, nw.LazyFrame) else df.columns
+    return df.rename({c: str(c) for c in names}), ids
+
+
+def _frame_columns(df: t.Any) -> list[dict]:
+    schema = df.collect_schema()
+    return [{"key": key, "label": key, "kind": _frame_kind(dtype)} for key, dtype in schema.items()]
+
+
+def _frame_records(df: t.Any, ids: list[str] | None, row_key: str) -> list[dict]:
+    import narwhals.stable.v2 as nw
     if isinstance(df, nw.LazyFrame):
         df = df.collect()
-    df = df.rename({c: str(c) for c in df.columns})
     records = [{k: _json_value(v) for k, v in row.items()} for row in df.rows(named=True)]
     if row_key not in df.columns:
         for i, record in enumerate(records):
             record[row_key] = ids[i] if ids is not None else str(i)
-    columns = [
-        {"key": key, "label": key, "kind": _frame_kind(dtype)}
-        for key, dtype in df.schema.items()
-    ]
-    return records, columns
+    return records
 
 
 def _json_value(value: t.Any) -> t.Any:
+    """*value* as something Bokeh can send; dicts and lists of cell specs are converted too."""
     import datetime as dt
+    import decimal
+    if isinstance(value, dict):
+        return {k: _json_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(v) for v in value]
     name = type(value).__name__
     if name in ("NaTType", "NAType"):
         return None
     if type(value).__module__ == "numpy" and hasattr(value, "item"):
-        if getattr(value, "dtype", None) is not None and value.dtype.kind == "M":
+        kind = getattr(getattr(value, "dtype", None), "kind", "")
+        if kind in ("M", "m"):
             return None if value != value else str(value)
         value = value.item()
     if isinstance(value, float) and value != value:
         return None
+    if isinstance(value, decimal.Decimal):
+        return None if value.is_nan() else float(value)
     if isinstance(value, (dt.date, dt.datetime, dt.time)):
         return value.isoformat()
+    if isinstance(value, dt.timedelta):
+        return str(value)
     return value
 
 
@@ -245,7 +263,7 @@ class Table(MaterialPaneBase, PaneBase):
     row_key = param.String(default="id", doc="""
         The key of the rows' unique ids. Rows without one are identified by
         their position, and the rows of a pandas DataFrame or Series by its
-        index.""")
+        index if that is unique.""")
 
     search = param.String(default="", doc="""
         What the rows are searched for.""")
@@ -300,51 +318,36 @@ class Table(MaterialPaneBase, PaneBase):
         self._click_callbacks: list[Callable[[str], t.Any]] = []
         self._edit_callbacks: list[Callable[[str, str, t.Any], t.Any]] = []
         self._update_slots()
-        self.param.watch(self._update_slots, ["object", "columns", "show_index"])
+        self.param.watch(self._update_slots, ["object"])
 
     @classmethod
     def applies(cls, obj: t.Any) -> float | bool | None:
         # Below Panel's DataFrame (0.3) and JSON (0.1) panes, so pn.panel
         # keeps choosing those; Table is picked when asked for.
-        if _is_frame(obj):
+        if _as_frame(obj) is not None:
             return 0.29
         if isinstance(obj, list) and all(isinstance(row, dict) for row in obj):
             return 0.09
         return False
 
-    def _normalized(self) -> tuple[list[dict], list[dict]]:
-        rows = self.object
-        if _is_frame(rows):
-            records, inferred = _frame_records(rows, self.row_key, self.show_index)
-        else:
-            records = [
-                {k: _json_value(v) for k, v in row.items()} for row in (rows or [])
-            ]
-            inferred = []
-            if not self.columns:
-                kinds: dict[str, str | None] = {}
-                for row in rows or []:
-                    for key, value in row.items():
-                        if not str(key).startswith("_") and kinds.get(key) is None:
-                            kinds[key] = None if value is None else _infer_kind(value)
-                inferred = [
-                    {"key": key, "label": str(key), "kind": kind or "text"} for key, kind in kinds.items()
-                ]
-        return records, list(self.columns) or inferred
+    def _list_columns(self, rows: list[dict]) -> list[dict]:
+        kinds: dict[str, str | None] = {}
+        for row in rows:
+            for key, value in row.items():
+                if not str(key).startswith("_") and kinds.get(key) is None:
+                    kinds[key] = None if value is None else _infer_kind(value)
+        return [{"key": key, "label": str(key), "kind": kind or "text"} for key, kind in kinds.items()]
 
-    def _slot_cells(self, rows: list[dict], columns: list[dict]) -> list[tuple[int, str]]:
-        keys = [c["key"] for c in columns if c.get("kind") == "slot"]
+    @staticmethod
+    def _slot_cells(rows: list[dict]) -> list[tuple[int, str]]:
         return [
-            (i, key) for i, row in enumerate(rows) for key in keys
-            if isinstance(row.get(key), Viewable)
+            (i, key) for i, row in enumerate(rows) for key, value in row.items()
+            if isinstance(value, Viewable)
         ]
 
     def _update_slots(self, *events):
-        if _is_frame(self.object):
-            self._slots = []
-            return
-        rows, columns = self._normalized()
-        self._slots = [rows[i][key] for i, key in self._slot_cells(rows, columns)]
+        rows = self.object if isinstance(self.object, list) else []
+        self._slots = [rows[i][key] for i, key in self._slot_cells(rows)]
 
     def _process_param_change(self, params):
         changed = {"object", "columns", "row_key", "show_index"} & set(params)
@@ -353,12 +356,22 @@ class Table(MaterialPaneBase, PaneBase):
         placeholder = params.pop("search_placeholder", None)
         props = super()._process_param_change(params)
         if changed:
-            rows, columns = self._normalized()
-            for slot, (i, key) in enumerate(self._slot_cells(rows, columns)):
-                rows[i] = {**rows[i], key: {"slot": slot}}
-            if changed - {"columns"}:
-                props["object"] = rows
-            props["columns"] = columns
+            rows_changed = bool(changed - {"columns"})
+            frame = _as_frame(self.object) if rows_changed or not self.columns else None
+            if frame is not None:
+                df, ids = _frame_table(self.object, self.show_index)
+                if rows_changed:
+                    props["object"] = _frame_records(df, ids, self.row_key)
+                inferred = [] if self.columns else _frame_columns(df)
+            else:
+                rows = self.object or []
+                if rows_changed:
+                    records = [{k: _json_value(v) for k, v in row.items()} for row in rows]
+                    for slot, (i, key) in enumerate(self._slot_cells(rows)):
+                        records[i][key] = {"slot": slot}
+                    props["object"] = records
+                inferred = [] if self.columns else self._list_columns(rows)
+            props["columns"] = list(self.columns) or inferred
         if locale is not None or empty is not None or placeholder is not None:
             props["locale_text"] = {
                 **LOCALE_TEXT,

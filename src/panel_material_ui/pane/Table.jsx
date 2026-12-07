@@ -316,7 +316,10 @@ function Cell({column, value, row, emit, local, setLocal, ctx}) {
       value = value.toLocaleString()
     } else if (kind === "date" && typeof value === "string") {
       const time = Date.parse(value)
-      value = Number.isNaN(time) ? value : new Date(time).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"})
+      // A date without a time parses as UTC midnight, so it is shown in UTC
+      // too; in local time it would be the day before west of Greenwich.
+      const timeZone = /^\d{4}-\d{2}-\d{2}$/.test(value) ? "UTC" : undefined
+      value = Number.isNaN(time) ? value : new Date(time).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric", timeZone})
     }
     return <Lines value={value} align={align} mono={column.mono ? "mono" : null} ctx={ctx}/>
   }
@@ -579,10 +582,11 @@ export function render({model}) {
     return kept.map(({row}) => row)
   }, [keyed, searchIndex, query, sort, columns])
 
-  // Rows the search hides drop out of the selection, so an action on the
-  // selection never reaches a row that can't be seen.
+  // Rows the search hides, or that are gone from the rows, drop out of the
+  // selection, so an action on the selection never reaches a row that can't
+  // be seen.
   React.useEffect(() => {
-    if (!query.trim() || !selection.length) {
+    if (loading || !selection.length) {
       return
     }
     const kept = new Set(visible.map((row) => row.__key))
@@ -590,7 +594,7 @@ export function render({model}) {
     if (next.length !== selection.length) {
       setSelection(next)
     }
-  }, [visible])
+  }, [visible, loading])
 
   const paged = Boolean(pageSize)
   const pages = paged ? Math.max(1, Math.ceil(visible.length / pageSize)) : 1

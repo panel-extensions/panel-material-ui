@@ -141,8 +141,21 @@ def test_changing_only_the_columns_does_not_resend_the_rows():
     table.columns = [{"key": "id"}]
     props = table._process_param_change({"columns": table.columns})
 
-    assert "rows" not in props
+    assert "object" not in props
     assert props["columns"] == [{"key": "id"}]
+
+
+def test_changing_only_the_columns_of_a_frame_does_not_convert_the_rows(monkeypatch):
+    import panel_material_ui.pane.table as table_module
+
+    table = Table(pd.DataFrame({"a": [1], "b": ["x"]}), columns=[{"key": "a"}])
+    monkeypatch.setattr(table_module, "_frame_records", None)
+
+    table.columns = []
+    props = table._process_param_change({"columns": table.columns})
+
+    assert "object" not in props
+    assert _kinds(props) == [("a", "number"), ("b", "text")]
 
 
 def test_slot_cells_render_their_components():
@@ -315,3 +328,54 @@ def test_it_applies_to_every_frame_narwhals_takes_below_panels_dataframe_pane():
 
     assert [Table.applies(f) for f in frames] == [0.29] * len(frames)
     assert type(pn.panel(pl.DataFrame({"a": [1]}))) is pn.pane.DataFrame
+
+
+def _serializable(props):
+    from bokeh.core.serialization import Serializer
+
+    Serializer().encode(props["object"])
+    return props["object"]
+
+
+def test_decimal_values_are_sent_as_numbers():
+    import decimal
+    pa = pytest.importorskip("pyarrow")
+    pl = pytest.importorskip("polars")
+    values = [decimal.Decimal("1.50"), None]
+
+    for frame in (
+        pa.table({"x": pa.array(values, pa.decimal128(5, 2))}),
+        pl.DataFrame({"x": values}, schema={"x": pl.Decimal(5, 2)}),
+        pd.DataFrame({"x": values}),
+    ):
+        props = _props(Table(frame))
+        assert [r["x"] for r in _serializable(props)] == [1.5, None]
+
+
+def test_durations_are_sent_as_text():
+    df = pd.DataFrame({"d": pd.to_timedelta(["1h", None])})
+
+    rows = _serializable(_props(Table(df)))
+
+    assert rows[0]["d"] == "0 days 01:00:00" and rows[1]["d"] is None
+
+
+def test_cell_specs_hold_values_bokeh_can_send():
+    import numpy as np
+    table = Table([
+        {"id": "a", "n": {"value": np.int64(3), "text": "three"}, "t": {"value": pd.NaT}},
+        {"id": "b", "n": [np.float64("nan")], "t": {"value": np.datetime64("2024-01-02")}},
+    ])
+
+    rows = _serializable(_props(table))
+
+    assert rows[0]["n"] == {"value": 3, "text": "three"} and rows[0]["t"] == {"value": None}
+    assert rows[1]["n"] == [None] and rows[1]["t"] == {"value": "2024-01-02"}
+
+
+def test_a_pandas_index_with_duplicates_falls_back_to_positions():
+    df = pd.DataFrame({"a": [1, 2, 3]}, index=[0, 0, 1])
+
+    rows = _props(Table(df))["object"]
+
+    assert [r["id"] for r in rows] == ["0", "1", "2"]

@@ -5,7 +5,6 @@ import pytest
 pytest.importorskip("playwright")
 
 import pandas as pd
-import panel as pn
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
@@ -381,3 +380,34 @@ def test_setting_the_object_rerenders_the_rows(page):
 
     expect(page.locator(".pmui-table-row")).to_have_count(1)
     expect(page.locator(".pmui-table-row")).to_contain_text("only")
+
+
+def test_a_date_shows_the_same_day_west_of_utc(browser):
+    import datetime as dt
+    context = browser.new_context(timezone_id="America/New_York")
+    page = context.new_page()
+    try:
+        serve_component(page, Table(pd.DataFrame({"name": ["new year"], "day": [dt.date(2024, 1, 1)]}), columns=[
+            {"key": "name", "label": "Name"},
+            {"key": "day", "label": "Day", "kind": "date"},
+        ]))
+
+        cell = page.locator(".pmui-table-row .pmui-cell-day")
+        expect(cell).to_contain_text("2024")
+        expect(cell).to_contain_text("Jan")
+        expect(cell).to_contain_text(re.compile(r"\b1\b"))
+    finally:
+        context.close()
+
+
+def test_rows_that_are_gone_drop_out_of_the_selection(page):
+    table, _ = _serve(page, selectable=True)
+
+    page.get_by_label("Select r0", exact=True).check()
+    page.get_by_label("Select r5", exact=True).check()
+    wait_until(lambda: sorted(table.selection) == ["r0", "r5"], page)
+
+    table.object = _rows(3)
+
+    expect(page.locator(".pmui-table-row")).to_have_count(3)
+    wait_until(lambda: table.selection == ["r0"], page)
