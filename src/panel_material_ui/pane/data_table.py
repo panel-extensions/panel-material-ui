@@ -214,8 +214,8 @@ class DataTable(MaterialPaneBase, PaneBase):
         The columns, one dict each with a key, label, width, align and kind.
         Empty shows every key of the rows.""")
 
-    density = param.Selector(default="standard", objects=["compact", "standard", "comfortable"], doc="""
-        How much vertical space each row takes.""")
+    density: t.Literal["compact", "standard", "comfortable"] = param.Selector(default="standard", objects=["compact", "standard", "comfortable"], doc="""
+        How much vertical space each row takes.""")  # type: ignore[assignment]
 
     empty = param.String(default=LOCALE_TEXT["empty"], doc="""
         What an empty table says.""")
@@ -265,9 +265,9 @@ class DataTable(MaterialPaneBase, PaneBase):
     show_index = param.Boolean(default=False, doc="""
         Whether to show the index of a pandas DataFrame or Series as a column.""")
 
-    size = param.Selector(default="small", objects=["small", "medium"], doc="""
+    size: t.Literal["small", "medium"] = param.Selector(default="small", objects=["small", "medium"], doc="""
         The size of the controls in the table: checkboxes, switches, buttons,
-        chips and the search box.""")
+        chips and the search box.""")  # type: ignore[assignment]
 
     sort = param.List(default=[], doc="""
         The column key and direction, asc or desc, if sorted.""")
@@ -275,9 +275,9 @@ class DataTable(MaterialPaneBase, PaneBase):
     toolbar = Child(doc="""
         A component above the header.""")
 
-    variant = param.Selector(default="outlined", objects=["outlined", "elevation", "flat"], doc="""
+    variant: t.Literal["outlined", "elevation", "flat"] = param.Selector(default="outlined", objects=["outlined", "elevation", "flat"], doc="""
         Whether the table sits in an outlined box, on a raised paper or
-        directly on the page.""")
+        directly on the page.""")  # type: ignore[assignment]
 
     default_layout = param.ClassSelector(default=Row, class_=Panel, is_instance=False, precedence=-1, doc="""
         The layout the pane is wrapped in when it is unpacked.""")
