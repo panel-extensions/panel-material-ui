@@ -65,6 +65,8 @@ mypy = "*"
 plotly = "*"
 fsspec = "*"
 pandas = "*"
+polars = "*"
+pyarrow = "*"
 
 [feature.test-unit-task.tasks]
 _install = "pip install --no-deps --disable-pip-version-check -e ."

@@ -1,0 +1,413 @@
+import re
+
+import pytest
+
+pytest.importorskip("playwright")
+
+import pandas as pd
+from panel.tests.util import serve_component, wait_until
+from playwright.sync_api import expect
+
+import panel_material_ui as pmui
+from panel_material_ui.pane import Table
+
+pytestmark = pytest.mark.ui
+
+COLUMNS = [
+    {"key": "name", "label": "Asset", "width": "2fr"},
+    {"key": "owner", "label": "Owner", "width": "1fr", "kind": "person"},
+    {"key": "versions", "label": "Versions", "width": "1fr", "kind": "number"},
+    {"key": "on", "label": "On", "width": "64px", "kind": "switch"},
+    {"key": "menu", "label": "", "width": "40px", "kind": "actions"},
+]
+
+
+def _rows(n=30):
+    return [
+        {
+            "id": f"r{i}",
+            "name": {"text": f"Dashboard {i:02d}", "secondary": "wind" if i % 3 == 0 else "solar"},
+            "owner": f"user{i % 4}",
+            "versions": (i * 7) % 13,
+            "on": i % 2 == 0,
+            "menu": [
+                {"label": "Open", "icon": "open_in_new", "action": "open"},
+                {"label": "Delete", "icon": "delete", "action": "delete", "disabled": i == 1},
+            ],
+        }
+        for i in range(n)
+    ]
+
+
+def _serve(page, **params):
+    table = Table(_rows(), columns=COLUMNS, label_key="id", **params)
+    events = []
+    table.on_action(lambda row, action: events.append(("action", row, action)))
+    table.on_click(lambda row: events.append(("click", row)))
+    table.on_edit(lambda row, key, value: events.append(("edit", row, key, value)))
+    serve_component(page, pmui.Page(main=[table]))
+    expect(page.locator(".pmui-table-row").first).to_be_visible()
+    return table, events
+
+
+def _names(page):
+    return page.locator(".pmui-table-row .pmui-cell-name .pmui-main").all_inner_texts()
+
+
+def test_search_filters_in_the_browser_and_syncs_the_query(page):
+    table, _ = _serve(page, searchable=True)
+
+    page.locator(".pmui-table-search input").fill("wind")
+
+    expect(page.locator(".pmui-table-row")).to_have_count(10)
+    wait_until(lambda: table.search == "wind", page)
+    page.locator(".pmui-table-search input").fill("dashboard 07")
+    expect(page.locator(".pmui-table-row")).to_have_count(1)
+    page.locator(".pmui-table-search input").fill("nothing like it")
+    expect(page.locator(".pmui-table-empty")).to_have_text('Nothing matches "nothing like it".')
+
+
+def test_clicking_a_header_sorts_up_then_down_then_not(page):
+    table, _ = _serve(page)
+    header = page.locator(".pmui-table-head-versions .MuiTableSortLabel-root")
+
+    header.click()
+    wait_until(lambda: table.sort == ["versions", "asc"], page)
+    values = page.locator(".pmui-table-row .pmui-cell-versions").all_inner_texts()
+    assert [int(v) for v in values] == sorted(int(v) for v in values)
+
+    header.click()
+    wait_until(lambda: table.sort == ["versions", "desc"], page)
+    values = page.locator(".pmui-table-row .pmui-cell-versions").all_inner_texts()
+    assert [int(v) for v in values] == sorted((int(v) for v in values), reverse=True)
+
+    header.click()
+    wait_until(lambda: table.sort == [], page)
+    expect(page.locator(".pmui-table-row").first).to_contain_text("Dashboard 00")
+
+
+def test_sorting_from_python_reorders_the_rows(page):
+    table, _ = _serve(page)
+
+    table.sort = ["name", "desc"]
+
+    expect(page.locator(".pmui-table-row").first).to_contain_text("Dashboard 29")
+
+
+def test_pages_hold_page_size_rows_and_search_goes_back_to_the_first(page):
+    table, _ = _serve(page, page_size=10, searchable=True)
+
+    expect(page.locator(".pmui-table-row")).to_have_count(10)
+    expect(page.locator(".pmui-table-pager")).to_contain_text(re.compile(r"1\D10 of 30"))
+    page.locator(".pmui-table-pager [aria-label='Go to next page']").click()
+    expect(page.locator(".pmui-table-row").first).to_contain_text("Dashboard 10")
+    wait_until(lambda: table.page == 1, page)
+
+    page.locator(".pmui-table-search input").fill("dashboard 2")
+    wait_until(lambda: table.page == 0, page)
+    expect(page.locator(".pmui-table-row")).to_have_count(10)
+
+
+def test_a_menu_item_calls_on_action_with_the_row(page):
+    _, events = _serve(page)
+
+    page.locator(".pmui-table-row-r1 .pmui-table-menu").click()
+    expect(page.locator(".pmui-table-menu-item-delete")).to_have_attribute("aria-disabled", "true")
+    page.locator(".pmui-table-menu-item-open").click()
+
+    wait_until(lambda: events == [("action", "r1", "open")], page)
+
+
+def test_clicking_a_row_calls_on_click_but_not_from_its_controls(page):
+    _, events = _serve(page, clickable=True)
+
+    page.locator(".pmui-table-row-r2 .pmui-cell-name").click()
+    wait_until(lambda: events == [("click", "r2")], page)
+
+    page.locator(".pmui-table-row-r3 .MuiSwitch-input").click()
+    wait_until(lambda: events[-1] == ("edit", "r3", "on", True), page)
+    assert [e for e in events if e[0] == "click"] == [("click", "r2")]
+
+
+def test_selecting_rows_and_the_page(page):
+    table, _ = _serve(page, selectable=True, page_size=10)
+
+    page.get_by_label("Select r4", exact=True).check()
+    wait_until(lambda: table.selection == ["r4"], page)
+    page.get_by_label("Select the rows on this page").check()
+    wait_until(lambda: len(table.selection) == 10, page)
+
+    table.selection = []
+    expect(page.locator(".pmui-table-row.pmui-selected")).to_have_count(0)
+
+
+def test_a_search_drops_the_rows_it_hides_from_the_selection(page):
+    table, _ = _serve(page, searchable=True, selectable=True)
+
+    page.get_by_label("Select r0", exact=True).check()
+    page.get_by_label("Select r1", exact=True).check()
+    wait_until(lambda: sorted(table.selection) == ["r0", "r1"], page)
+
+    page.locator(".pmui-table-search input").fill("wind")
+    wait_until(lambda: table.selection == ["r0"], page)
+
+    page.locator(".pmui-table-search input").fill("")
+    expect(page.locator(".pmui-table-row")).to_have_count(30)
+    expect(page.locator(".pmui-table-row.pmui-selected")).to_have_count(1)
+    assert table.selection == ["r0"]
+
+
+def test_a_refused_switch_edit_snaps_back(page):
+    table, events = _serve(page)
+    table.on_edit(lambda *_args: table.reset_edits())
+    switch = page.locator(".pmui-table-row-r3 .MuiSwitch-input")
+    expect(switch).not_to_be_checked()
+
+    switch.click()
+
+    wait_until(lambda: events == [("edit", "r3", "on", True)], page)
+    expect(switch).not_to_be_checked()
+
+
+def test_the_table_marks_its_roles_and_sort(page):
+    table, _ = _serve(page)
+    expect(page.locator(".pmui-table[role=table]")).to_have_count(1)
+    head = page.locator(".pmui-table-head-versions")
+    expect(head).to_have_attribute("aria-sort", "none")
+
+    table.sort = ["versions", "desc"]
+
+    expect(head).to_have_attribute("aria-sort", "descending")
+
+
+def test_an_empty_table_says_so(page):
+    table, _ = _serve(page)
+
+    table.object = []
+
+    expect(page.locator(".pmui-table-empty")).to_have_text("Nothing here yet.")
+
+
+def test_it_follows_the_page_into_dark_mode(page):
+    _serve(page)
+    row = page.locator(".pmui-table-row").first
+    light = row.evaluate("el => getComputedStyle(el).color")
+
+    page.locator('[aria-label="Toggle theme"]').click()
+
+    wait_until(lambda: row.evaluate("el => getComputedStyle(el).color") != light, page)
+
+
+def test_a_column_is_left_out_below_its_width(page):
+    columns = [*COLUMNS[:2], {**COLUMNS[2], "hide_below": 700}, *COLUMNS[3:]]
+    table = Table(
+        _rows(3), columns=columns, label_key="id", sizing_mode="fixed", width=600
+    )
+    serve_component(page, pmui.Page(main=[table]))
+
+    expect(page.locator(".pmui-table-row").first).to_be_visible()
+    expect(page.locator(".pmui-table-head-versions")).to_have_count(0)
+    expect(page.locator(".pmui-table-head-owner")).to_be_visible()
+
+    table.width = 900
+
+    expect(page.locator(".pmui-table-head-versions")).to_be_visible()
+
+
+def test_icons_show_their_labels(page):
+    columns = [
+        {"key": "name", "label": "Table", "width": "1fr"},
+        {"key": "used", "label": "Used by", "width": "1fr", "kind": "icons"},
+    ]
+    rows = [
+        {
+            "id": "t",
+            "name": {"text": "orders", "secondary": "Could not read", "tone": "error"},
+            "used": [
+                {"icon": "dashboard", "label": 3, "title": "Fleet, Ops, Sales"},
+                {"icon": "functions", "label": 1, "title": "revenue"},
+            ],
+        }
+    ]
+    serve_component(page, pmui.Page(main=[Table(rows, columns=columns)]))
+
+    used = page.locator(".pmui-table-row .pmui-cell-used")
+    expect(used).to_contain_text("3")
+    expect(used.locator(".pmui-table-icon-dashboard")).to_contain_text("3")
+    expect(used.locator(".pmui-table-icon-functions")).to_contain_text("1")
+
+
+def test_a_dataframe_shows_its_columns_and_sorts_numbers(page):
+    df = pd.DataFrame({"name": ["b", "a", "c"], "mw": [20.5, 3.0, 100.0]})
+    table = Table(df)
+    serve_component(page, table)
+
+    expect(page.locator(".pmui-table-row")).to_have_count(3)
+    expect(page.locator(".pmui-table-head-mw")).to_have_text("mw")
+    page.locator(".pmui-table-head-mw .MuiTableSortLabel-root").click()
+
+    expect(page.locator(".pmui-table-row .pmui-cell-name")).to_have_text(["a", "b", "c"])
+    wait_until(lambda: table.sort == ["mw", "asc"], page)
+
+
+def test_clicking_a_dataframe_row_reports_its_index(page):
+    df = pd.DataFrame({"v": [1, 2]}, index=["x", "y"])
+    table = Table(df, clickable=True)
+    events = []
+    table.on_click(events.append)
+    serve_component(page, table)
+
+    page.locator(".pmui-table-row-y").click()
+
+    wait_until(lambda: events == ["y"], page)
+
+
+def test_the_text_can_be_translated(page):
+    table = Table(
+        _rows(),
+        columns=COLUMNS,
+        searchable=True,
+        page_size=10,
+        search_placeholder="Suchen",
+        locale_text={
+            "no_match": 'Keine Treffer für "{query}".',
+            "displayed_rows": "{from}-{to} von {count}",
+            "next_page": "Nächste Seite",
+        },
+    )
+    serve_component(page, table)
+
+    expect(page.get_by_label("Suchen")).to_be_visible()
+    expect(page.locator(".pmui-table-pager")).to_contain_text("1-10 von 30")
+    page.get_by_label("Nächste Seite").click()
+    wait_until(lambda: table.page == 1, page)
+    page.locator(".pmui-table-search input").fill("zzz")
+    expect(page.locator(".pmui-table-empty")).to_have_text('Keine Treffer für "zzz".')
+
+
+def test_loading_shows_progress_and_says_so_while_empty(page):
+    table = Table(columns=COLUMNS, loading=True)
+    serve_component(page, table)
+
+    expect(page.locator(".pmui-table-progress")).to_be_visible()
+    expect(page.locator(".pmui-table-empty")).to_have_text("Loading…")
+    expect(page.locator(".pmui-table")).to_have_attribute("aria-busy", "true")
+
+    table.loading = False
+
+    expect(page.locator(".pmui-table-progress")).to_have_count(0)
+    expect(page.locator(".pmui-table-empty")).to_have_text("Nothing here yet.")
+
+
+def test_a_slot_cell_renders_its_component(page):
+    button = pmui.Button(label="Run")
+    clicks = []
+    button.on_click(lambda _: clicks.append(1))
+    table = Table(
+        [{"id": "a", "name": "A", "run": button}],
+        columns=[{"key": "name", "label": "Name"}, {"key": "run", "label": "", "kind": "slot"}],
+        clickable=True,
+    )
+    rows = []
+    table.on_click(rows.append)
+    serve_component(page, table)
+
+    page.locator(".pmui-cell-run button").click()
+
+    wait_until(lambda: clicks == [1], page)
+    assert rows == []
+
+
+def test_density_sets_the_row_height(page):
+    table = Table(_rows(2), columns=COLUMNS[:1], density="compact")
+    serve_component(page, table)
+    row = page.locator(".pmui-table-row").first
+    expect(row).to_be_visible()
+    compact = row.bounding_box()["height"]
+
+    table.density = "comfortable"
+
+    wait_until(lambda: row.bounding_box()["height"] > compact + 10, page)
+
+
+def test_the_flat_variant_has_no_border(page):
+    table = Table(_rows(2), columns=COLUMNS[:1], variant="flat")
+    serve_component(page, table)
+    root = page.locator(".pmui-table")
+
+    expect(root).to_have_css("border-top-width", "0px")
+
+    table.variant = "outlined"
+
+    expect(root).to_have_css("border-top-width", "1px")
+
+
+def test_a_polars_frame_renders_and_sorts_dates(page):
+    pl = pytest.importorskip("polars")
+    import datetime as dt
+    df = pl.DataFrame({
+        "name": ["late", "early"],
+        "built": [dt.date(2022, 3, 1), dt.date(2019, 7, 4)],
+    })
+    table = Table(df)
+    serve_component(page, table)
+
+    expect(page.locator(".pmui-table-row")).to_have_count(2)
+    page.locator(".pmui-table-head-built .MuiTableSortLabel-root").click()
+
+    expect(page.locator(".pmui-table-row .pmui-cell-name")).to_have_text(["early", "late"])
+
+
+def test_every_row_it_is_constructed_with_renders(page):
+    first = Table(_rows(2), columns=COLUMNS, label_key="id")
+    table = Table(first.object + _rows(4)[2:], columns=first.columns, label_key="id", width=640)
+    serve_component(page, pmui.Column(first, table))
+
+    expect(table_rows := page.locator(".pmui-table").nth(1).locator(".pmui-table-row")).to_have_count(4)
+    expect(table_rows.nth(3)).to_contain_text("Dashboard 03")
+
+
+def test_setting_the_object_rerenders_the_rows(page):
+    table = Table(_rows(2), columns=COLUMNS, label_key="id")
+    serve_component(page, table)
+    expect(page.locator(".pmui-table-row")).to_have_count(2)
+
+    table.object = _rows(5)
+
+    expect(page.locator(".pmui-table-row")).to_have_count(5)
+
+    table.object = pd.DataFrame({"name": ["only"]})
+
+    expect(page.locator(".pmui-table-row")).to_have_count(1)
+    expect(page.locator(".pmui-table-row")).to_contain_text("only")
+
+
+def test_a_date_shows_the_same_day_west_of_utc(browser):
+    import datetime as dt
+    context = browser.new_context(timezone_id="America/New_York")
+    page = context.new_page()
+    try:
+        serve_component(page, Table(pd.DataFrame({"name": ["new year"], "day": [dt.date(2024, 1, 1)]}), columns=[
+            {"key": "name", "label": "Name"},
+            {"key": "day", "label": "Day", "kind": "date"},
+        ]))
+
+        cell = page.locator(".pmui-table-row .pmui-cell-day")
+        expect(cell).to_contain_text("2024")
+        expect(cell).to_contain_text("Jan")
+        expect(cell).to_contain_text(re.compile(r"\b1\b"))
+    finally:
+        context.close()
+
+
+def test_rows_that_are_gone_drop_out_of_the_selection(page):
+    table, _ = _serve(page, selectable=True)
+
+    page.get_by_label("Select r0", exact=True).check()
+    page.get_by_label("Select r5", exact=True).check()
+    wait_until(lambda: sorted(table.selection) == ["r0", "r5"], page)
+
+    table.object = _rows(3)
+
+    expect(page.locator(".pmui-table-row")).to_have_count(3)
+    wait_until(lambda: table.selection == ["r0"], page)
