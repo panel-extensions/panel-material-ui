@@ -208,6 +208,7 @@ class ChatMessage(MaterialComponent, ChatMessage):  # type: ignore[no-redef]
         "default_avatars": None,
         "object": None,
         "reaction_icons": None,
+        "renderers": None,
     }
 
     def __init__(self, object=None, **params):
