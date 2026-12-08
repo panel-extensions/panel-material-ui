@@ -133,3 +133,17 @@ def test_traceback_follows_theme_toggle(page):
     light_text, _ = alert.evaluate(LUMINANCE)
     page.locator('[aria-label="Toggle theme"]').click()
     wait_until(lambda: alert.evaluate(LUMINANCE)[0] > light_text + 100, page)
+
+
+def test_traceback_renders_html_as_text(page):
+    payload = '<img src=x onerror="window.__xss = true"><b>bold</b>'
+    trace = f"Traceback (most recent call last):\n  File \"app.py\", line 1\nValueError: {payload}\n"
+    tb = Traceback(trace, title=f"Failed {payload}", message=payload, expanded=True)
+    serve_component(page, tb)
+
+    alert = page.locator(".MuiAlert-root")
+    expect(alert).to_contain_text(f"Failed {payload}")
+    expect(alert.locator("pre, code").first).to_contain_text(f"ValueError: {payload}")
+    expect(alert.locator("img")).to_have_count(0)
+    expect(alert.locator("b")).to_have_count(0)
+    assert page.evaluate("() => window.__xss") is None
