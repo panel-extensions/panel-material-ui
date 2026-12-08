@@ -647,10 +647,11 @@ class FlexBox(MaterialListLike):
     _constants = {"direction": "flex"}
 
     def __init__(self, *objects, **params):
-        # Children with no fixed size would otherwise collapse the container to zero width
-        if 'sizing_mode' not in params:
-            direction = params.get('flex_direction', self.flex_direction)
-            params['sizing_mode'] = 'stretch_width' if direction.startswith('row') else 'stretch_height'
+        # Children with no fixed size would otherwise collapse a row to zero width.
+        # Columns keep their content height: stretching them made nested columns
+        # split the parent's height and, with flex_wrap='wrap', lay out side by side.
+        if 'sizing_mode' not in params and params.get('flex_direction', self.flex_direction).startswith('row'):
+            params['sizing_mode'] = 'stretch_width'
         super().__init__(*objects, **params)
 
 
