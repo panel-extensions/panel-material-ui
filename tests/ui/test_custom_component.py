@@ -9,6 +9,7 @@ pytest.importorskip('playwright')
 
 import panel as pn
 import param
+from packaging.version import Version
 from panel.io.compile import generate_index
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
@@ -182,3 +183,38 @@ def test_every_shared_name_exists_at_runtime(page):
     }""", shared)
 
     assert missing == []
+
+
+@pytest.mark.skipif(
+    Version(pn.__version__) < Version('1.12.0b0'),
+    reason='Panel resolves the shims against the loaded page since 1.12 (holoviz/panel#9209)'
+)
+@pytest.mark.parametrize('start, target', [
+    ('/admin/users', '/data'),
+    ('/data', '/admin/users'),
+], ids=['deep-to-shallow', 'shallow-to-deep'])
+@pytest.mark.parametrize('prefix', ['', '/proxied'], ids=['root', 'prefix'])
+def test_compiled_custom_component_loads_after_in_page_navigation(page, compiled_card, prefix, start, target):
+    # The app loads on one route, navigates in-page to a route of a
+    # different depth and only then renders the compiled component, whose
+    # bundle imports React through the import map.
+    def app():
+        main = pn.Column()
+
+        def navigate():
+            pn.state.location.pathname = f'{prefix}{target}'
+            main.append(CompiledCard())
+
+        pn.state.onload(navigate)
+        return Page(main=[main])
+
+    errors, failed = [], []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('response', lambda r: r.status >= 400 and failed.append(r.url))
+
+    serve_component(page, {'admin/[^/]+': app, 'data': app}, suffix=f'{prefix}{start}', prefix=prefix)
+
+    expect(page.locator('.MuiChip-root')).to_have_count(1)
+    assert page.evaluate('window.location.pathname') == f'{prefix}{target}'
+    assert errors == []
+    assert failed == []
