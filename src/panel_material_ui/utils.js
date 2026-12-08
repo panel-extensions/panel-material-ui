@@ -89,6 +89,26 @@ function watch_host_theme(callback) {
   return host_theme.subscribe(callback)
 }
 
+const CODE_BG_COLOR = "#263238"
+const CODE_TEXT_COLOR = "#82aaff"
+
+// Panel's own code palette refers to --code-bg-color and --code-text-color
+// for its block background and text, which must not refer to themselves.
+const code_color = (color, fallback) => (color == null || color.startsWith("var(")) ? fallback : color
+
+// The code palette of the theme_config, resolved per color mode in Python,
+// sets the --code-* variables that Panel's highlighted code reads. Code
+// themes set on a Markdown pane pick their dark half from --code-color-scheme.
+function render_code_css(theme) {
+  const code = theme.code ?? {}
+  return [
+    `--code-bg-color: ${code_color(code["block-bg"], CODE_BG_COLOR)};`,
+    `--code-text-color: ${code_color(code.text, CODE_TEXT_COLOR)};`,
+    `--code-color-scheme: ${theme.palette.mode === "dark" ? "dark" : "normal"};`,
+    ...Object.entries(code).map(([name, color]) => `--code-${name}: ${color};`),
+  ].join("\n      ")
+}
+
 export function render_theme_css(theme) {
   const dark = theme.palette.mode === "dark"
   return `
@@ -102,8 +122,7 @@ export function render_theme_css(theme) {
       --panel-on-background-color: ${theme.palette.text.primary};
       --panel-surface-color: ${theme.palette.background.paper};
       --panel-on-surface-color: ${theme.palette.text.primary};
-      --code-bg-color: #263238;
-      --code-text-color: #82aaff;
+      ${render_code_css(theme)}
       --success-bg-color: ${theme.palette.success.main};
       --success-text-color: ${theme.palette.success.contrastText};
       --danger-bg-color: ${theme.palette.error.main};
@@ -1098,13 +1117,19 @@ function cached_theme(props, theme_config, dark_theme) {
   }
   let base = THEMES.get(key)
   if (base === undefined) {
+    // The code palette is not a MUI option, it is kept out of createTheme
+    // so that MUI does not generate a --mui-code-* variable per token.
+    const {code, ...mui_config} = theme_config ?? {}
     try {
-      base = createTheme(render_theme_config({view: {container: null}}, theme_config, dark_theme))
+      base = createTheme(render_theme_config({view: {container: null}}, mui_config, dark_theme))
     } catch (error) {
       // An invalid theme_config, e.g. a palette color MUI cannot parse,
       // falls back to the default theme instead of unmounting the component.
       console.error("panel-material-ui: invalid theme_config, using the default theme", error)
       base = createTheme(render_theme_config({view: {container: null}}, null, dark_theme))
+    }
+    if (code != null) {
+      base.code = code
     }
     THEMES.set(key, base)
   }
@@ -1754,6 +1779,24 @@ export const install_theme_hooks = (props) => {
     if (style_el) {
       style_el.textContent = render_theme_css(theme)
     }
+  }, [theme])
+
+  // A theme-managed document only renders the theme variables globally, so
+  // a component that sets its own code theme scopes it to its children.
+  React.useEffect(() => {
+    let style_el = props.view.shadow_el.querySelector("#styles-panel-mui-code")
+    const config = props.view.model.data.theme_config
+    const own_code = config != null && [config, config.light, config.dark].some((c) => c?.code != null)
+    if (document.documentElement.dataset.themeManaged !== "true" || !own_code) {
+      style_el?.remove()
+      return
+    }
+    if (style_el == null) {
+      style_el = document.createElement("style")
+      style_el.id = "styles-panel-mui-code"
+      props.view.shadow_el.insertBefore(style_el, props.view.container)
+    }
+    style_el.textContent = `:host {\n      ${render_code_css(theme)}\n    }`
   }, [theme])
   return theme
 }
