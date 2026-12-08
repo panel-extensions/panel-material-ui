@@ -97,7 +97,7 @@ def test_traceback_copy_button(page, context):
 
     page.get_by_role("button", name="Copy error").click()
     wait_until(lambda: bool(page.evaluate("() => navigator.clipboard.readText()")), page)
-    copied = page.evaluate("() => navigator.clipboard.readText()")
+    copied = page.evaluate("() => navigator.clipboard.readText()").replace("\r\n", "\n")
     assert copied.startswith("Failed\n\nValueError: bad value\n\nTraceback (most recent call last):")
 
 
