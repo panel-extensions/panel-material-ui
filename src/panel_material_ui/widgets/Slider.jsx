@@ -293,9 +293,11 @@ export function render({model, el, view}) {
   }, [orientation, sx])
   const sliderSx = React.useMemo(() => {
     // MUI centres the thumbs on the rail ends, so at start/end they overhang the
-    // widget by half their width and collide with the container edge.
+    // widget by half their width and collide with the container edge or label.
     const thumbInset = (size === "small" ? 12 : 20) / 2
-    const orientationSx = orientation !== "vertical" ? {width: `calc(100% - ${2 * thumbInset}px)`, mx: `${thumbInset}px`} : {}
+    const orientationSx = orientation !== "vertical" ?
+      {width: `calc(100% - ${2 * thumbInset}px)`, mx: `${thumbInset}px`} :
+      {height: `calc(100% - ${2 * thumbInset}px)`, my: `${thumbInset}px`}
     const baseSx = bar_color == null ? [] : [SLIDER_BASE_SX]
     const emptySx = empty ? [{"& .MuiSlider-thumb": {display: "none"}}] : []
     return sx ? [...baseSx, orientationSx, ...emptySx, sx] : [...baseSx, orientationSx, ...emptySx]
