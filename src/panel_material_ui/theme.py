@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import colorsys
 import pathlib
+import warnings
+from typing import Any
 
 import numpy as np
 import param
@@ -20,9 +22,77 @@ from panel.util import relative_to
 from panel.viewable import Viewable
 from panel.widgets import Tabulator
 
+try:
+    from panel.theme.code import code_theme_palettes
+except ImportError:
+    code_theme_palettes = None
+
 # Panel 1.10 resolves generated widgets and loading resources through the
 # active Design, which replaces patching Panel's globals at import time.
 PANEL_DESIGN_HOOKS = hasattr(Design, 'component_mapping')
+
+MODES = ('light', 'dark')
+
+_code_theme_warned = False
+
+
+def resolve_code_theme(theme_config: Any) -> Any:
+    """
+    Returns a copy of a theme_config in which every code theme is replaced
+    by its palette for the color mode it applies to, mapping the name of
+    each --code-* variable, without the prefix, to its color.
+
+    A top-level code theme applies to both modes, so the config is split
+    into a light and a dark half if it is not already, a code theme in a
+    half applies to that mode. The frontend cannot resolve Pygments
+    styles, which is why this happens before the config is sent.
+    """
+    global _code_theme_warned
+    if not isinstance(theme_config, dict):
+        return theme_config
+    halves = [
+        mode for mode in MODES
+        if isinstance(theme_config.get(mode), dict) and 'code' in theme_config[mode]
+    ]
+    if 'code' not in theme_config and not halves:
+        return theme_config
+    config = {k: v for k, v in theme_config.items() if k != 'code'}
+    if code_theme_palettes is None:
+        if not _code_theme_warned:
+            warnings.warn(
+                "A 'code' theme in theme_config requires a version of Panel that "
+                "provides panel.theme.code.code_theme_palettes, it is ignored.",
+                UserWarning, stacklevel=2
+            )
+            _code_theme_warned = True
+        for mode in halves:
+            config[mode] = {k: v for k, v in theme_config[mode].items() if k != 'code'}
+        return config
+    code = theme_config.get('code')
+    palettes = None if code is None else code_theme_palettes(code)
+    # The frontend only picks a mode half if the config has both.
+    if palettes and (config.get('light') is None or config.get('dark') is None):
+        return {mode: {**config, 'code': palette} for mode, palette in zip(MODES, palettes, strict=True)}
+    for index, mode in enumerate(MODES):
+        half = config.get(mode)
+        if not isinstance(half, dict):
+            continue
+        if half.get('code') is not None:
+            config[mode] = {**half, 'code': code_theme_palettes(half['code'])[index]}
+        elif palettes:
+            config[mode] = {**half, 'code': palettes[index]}
+    return config
+
+
+class ThemeConfig(param.Dict):
+    """
+    A theme_config, which validates its code themes when it is set.
+    """
+
+    def _validate(self, val):
+        super()._validate(val)
+        resolve_code_theme(val)
+
 
 # Panel's base template names these like its classic templates.
 FAVICON_VAR, APPLE_ICON_VAR, THEME_MANAGED_VAR = (

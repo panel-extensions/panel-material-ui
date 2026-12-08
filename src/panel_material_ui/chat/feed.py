@@ -8,7 +8,7 @@ from panel.config import config
 from panel.layout import Column
 
 from ..layout import Card, Feed
-from ..theme import MaterialDesign
+from ..theme import MaterialDesign, ThemeConfig
 from .message import ChatMessage
 from .step import ChatStep
 
@@ -57,9 +57,11 @@ class ChatFeed(_PnChatFeed):
         Whether to use dark theme. If not specified, will default to Panel's
         global theme setting.""")
 
-    theme_config = param.Dict(default=None, nested_refs=True, doc="""
+    theme_config = ThemeConfig(default=None, nested_refs=True, doc="""
         Options to configure the ThemeProvider.
-        See https://mui.com/material-ui/customization/theme-overview/ for more information.""")
+        See https://mui.com/material-ui/customization/theme-overview/ for more information.
+        The 'code' key sets the code theme of highlighted code, the name of
+        a Panel code theme or Pygments style or a (light, dark) tuple of them.""")
 
     sx = param.Dict(default=None, doc="""
         A dictionary of CSS styles to apply to the component.
