@@ -931,6 +931,11 @@ function apply_bokeh_theme(model, theme, dark, font_family, custom_theme={}, sta
         --border-color: rgba(${theme.palette.common.onBackgroundChannel} / 0.23);
       }
     `)
+  } else if (model_type.endsWith(".JSON") && ["light", "dark"].includes(model.theme)) {
+    model_props.theme = dark ? "dark" : "light"
+  } else if (model_type.endsWith(".Perspective") && ["pro", "pro-dark"].includes(model.theme)) {
+    // Only Perspective's own light/dark pair is swapped, other themes are a deliberate choice.
+    model_props.theme = dark ? "pro-dark" : "pro"
   } else if (model_type.endsWith("VizzuChart")) {
     const view = Bokeh.index.find_one_by_id(model.id)
     const elevation = view ? find_on_parent(view, "elevation") : 0

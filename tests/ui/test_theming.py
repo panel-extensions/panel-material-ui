@@ -349,3 +349,41 @@ def test_default_outlined_button_hover(page, dark, hover_bg, hover_color):
         buttons.nth(i).hover()
         expect(buttons.nth(i)).to_have_css("background-color", hover_bg)
         expect(buttons.nth(i)).to_have_css("color", hover_color)
+
+
+def test_json_pane_follows_dark_mode(page):
+    json_pane = pn.pane.JSON({'a': 1, 'b': [1, 2]})
+    serve_component(page, Page(main=[json_pane]))
+
+    dark_rows = page.locator('.json-formatter-dark')
+    expect(page.locator('.json-formatter-row').first).to_be_attached()
+    expect(dark_rows).to_have_count(0)
+    page.locator('[aria-label="Toggle theme"]').click()
+    expect(dark_rows.first).to_be_attached()
+    page.locator('[aria-label="Toggle theme"]').click()
+    expect(dark_rows).to_have_count(0)
+
+
+def test_json_pane_created_before_dark_page_is_dark(page):
+    json_pane = pn.pane.JSON({'a': 1})
+    serve_component(page, Page(main=[json_pane], dark_theme=True))
+
+    expect(page.locator('.json-formatter-dark').first).to_be_attached()
+
+
+@pytest.mark.parametrize('theme, light, dark', [
+    (None, 'Pro Light', 'Pro Dark'),
+    ('monokai', 'Monokai', 'Monokai'),
+], ids=['default', 'explicit'])
+def test_perspective_follows_dark_mode_unless_themed(page, theme, light, dark):
+    pytest.importorskip('pandas')
+    import pandas as pd
+    kwargs = {} if theme is None else {'theme': theme}
+    perspective = pn.pane.Perspective(pd.DataFrame({'a': [1, 2]}), height=300, **kwargs)
+    serve_component(page, Page(main=[perspective]))
+
+    viewer = page.locator('perspective-viewer')
+    expect(viewer).to_have_attribute('theme', light)
+    page.locator('[aria-label="Toggle theme"]').click()
+    expect(page.locator('.mui-dark').first).to_be_attached()
+    expect(viewer).to_have_attribute('theme', dark)
