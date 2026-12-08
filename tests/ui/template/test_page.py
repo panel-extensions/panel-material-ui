@@ -429,6 +429,22 @@ def test_page_inline_contains_header_and_drawers(page):
     expect(page.locator(".MuiBackdrop-root")).to_have_css("position", "absolute")
 
 
+@pytest.mark.parametrize('area', ['sidebar', 'contextbar'])
+@pytest.mark.parametrize('variant', ['persistent', 'temporary'])
+def test_page_sx_styles_drawers(page, area, variant):
+    pg = Page(
+        main=[pn.pane.Markdown("# Main")],
+        sx={f"& .{area}": {"backgroundColor": "rgb(255, 0, 0)"}},
+        **{area: [pn.pane.Markdown("Drawer content")], f"{area}_variant": variant, f"{area}_open": True},
+    )
+
+    serve_component(page, pg)
+
+    drawer = page.locator(f".MuiDrawer-paper.{area}")
+    expect(drawer).to_contain_text("Drawer content")
+    expect(drawer).to_have_css("background-color", "rgb(255, 0, 0)")
+
+
 def test_page_inline_open_temporary_sidebar_stays_in_page(page):
     pg = Page(
         main=[pn.pane.Markdown("# Main")],

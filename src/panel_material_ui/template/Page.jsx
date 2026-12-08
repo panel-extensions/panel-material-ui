@@ -16,7 +16,7 @@ import KeyboardDoubleArrowRightIcon from "@mui/icons-material/KeyboardDoubleArro
 import Tooltip from "@mui/material/Tooltip";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import {styled, useTheme} from "@mui/material/styles";
-import {apply_flex, dark_mode, setup_global_styles, render_icon_text} from "./utils"
+import {apply_flex, dark_mode, overlay_container, setup_global_styles, render_icon_text} from "./utils"
 
 const PAGE_ROOT_SX = {display: "flex", width: "100vw", height: "100vh", overflow: "hidden"}
 // Inline pages size to their host (or content) and become the containing block
@@ -212,12 +212,13 @@ export function render({model, view}) {
     setFullscreen(is_fullscreen(view))
     setMounted(true)
   }, [])
-  // An inline page is part of a larger document (notebook, docs), so its
-  // temporary drawers must not pull focus or keep it from the rest of it.
+  // Temporary drawers are mounted inside the root, so the page's sx styles
+  // them too. An inline page is part of a larger document (notebook, docs), so
+  // its temporary drawers must not pull focus or keep it from the rest of it.
   const modalProps = React.useMemo(() => (
-    fullscreen ? undefined : {container: root, disableAutoFocus: true, disableEnforceFocus: true}
+    fullscreen ? {container: overlay_container(root)} : {container: root, disableAutoFocus: true, disableEnforceFocus: true}
   ), [fullscreen, root])
-  const portal_ready = mounted && (fullscreen || root != null)
+  const portal_ready = mounted && root != null
   const backdropProps = fullscreen ? undefined : {sx: INLINE_MODAL_SX}
 
   // Below the sm breakpoint the rail moves into the sidebar drawer.
