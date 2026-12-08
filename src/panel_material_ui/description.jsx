@@ -8,6 +8,10 @@ import {render_icon_text, overlay_container} from "./utils"
 // Reserve the icon and its margin in outlined-input notches, which only accept text.
 export const DESCRIPTION_LABEL_SPACER = "\u00A0\u00A0\u00A0\u00A0\u00A0"
 
+// An input label that has not shrunk yet ignores the pointer, which would
+// keep the icon from opening the tooltip until the widget has a value.
+const DESCRIPTION_ICON_SX = {ml: "0.5em", fontSize: "0.9em", pointerEvents: "auto"}
+
 export function render_description({model, el, view}) {
   const theme = useTheme()
   const [description] =  model.useState("description")
@@ -29,7 +33,7 @@ export function render_description({model, el, view}) {
           onMouseLeave={() => setOpen(false)}
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
-          sx={{ml: "0.5em", fontSize: "0.9em"}}
+          sx={DESCRIPTION_ICON_SX}
         />
         <CacheProvider value={cache}>
           <ThemeProvider theme={theme}>
@@ -65,7 +69,7 @@ export function render_description({model, el, view}) {
       }}
       sx={{zIndex: 5000}}
     >
-      <InfoOutlinedIcon sx={{ml: "0.5em", fontSize: "0.9em"}}/>
+      <InfoOutlinedIcon sx={DESCRIPTION_ICON_SX}/>
     </Tooltip>
   )
 }

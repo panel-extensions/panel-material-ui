@@ -1326,6 +1326,16 @@ function base_theme_config(props, dark_theme) {
           },
         },
       },
+      MuiFormHelperText: {
+        styleOverrides: {
+          root: {whiteSpace: "pre-line"},
+        },
+      },
+      MuiTooltip: {
+        styleOverrides: {
+          tooltip: {whiteSpace: "pre-line"},
+        },
+      },
       MuiOutlinedInput: {
         styleOverrides: {
           root: {
