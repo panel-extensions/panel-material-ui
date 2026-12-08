@@ -9,6 +9,7 @@ from panel.io.state import state
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
+from panel_material_ui.layout import FlexBox
 from panel_material_ui.template import Page
 from panel_material_ui.widgets import Button
 
@@ -922,3 +923,32 @@ def test_page_sidebar_open_state_kept_off_phones(page, variant):
 
     expect(page.locator(".MuiDrawer-paper.sidebar")).to_contain_text("Filters")
     assert pg.sidebar_open
+
+
+@pytest.mark.parametrize('flex_wrap', ['wrap', 'nowrap'])
+def test_page_nested_column_flexbox_stacks_vertically(page, flex_wrap):
+    pg = Page(
+        main=[
+            FlexBox(
+                FlexBox("# Row1", flex_direction="column"),
+                FlexBox("# Row2", "# Row3", flex_direction="column"),
+                flex_direction="column",
+                flex_wrap=flex_wrap,
+                css_classes=["outer"],
+            )
+        ],
+        title="Page",
+    )
+    serve_component(page, pg)
+
+    outer = page.locator(".outer .MuiBox-root").first
+    expect(outer).to_have_css("flex-direction", "column")
+
+    rows = [page.locator("h1", has_text=f"Row{i}") for i in (1, 2, 3)]
+    for row in rows:
+        expect(row).to_be_visible()
+    row1, row2, row3 = (row.bounding_box() for row in rows)
+    assert row1['x'] == row2['x'] == row3['x']
+    assert row1['y'] + row1['height'] <= row2['y'] < row3['y']
+    # Nested columns keep their content height instead of splitting main's height
+    assert row2['y'] - row1['y'] < 2 * row1['height']
