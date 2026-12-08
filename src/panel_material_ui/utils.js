@@ -944,7 +944,10 @@ function apply_bokeh_theme(model, theme, dark, font_family, custom_theme={}, sta
     model_props.theme = dark ? "dark" : "default"
   } else if (model_type.endsWith("AcePlot")) {
     const view = Bokeh.index.find_one_by_id(model.id)
-    model_props.theme = dark ? "github_dark" : "github_light_default"
+    // The 'panel' Ace theme follows the --code-* variables and the color scheme by itself.
+    if (model.theme !== "panel") {
+      model_props.theme = dark ? "github_dark" : "github_light_default"
+    }
     model.stylesheets = themed_stylesheets(model, "pmui-ace", `
       :host {
         --border-color: rgba(${theme.palette.common.onBackgroundChannel} / 0.23);

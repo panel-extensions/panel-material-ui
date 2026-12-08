@@ -1,9 +1,11 @@
+import re
+
 import pytest
 
 pytest.importorskip('playwright')
 
 import panel as pn
-from panel.tests.util import serve_component
+from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
 from panel_material_ui.layout import Column
@@ -142,3 +144,23 @@ def test_default_code_colors_are_unchanged(page, theme_config):
     toggle_theme(page)
     expect(page.locator('.mui-dark').first).to_be_attached()
     expect_code_colors(page, palette)
+
+
+def expect_ace_theme_panel(page):
+    ace = page.locator('.ace_editor')
+    # pmui sets --border-color on the editor host in the same step in which it picks the Ace theme
+    wait_until(lambda: '0.23' in ace.evaluate("el => getComputedStyle(el).getPropertyValue('--border-color')"), page)
+    assert 'ace-panel' in ace.get_attribute('class').split()
+
+
+def test_code_editor_code_theme_survives_mode_toggle(page):
+    from panel.models.enums import ace_themes
+    if 'panel' not in ace_themes:
+        pytest.skip('Panel does not provide the panel Ace theme')
+    editor = pn.widgets.CodeEditor(value='import os', language='python', code_theme='github')
+    serve_component(page, Page(main=[editor]))
+
+    expect_ace_theme_panel(page)
+    toggle_theme(page)
+    expect(page.locator('.mui-dark').first).to_be_attached()
+    expect_ace_theme_panel(page)
