@@ -9,6 +9,7 @@ pytest.importorskip('playwright')
 
 import panel as pn
 import param
+from packaging.version import Version
 from panel.io.compile import generate_index
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
@@ -184,6 +185,10 @@ def test_every_shared_name_exists_at_runtime(page):
     assert missing == []
 
 
+@pytest.mark.skipif(
+    Version(pn.__version__) < Version('1.12.0b0'),
+    reason='Panel resolves the shims against the loaded page since 1.12 (holoviz/panel#9209)'
+)
 @pytest.mark.parametrize('start, target', [
     ('/admin/users', '/data'),
     ('/data', '/admin/users'),
