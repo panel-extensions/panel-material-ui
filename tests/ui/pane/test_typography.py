@@ -30,3 +30,22 @@ def test_typography_heading_size_theme_override(page):
     serve_component(page, typo)
 
     expect(page.locator(".MuiTypography-h4")).to_have_css("font-size", "34px")
+
+
+@pytest.mark.parametrize("color, expected", [
+    ("#9c27b0", "rgb(156, 39, 176)"),
+    ("rgb(0, 128, 0)", "rgb(0, 128, 0)"),
+    ("tomato", "rgb(255, 99, 71)"),
+])
+def test_typography_css_color(page, color, expected):
+    serve_component(page, Typography("Colored", color=color))
+
+    expect(page.locator(".MuiTypography-root")).to_have_css("color", expected)
+
+
+def test_typography_theme_color(page):
+    typo = Typography("Colored", color="error", theme_config={"palette": {"error": {"main": "#9c27b0"}}})
+
+    serve_component(page, typo)
+
+    expect(page.locator(".MuiTypography-root")).to_have_css("color", "rgb(156, 39, 176)")
