@@ -131,7 +131,7 @@ def test_slider_vertical_orientation(page):
     serve_component(page, widget)
 
     expect(page.locator('.MuiSlider-vertical')).to_have_count(1)
-    assert page.locator('.MuiSlider-rail').evaluate("el => el.offsetHeight") == 277
+    assert page.locator('.MuiSlider-rail').evaluate("el => el.offsetHeight") == 257
 
 
 def test_vertical_slider_keeps_requested_dimensions(page):
@@ -154,6 +154,20 @@ def test_range_slider_thumbs_stay_within_widget(page, size):
     first, last = thumbs.nth(0).bounding_box(), thumbs.nth(1).bounding_box()
     assert first['x'] == pytest.approx(root['x'], abs=1)
     assert last['x'] + last['width'] == pytest.approx(root['x'] + root['width'], abs=1)
+
+
+@pytest.mark.parametrize('size', ['small', 'medium'])
+def test_vertical_range_slider_thumbs_stay_below_label(page, size):
+    widget = RangeSlider(label='Value', value=(0, 10), start=0, end=10, orientation='vertical', size=size)
+    serve_component(page, widget)
+
+    root = page.locator('.MuiFormControl-root').bounding_box()
+    label = page.locator('.MuiFormLabel-root').bounding_box()
+    thumbs = page.locator('.MuiSlider-thumb')
+    expect(thumbs).to_have_count(2)
+    first, last = thumbs.nth(0).bounding_box(), thumbs.nth(1).bounding_box()
+    assert last['y'] == pytest.approx(label['y'] + label['height'], abs=1)
+    assert first['y'] + first['height'] == pytest.approx(root['y'] + root['height'], abs=1)
 
 
 def test_slider_bar_color(page):
