@@ -331,9 +331,12 @@
 }
 
 /* tickCross formatter in theme colours */
+/* Tabulator 6.7 (Panel 1.12) colours them through classes, earlier versions through fill attributes */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-cell .tabulator-tick,
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-cell svg path[fill="#2DC214"] {
   fill: var(--pmui-success);
 }
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-cell .tabulator-cross,
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-cell svg path[fill="#CE1515"] {
   fill: var(--pmui-text-disabled);
 }
