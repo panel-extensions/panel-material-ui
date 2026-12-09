@@ -71,7 +71,7 @@ Libraries you add to the `_importmap` yourself, for example from esm.sh, are ins
 The component renders from its bundle once the file exists. With `--dev` (autoreload) it renders from its source, so edits show up without recompiling.
 
 ```{note}
-`panel compile` leaves the shared libraries out of the bundle from Panel 1.11.3, which supports `_esm_externals`. With older versions, run esbuild yourself on the output of `ThemedCard._render_esm('compiling')`, passing `--external:<module>` for each entry of `ThemedCard._esm_externals` (`--external:<module>*` for entries ending in `/`).
+`panel compile` leaves the shared libraries out of the bundle from Panel 1.12, which supports `_esm_externals`. With older versions, run esbuild yourself on the output of `ThemedCard._render_esm('compiling')`, passing `--external:<module>` for each entry of `ThemedCard._esm_externals` (`--external:<module>*` for entries ending in `/`).
 ```
 
 ## Shared libraries
