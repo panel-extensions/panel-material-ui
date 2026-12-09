@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import typing as t
 from collections.abc import Callable
 from functools import partial
@@ -12,6 +13,8 @@ from panel.viewable import Child, Children, Viewable
 
 from ..base import ThemedTransform
 from .base import MaterialPaneBase
+
+log = logging.getLogger(__name__)
 
 #: The cell kinds a column can have; see :class:`Table` for the value each one takes.
 KINDS = (
@@ -49,6 +52,63 @@ LOCALE_TEXT = {
     "next_page": "Go to next page",
     "last_page": "Go to last page",
 }
+
+
+def _js_string(value: t.Any) -> str:
+    """*value* as JavaScript's String() writes it, which is how the browser names a row."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _as_list(value: t.Any) -> list:
+    if value is None or (isinstance(value, str) and not value):
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def _row_actions(row: dict, columns: list[dict]) -> set[str]:
+    """The actions the menu items, buttons and links of *row* offer, leaving out disabled ones."""
+    actions = set()
+    for column in columns:
+        kind = column.get("kind") or "text"
+        value = row.get(column.get("key"))
+        if kind == "actions":
+            for item in _as_list(value):
+                if isinstance(item, dict) and not item.get("disabled"):
+                    action = item.get("action")
+                    actions.add(_js_string(item.get("label") if action is None else action))
+        elif kind == "button" and value:
+            spec = value if isinstance(value, dict) else {"icon": value}
+            if not spec.get("disabled"):
+                action = spec.get("action")
+                actions.add(_js_string(spec.get("icon") if action is None else action))
+        elif kind == "link":
+            action = value.get("action") if isinstance(value, dict) else None
+            actions.add(_js_string(column.get("key") if action is None else action))
+    return actions
+
+
+def _valid_edit(row: dict, columns: list[dict], key: t.Any, value: t.Any) -> bool:
+    """Whether *row* has an enabled switch or tags cell at *key* that can take *value*."""
+    for column in columns:
+        if column.get("key") != key:
+            continue
+        kind = column.get("kind") or "text"
+        cell = row.get(key)
+        if kind == "switch" and cell is not None:
+            spec = cell if isinstance(cell, dict) else {"value": cell}
+            return not spec.get("disabled") and isinstance(value, bool)
+        if kind == "tags":
+            spec = cell if isinstance(cell, dict) else {}
+            options = _as_list(spec.get("options"))
+            return (
+                not spec.get("disabled") and isinstance(value, list) and
+                all(isinstance(tag, str) or tag in options for tag in value)
+            )
+    return False
 
 
 def _as_frame(value: t.Any) -> t.Any:
@@ -162,7 +222,11 @@ class Table(MaterialPaneBase, PaneBase):
     travel to the browser once. Typing in the search box, sorting and paging
     don't make a round trip; Python hears only about actions: a menu item, a button, a
     switch or tags edit, a row click and the selection. Editing cells in
-    place is also ``Tabulator``'s job.
+    place is also ``Tabulator``'s job. Each of these is checked against the
+    current rows and columns: a callback only hears of an action a row
+    offers and that is not disabled, of an edit to an enabled switch or tags
+    cell, of a click when ``clickable``, and the selection only holds rows
+    that exist and can be selected.
 
     Each column is a dict with a ``key`` into the rows, a ``label``, a
     ``width`` (``"64px"`` or a share of what is left, ``"2fr"``), an optional
@@ -317,15 +381,21 @@ class Table(MaterialPaneBase, PaneBase):
         self._action_callbacks: list[Callable[[str, str], t.Any]] = []
         self._click_callbacks: list[Callable[[str], t.Any]] = []
         self._edit_callbacks: list[Callable[[str, str, t.Any], t.Any]] = []
+        self._frame_rows: list[dict] | None = None
         self._update_slots()
         self.param.watch(self._update_slots, ["object"])
+        self.param.watch(self._clear_frame_rows, ["object", "row_key", "show_index"])
 
     @classmethod
     def applies(cls, obj: t.Any) -> float | bool | None:
         # Below Panel's DataFrame (0.3) and JSON (0.1) panes, so pn.panel
-        # keeps choosing those; Table is picked when asked for.
-        if _as_frame(obj) is not None:
-            return 0.29
+        # keeps choosing those; Table is picked when asked for. A lazy frame
+        # is a query, which pn.panel must not run and send whole: None
+        # leaves it to other panes, while Table(lazy) still accepts it.
+        frame = _as_frame(obj)
+        if frame is not None:
+            import narwhals.stable.v2 as nw
+            return None if isinstance(frame, nw.LazyFrame) else 0.29
         if isinstance(obj, list) and all(isinstance(row, dict) for row in obj):
             return 0.09
         return False
@@ -348,6 +418,41 @@ class Table(MaterialPaneBase, PaneBase):
     def _update_slots(self, *events):
         rows = self.object if isinstance(self.object, list) else []
         self._slots = [rows[i][key] for i, key in self._slot_cells(rows)]
+
+    def _clear_frame_rows(self, *events):
+        self._frame_rows = None
+
+    def _rows(self) -> dict[str, dict]:
+        """The rows by the id the browser knows them by."""
+        if _as_frame(self.object) is not None:
+            if self._frame_rows is None:
+                df, ids = _frame_table(self.object, self.show_index)
+                self._frame_rows = _frame_records(df, ids, self.row_key)
+            rows = self._frame_rows
+        else:
+            rows = self.object or []
+        keyed = {}
+        for i, row in enumerate(rows):
+            key = _json_value(row.get(self.row_key))
+            keyed.setdefault(str(i) if key is None else _js_string(key), row)
+        return keyed
+
+    def _process_property_change(self, msg):
+        msg = super()._process_property_change(msg)
+        if "selection" in msg:
+            selection = msg["selection"]
+            if not isinstance(selection, list):
+                del msg["selection"]
+                return msg
+            # Without checkboxes the browser may only drop rows from the selection.
+            allowed = set(self._rows())
+            if not self.selectable:
+                allowed &= {_js_string(key) for key in self.selection}
+            kept = [key for key in selection if isinstance(key, str) and key in allowed]
+            if len(kept) != len(selection):
+                log.debug("Table ignored unknown or unselectable rows in %r", selection)
+            msg["selection"] = kept
+        return msg
 
     def _process_param_change(self, params):
         changed = {"object", "columns", "row_key", "show_index"} & set(params)
@@ -424,18 +529,34 @@ class Table(MaterialPaneBase, PaneBase):
         self._send_msg({"type": "reset"})
 
     def _handle_msg(self, msg: t.Any):
-        if not isinstance(msg, dict):
+        # The browser only sends what the rows offer, but a message can be
+        # crafted, so each one is checked against the current rows and
+        # columns before a callback sees it.
+        if not isinstance(msg, dict) or msg.get("type") not in ("action", "click", "edit"):
             return
-        row = str(msg.get("row", ""))
-        kind = msg.get("type")
+        kind = msg["type"]
+        row = _js_string(msg.get("row", ""))
+        record = self._rows().get(row)
+        if record is None:
+            log.debug("Table ignored a %s message for unknown row %r", kind, row)
+            return
         if kind == "action":
-            calls = [partial(cb, row, str(msg.get("action", ""))) for cb in self._action_callbacks]
+            action = _js_string(msg.get("action", ""))
+            if action not in _row_actions(record, self.columns):
+                log.debug("Table ignored action %r, which row %r does not offer", action, row)
+                return
+            calls = [partial(cb, row, action) for cb in self._action_callbacks]
         elif kind == "click":
+            if not self.clickable:
+                log.debug("Table ignored a click on row %r as it is not clickable", row)
+                return
             calls = [partial(cb, row) for cb in self._click_callbacks]
-        elif kind == "edit":
-            calls = [partial(cb, row, str(msg.get("key", "")), msg.get("value")) for cb in self._edit_callbacks]
         else:
-            return
+            key, value = msg.get("key"), msg.get("value")
+            if not _valid_edit(record, self.columns, key, value):
+                log.debug("Table ignored an edit of %r on row %r", key, row)
+                return
+            calls = [partial(cb, row, str(key), value) for cb in self._edit_callbacks]
         for call in calls:
             state.execute(call, schedule=False)
 

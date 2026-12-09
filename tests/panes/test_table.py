@@ -9,9 +9,41 @@ from panel_material_ui.pane import Table
 from panel_material_ui.pane.table import KINDS, LOCALE_TEXT
 
 
+ROWS = [
+    {
+        "id": "a",
+        "name": {"text": "A", "action": "open"},
+        "on": True,
+        "tags": {"value": ["x"]},
+        "go": {"icon": "launch", "action": "go"},
+        "menu": [
+            {"label": "Rename", "action": "rename"},
+            {"label": "Copy"},
+            {"label": "Remove", "action": "remove", "disabled": True},
+        ],
+    },
+    {
+        "id": "b",
+        "name": "B",
+        "on": {"value": False, "disabled": True},
+        "tags": {"value": [], "disabled": True},
+        "go": {"icon": "launch", "action": "go", "disabled": True},
+        "menu": [],
+    },
+]
+
+COLUMNS = [
+    {"key": "name", "label": "Name", "kind": "link"},
+    {"key": "on", "label": "On", "kind": "switch"},
+    {"key": "tags", "label": "Tags", "kind": "tags"},
+    {"key": "go", "label": "", "kind": "button"},
+    {"key": "menu", "label": "", "kind": "actions"},
+]
+
+
 @pytest.fixture
 def table():
-    table = Table([{"id": "a", "name": "A"}], columns=[{"key": "name", "label": "Name"}])
+    table = Table(ROWS, columns=COLUMNS, clickable=True, selectable=True)
     events = []
     table.on_action(lambda row, action: events.append(("action", row, action)))
     table.on_click(lambda row: events.append(("click", row)))
@@ -42,16 +74,19 @@ def test_unknown_messages_are_ignored(table):
     assert events == []
 
 
-def test_a_row_id_reaches_python_as_text(table):
-    table, events = table
+def test_a_row_id_reaches_python_as_text():
+    table = Table([{"id": 3}, {"id": 1.0}, {"id": True}, {"name": "no id"}], clickable=True)
+    events = []
+    table.on_click(events.append)
 
-    table._handle_msg({"type": "click", "row": 3})
+    for row in (3, "3", "1", "true", "3"):
+        table._handle_msg({"type": "click", "row": row})
 
-    assert events == [("click", "3")]
+    assert events == ["3", "3", "1", "true", "3"]
 
 
 async def test_a_callback_may_be_a_coroutine_function():
-    table = Table()
+    table = Table([{"id": "a"}], clickable=True)
     events = []
 
     async def on_click(row):
@@ -62,6 +97,166 @@ async def test_a_callback_may_be_a_coroutine_function():
     await asyncio.sleep(0.05)
 
     assert events == ["a"]
+
+
+def test_the_actions_a_row_offers_reach_python(table):
+    table, events = table
+
+    for action in ("open", "go", "rename", "Copy"):
+        table._handle_msg({"type": "action", "row": "a", "action": action})
+
+    assert events == [("action", "a", a) for a in ("open", "go", "rename", "Copy")]
+
+
+@pytest.mark.parametrize("row, action", [
+    ("a", "remove"),
+    ("a", "drop_all"),
+    ("a", "launch"),
+    ("b", "go"),
+    ("b", "rename"),
+    ("zzz", "open"),
+    ("zzz", "drop_all"),
+])
+def test_an_action_a_row_does_not_offer_is_ignored(table, row, action):
+    table, events = table
+
+    table._handle_msg({"type": "action", "row": row, "action": action})
+
+    assert events == []
+
+
+def test_a_link_without_an_action_is_named_by_its_column():
+    table = Table([{"id": "a", "name": "A"}], columns=[{"key": "name", "label": "Name", "kind": "link"}])
+    events = []
+    table.on_action(lambda row, action: events.append(action))
+
+    table._handle_msg({"type": "action", "row": "a", "action": "name"})
+    table._handle_msg({"type": "action", "row": "a", "action": "other"})
+
+    assert events == ["name"]
+
+
+def test_without_columns_no_action_or_edit_is_accepted():
+    table = Table([{"id": "a", "menu": [{"label": "Remove", "action": "remove"}], "on": True}])
+    events = []
+    table.on_action(lambda row, action: events.append(action))
+    table.on_edit(lambda row, key, value: events.append(key))
+
+    table._handle_msg({"type": "action", "row": "a", "action": "remove"})
+    table._handle_msg({"type": "edit", "row": "a", "key": "on", "value": False})
+
+    assert events == []
+
+
+def test_a_click_needs_clickable(table):
+    table, events = table
+    table.clickable = False
+
+    table._handle_msg({"type": "click", "row": "a"})
+
+    assert events == []
+
+
+def test_a_click_on_an_unknown_row_is_ignored(table):
+    table, events = table
+
+    table._handle_msg({"type": "click", "row": "zzz"})
+
+    assert events == []
+
+
+def test_tags_edits_reach_python(table):
+    table, events = table
+
+    table._handle_msg({"type": "edit", "row": "a", "key": "tags", "value": ["x", "new"]})
+
+    assert events == [("edit", "a", "tags", ["x", "new"])]
+
+
+@pytest.mark.parametrize("row, key, value", [
+    ("a", "on", "yes"),
+    ("a", "on", 1),
+    ("a", "on", {"x": 1}),
+    ("b", "on", True),
+    ("a", "tags", "x"),
+    ("a", "tags", [{"x": 1}]),
+    ("b", "tags", ["x"]),
+    ("a", "name", "renamed"),
+    ("a", "ok", {"x": 1}),
+    ("a", "menu", []),
+    ("zzz", "on", True),
+])
+def test_an_edit_a_cell_does_not_allow_is_ignored(table, row, key, value):
+    table, events = table
+
+    table._handle_msg({"type": "edit", "row": row, "key": key, "value": value})
+
+    assert events == []
+
+
+def test_the_selection_only_holds_rows_that_exist(table):
+    table, _ = table
+
+    table._process_events({"selection": ["a", "nope", 3]})
+
+    assert table.selection == ["a"]
+
+
+def test_the_selection_can_only_shrink_when_rows_are_not_selectable(table):
+    table, _ = table
+    table.param.update(selectable=False, selection=["a"])
+
+    table._process_events({"selection": ["a", "b"]})
+    assert table.selection == ["a"]
+
+    table._process_events({"selection": []})
+    assert table.selection == []
+
+
+def test_a_selection_that_is_not_a_list_is_ignored(table):
+    table, _ = table
+    table.selection = ["a"]
+
+    table._process_events({"selection": "b"})
+
+    assert table.selection == ["a"]
+
+
+def test_messages_are_checked_against_a_dataframe_by_its_index():
+    df = pd.DataFrame({"on": [True, False]}, index=["x", "y"])
+    table = Table(df, columns=[{"key": "on", "label": "On", "kind": "switch"}], selectable=True)
+    events = []
+    table.on_edit(lambda row, key, value: events.append((row, key, value)))
+
+    table._handle_msg({"type": "edit", "row": "y", "key": "on", "value": True})
+    table._handle_msg({"type": "edit", "row": "0", "key": "on", "value": True})
+    table._process_events({"selection": ["x", "0"]})
+
+    assert events == [("y", "on", True)]
+    assert table.selection == ["x"]
+
+
+def test_messages_are_checked_against_the_current_rows(table):
+    table, events = table
+    table.object = [{"id": "c", "name": "C"}]
+
+    table._handle_msg({"type": "click", "row": "a"})
+    table._handle_msg({"type": "click", "row": "c"})
+
+    assert events == [("click", "c")]
+
+
+def test_the_rows_of_a_frame_are_read_again_when_it_changes():
+    table = Table(pd.DataFrame({"id": ["a"]}), clickable=True)
+    events = []
+    table.on_click(events.append)
+
+    table._handle_msg({"type": "click", "row": "a"})
+    table.object = pd.DataFrame({"id": ["b"]})
+    table._handle_msg({"type": "click", "row": "a"})
+    table._handle_msg({"type": "click", "row": "b"})
+
+    assert events == ["a", "b"]
 
 
 def test_it_stretches_and_has_no_margin_by_default():
@@ -315,19 +510,46 @@ def test_missing_pandas_dates_are_null():
     assert rows[0]["t"].startswith("2020-01-01") and rows[1]["t"] is None
 
 
-def test_it_applies_to_every_frame_narwhals_takes_below_panels_dataframe_pane():
+def test_it_applies_to_every_eager_frame_narwhals_takes_below_panels_dataframe_pane():
     pl = pytest.importorskip("polars")
     pa = pytest.importorskip("pyarrow")
     frames = [
         pd.DataFrame({"a": [1]}),
         pd.Series([1]),
         pl.DataFrame({"a": [1]}),
-        pl.LazyFrame({"a": [1]}),
+        pl.Series([1]),
         pa.table({"a": [1]}),
+        pa.chunked_array([[1]]),
     ]
 
     assert [Table.applies(f) for f in frames] == [0.29] * len(frames)
     assert type(pn.panel(pl.DataFrame({"a": [1]}))) is pn.pane.DataFrame
+
+
+def test_pn_panel_does_not_pick_it_for_a_polars_lazy_frame():
+    pl = pytest.importorskip("polars")
+    lazy = pl.LazyFrame({"a": [1]})
+
+    assert Table.applies(lazy) is None
+    assert type(pn.panel(lazy)) is pn.pane.HTML
+
+
+@pytest.mark.filterwarnings("ignore:`duckdb.typing` is deprecated:DeprecationWarning")
+def test_pn_panel_does_not_pick_it_for_a_duckdb_relation():
+    duckdb = pytest.importorskip("duckdb")
+    relation = duckdb.sql("select 1 as a")
+
+    assert Table.applies(relation) is None
+    assert type(pn.panel(relation)) is pn.pane.Str
+
+
+@pytest.mark.filterwarnings("ignore:`duckdb.typing` is deprecated:DeprecationWarning")
+def test_a_duckdb_relation_is_collected_on_request():
+    duckdb = pytest.importorskip("duckdb")
+
+    props = _props(Table(duckdb.sql("select 1 as a")))
+
+    assert props["object"] == [{"a": 1, "id": "0"}]
 
 
 def _serializable(props):
