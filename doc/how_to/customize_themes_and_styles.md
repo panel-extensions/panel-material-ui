@@ -189,6 +189,39 @@ Card(
 
 Here, the child `Button` automatically inherits the parent's primary color. We recommend styling your top-level container (e.g., `Page`, `Container`, or `Row`) so the theme cascades throughout your app.
 
+### Code Themes
+
+The `"code"` key sets the colors of highlighted code, e.g. code blocks in a `Markdown` pane. It accepts one of Panel's code themes (`"default"`, `"github"`, `"gruvbox"`, `"paraiso"`, `"solarized"` or `"stata"`), the name of any Pygments style, or a `(light, dark)` tuple of them. A named code theme has a light and a dark palette and follows the dark mode toggle:
+
+```python
+import panel as pn
+from panel_material_ui import Page
+
+code = pn.pane.Markdown("```python\nimport panel as pn\npn.extension()\n```")
+
+Page(main=[code], theme_config={"code": "solarized"}).servable()
+```
+
+Pass a tuple to pick the light and the dark style yourself, or set `"code"` in the mode-specific halves:
+
+```python
+Page(main=[code], theme_config={"code": ("friendly", "monokai")})
+Page(main=[code], theme_config={"light": {"code": "github"}, "dark": {"code": "monokai"}})
+```
+
+Like the rest of the `theme_config`, the code theme applies to all children and a nested component can set its own. A `Markdown` pane's own `code_theme` takes precedence over the `theme_config`:
+
+```python
+Page(
+    main=[code, pn.pane.Markdown("```python\nx = 1\n```", code_theme="monokai")],
+    theme_config={"code": "solarized"},
+)
+```
+
+:::{note}
+The `"code"` key requires a version of Panel that supports code themes. Older versions of Panel warn and ignore it.
+:::
+
 ### Comparison: `sx` vs `theme_config`
 
 Both approaches can achieve the same visual result, but serve different purposes:

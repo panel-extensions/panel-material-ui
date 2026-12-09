@@ -68,7 +68,13 @@ from ._watcher import (
     get_bundle_watcher,
     in_site_packages,
 )
-from .theme import PANEL_DESIGN_HOOKS, THEME_MANAGED_VAR, MaterialDesign
+from .theme import (
+    PANEL_DESIGN_HOOKS,
+    THEME_MANAGED_VAR,
+    MaterialDesign,
+    ThemeConfig,
+    resolve_code_theme,
+)
 
 try:
     from panel.io.resources import notebook_extension_url
@@ -454,9 +460,11 @@ class MaterialComponent(ReactComponent):
         Properties set by a custom Bokeh document theme, which the browser-side
         plot theming leaves alone; only populated on root models.""")
 
-    theme_config = param.Dict(default=None, nested_refs=True, doc="""
+    theme_config = ThemeConfig(default=None, nested_refs=True, doc="""
         Options to configure the ThemeProvider.
-        See https://mui.com/material-ui/customization/theme-overview/ for more information.""")
+        See https://mui.com/material-ui/customization/theme-overview/ for more information.
+        The 'code' key sets the code theme of highlighted code, the name of
+        a Panel code theme or Pygments style or a (light, dark) tuple of them.""")
 
     sx = param.Dict(default=None, doc="""
         A dictionary of CSS styles to apply to the component.
@@ -699,6 +707,8 @@ class MaterialComponent(ReactComponent):
         if 'color' in params:
             color = params['color']
             params['color'] = COLOR_ALIASES.get(color, color)
+        if params.get('theme_config'):
+            params['theme_config'] = resolve_code_theme(params['theme_config'])
         return super()._process_param_change(params)
 
     def _set_on_model(self, msg: Mapping[str, t.Any], root: Model, model: Model) -> list[str]:
