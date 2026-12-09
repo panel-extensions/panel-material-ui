@@ -78,8 +78,12 @@ def on_action(name, action):
         refresh()
     status.object = f"{action}: {name}"
 
+EDITABLE = {"shared"}
+
 def on_edit(name, key, value):
-    if key == "shared" and not SOURCES[name]["ok"]:
+    if key not in EDITABLE:
+        return
+    if not SOURCES[name]["ok"]:
         status.object = f"Fix {name} before sharing it."
         table.reset_edits()
         return
@@ -93,6 +97,8 @@ pn.Column(table, status)
 ```
 
 A switch moves as soon as it is clicked. When the callback refuses the change and the rows stay the same, `reset_edits()` puts the switch back.
+
+The table checks every message from the browser against the current rows and columns before a callback sees it: the row must exist, an action must be one of that row's enabled menu items, buttons or links, and an edit must be a `True` or `False` for an enabled switch or a list of tags for an enabled tags cell. A crafted message can still name any row and any of those, so write the callbacks as you would any handler of user input: `on_edit` above only writes the keys it knows to be editable rather than whatever key arrives.
 
 ## Bulk actions on a selection
 
@@ -116,7 +122,7 @@ table.param.update(selectable=True, toolbar=remove)
 table
 ```
 
-A search drops the rows it hides from the selection, so a bulk action never reaches a row the user can't see.
+The selection only ever holds the ids of rows in the table, and in the browser a search drops the rows it hides from it, so a bulk action normally reaches only the rows the user can see. Which rows a search hides is decided in the browser, though, so if a user must not act on some rows, leave them out of the table or check them in the callback.
 
 ## Translate the table
 
