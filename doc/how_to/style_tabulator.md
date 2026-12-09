@@ -80,4 +80,4 @@ pn.widgets.Tabulator(df, stylesheets=[':host { --pmui-row-height: 36px; --pmui-c
 - Numeric columns read best with `header_align` set to `'right'` for those columns, so the header lines up with the numbers.
 - Clicking a row selects it, as in Panel; use `selectable=False` or `selectable='checkbox'` for a table that only selects through checkboxes.
 - Below 600 px of viewport width cells get 8 px of horizontal padding, and a pager narrower than 600 px hides "first" and "last".
-- Changing `theme` on a table that is already displayed drops the Material stylesheets until the page is reloaded, a Panel limitation.
+- Before Panel 1.12, changing `theme` on a table that is already displayed drops the Material stylesheets until the page is reloaded.

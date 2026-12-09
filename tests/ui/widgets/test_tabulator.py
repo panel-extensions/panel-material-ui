@@ -7,6 +7,7 @@ pytest.importorskip('playwright')
 pd = pytest.importorskip('pandas')
 
 import panel as pn
+from packaging.version import Version
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
@@ -290,7 +291,8 @@ def test_tabulator_example_sorters(page, dark):
     tab = serve(page, EXAMPLES['sorters'](), dark)
     assert_base(tab, colors(dark))
     sorted_col = tab.locator('.tabulator-col[tabulator-field="capacity_mw"]')
-    assert css(sorted_col.locator('.tabulator-arrow'), 'opacity') == '1'
+    # The arrow fades in.
+    wait_until(lambda: css(sorted_col.locator('.tabulator-arrow'), 'opacity') == '1', page)
     other = tab.locator('.tabulator-col[tabulator-field="project"] .tabulator-arrow')
     assert css(other, 'opacity') == '0'
     bar = tab.locator('.tabulator-cell[tabulator-field="share"] [data-max]').first
@@ -449,9 +451,11 @@ def test_tabulator_theme_survives_stylesheets_change(page):
     assert_themed(page)
 
 
-# Strict so that it fails once Panel keeps the stylesheets (holoviz/panel#9232);
-# then drop the marker and the caveat in doc/how_to/style_tabulator.md.
-@pytest.mark.xfail(reason='Panel drops design stylesheets when Tabulator.theme changes after render', strict=True)
+@pytest.mark.xfail(
+    Version(pn.__version__) < Version('1.12.0b0'),
+    reason='Panel drops design stylesheets when Tabulator.theme changes after render until 1.12 (holoviz/panel#9232)',
+    strict=True,
+)
 def test_tabulator_theme_survives_theme_change(page):
     table = pn.widgets.Tabulator(DF_SMALL)
     serve_component(page, pn.Column(table))
