@@ -431,7 +431,7 @@ class Table(MaterialPaneBase, PaneBase):
             rows = self._frame_rows
         else:
             rows = self.object or []
-        keyed = {}
+        keyed: dict[str, dict] = {}
         for i, row in enumerate(rows):
             key = _json_value(row.get(self.row_key))
             keyed.setdefault(str(i) if key is None else _js_string(key), row)
