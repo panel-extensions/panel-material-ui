@@ -291,7 +291,8 @@ def test_tabulator_example_sorters(page, dark):
     tab = serve(page, EXAMPLES['sorters'](), dark)
     assert_base(tab, colors(dark))
     sorted_col = tab.locator('.tabulator-col[tabulator-field="capacity_mw"]')
-    assert css(sorted_col.locator('.tabulator-arrow'), 'opacity') == '1'
+    # The arrow fades in.
+    wait_until(lambda: css(sorted_col.locator('.tabulator-arrow'), 'opacity') == '1', page)
     other = tab.locator('.tabulator-col[tabulator-field="project"] .tabulator-arrow')
     assert css(other, 'opacity') == '0'
     bar = tab.locator('.tabulator-cell[tabulator-field="share"] [data-max]').first
