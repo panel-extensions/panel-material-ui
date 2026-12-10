@@ -40,7 +40,9 @@ def _texts(chat):
 
 def _serve_busy(page, *queued):
     gate = Gate()
-    chat = ChatInterface(callback=gate.callback, when_busy="queue")
+    # The gate holds the callback open, so without this the placeholder
+    # message would appear after a second and be counted as a message.
+    chat = ChatInterface(callback=gate.callback, when_busy="queue", placeholder_threshold=0)
     serve_component(page, chat)
     textarea = page.locator("textarea").first
     textarea.fill("First")
