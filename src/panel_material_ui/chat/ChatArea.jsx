@@ -76,6 +76,18 @@ const mimeTypeIcons = {
   default: "insert_drive_file"
 };
 
+// Keyed by the Bokeh model so the history outlives re-renders of the view.
+const histories = new WeakMap()
+
+function getHistory(model) {
+  let history = histories.get(model)
+  if (history === undefined) {
+    history = {entries: [], index: null}
+    histories.set(model, history)
+  }
+  return history
+}
+
 const SpinningStopIcon = (props) => {
   return (
     <Box sx={{position: "relative", display: "inline-block", width: 40, height: 40}}>
@@ -220,6 +232,7 @@ export function render({model, view}) {
   const [isDragOver, setIsDragOver] = React.useState(false)
   const fileInputRef = React.useRef(null)
   const footer_objects = model.get_child("footer_objects")
+  const history = getHistory(view.model)
 
   // placeholder is a string-only DOM attribute, so icon tokens are stripped
   const placeholder_text = render_icon_text_as_string(placeholder)
@@ -331,6 +344,10 @@ export function render({model, view}) {
       )
     }
     const sent = value_input ?? ""
+    if (sent.trim() && sent !== history.entries.at(-1)) {
+      history.entries.push(sent)
+    }
+    history.index = null
     model.send_msg({type: "input", value: sent})
     await waitForRef(upload_ref)
     setFileData([])
@@ -338,6 +355,42 @@ export function render({model, view}) {
     // Only clear what was sent, text typed while waiting is the next message
     setValueInput((current) => (current ?? "").startsWith(sent) ? (current ?? "").slice(sent.length) : current)
     setProgress(undefined)
+  }
+
+  const recall = (index) => {
+    history.index = index
+    setValueInput(index === null ? "" : history.entries[index])
+  }
+
+  const navigateHistory = (event) => {
+    const up = event.key === "ArrowUp"
+    if (
+      (!up && event.key !== "ArrowDown") || event.nativeEvent.isComposing ||
+      event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
+    ) {
+      return
+    }
+    const {value, selectionStart, selectionEnd} = event.currentTarget
+    if (selectionStart !== selectionEnd) {
+      return
+    }
+    // Arrows move the caret between lines unless it is on the first or last line
+    if (up ? value.slice(0, selectionStart).includes("\n") : value.slice(selectionEnd).includes("\n")) {
+      return
+    }
+    const {entries} = history
+    const index = value === "" ? null : history.index
+    const unchanged = index !== null && value === entries[index]
+    if (up && value === "" && entries.length) {
+      recall(entries.length - 1)
+    } else if (up && unchanged && index > 0) {
+      recall(index - 1)
+    } else if (!up && unchanged) {
+      recall(index + 1 < entries.length ? index + 1 : null)
+    } else {
+      return
+    }
+    event.preventDefault()
   }
 
   const stop = () => {
@@ -602,6 +655,7 @@ export function render({model, view}) {
                 return object
               }),
               maxRows: max_rows,
+              onKeyDown: navigateHistory,
               placeholder: placeholder_text,
               ...props,
             }

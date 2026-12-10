@@ -94,3 +94,28 @@ def test_chat_interface_auto_scroll_on_new_message(page):
     last_msg = page.get_by_text("Echo: New message")
     expect(last_msg).to_be_attached(timeout=5000)
     expect(last_msg).to_be_visible(timeout=5000)
+
+
+def test_chat_interface_recalls_sent_messages(page):
+    def echo(contents, user, instance):
+        return f"Echo: {contents}"
+
+    chat = ChatInterface(callback=echo)
+    serve_component(page, chat)
+
+    textarea = page.locator("textarea").first
+    textarea.fill("Hello")
+    textarea.press("Enter")
+    wait_until(lambda: len(chat.objects) == 2, page)
+    textarea.fill("World")
+    page.get_by_role("button", name="Send message").click()
+    wait_until(lambda: len(chat.objects) == 4, page)
+    expect(textarea).to_be_focused(timeout=5000)
+
+    textarea.press("ArrowUp")
+    expect(textarea).to_have_value("World")
+    textarea.press("ArrowUp")
+    expect(textarea).to_have_value("Hello")
+    textarea.press("ArrowDown")
+    textarea.press("ArrowDown")
+    expect(textarea).to_have_value("")
