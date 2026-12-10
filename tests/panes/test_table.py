@@ -601,3 +601,14 @@ def test_a_pandas_index_with_duplicates_falls_back_to_positions():
     rows = _props(Table(df))["object"]
 
     assert [r["id"] for r in rows] == ["0", "1", "2"]
+
+
+@pytest.mark.parametrize("use_comm", [True, False])
+def test_table_keeps_its_data_frame_when_rendered_rows_come_back_from_the_model(document, comm, use_comm):
+    df = pd.DataFrame({"a": [1, 2]})
+    table = Table(df)
+    model = table.get_root(document, comm=comm if use_comm else None)
+
+    model.data.object = [{"a": 1}]
+
+    assert table.object is df

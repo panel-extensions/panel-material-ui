@@ -40,6 +40,14 @@ class MaterialPaneBase(MaterialComponent):
     def __init__(self, object=None, **params):
         super().__init__(object=object, **params)
 
+    @property
+    def _linked_properties(self) -> tuple[str, ...]:
+        # Like Panel's own panes, the object only flows to the browser. The
+        # model holds it rendered (Markdown as HTML, a DataFrame as records),
+        # so taking it back, e.g. when Panel replays a change of our own that
+        # was deferred by a held Document, would replace it with its rendering.
+        return tuple(p for p in super()._linked_properties if p != "object")
+
 
 class Typography(MaterialPaneBase, Markdown):
     """
