@@ -20,6 +20,15 @@ ICON_MAP = {
     "trash": "delete",
 }
 
+# Panel releases without ChatFeed.when_busy have no message queue.
+_HAS_QUEUE = "when_busy" in PnChatInterface.param
+
+
+def _attachments(value) -> list:
+    if isinstance(value, Column):
+        return [obj for obj in value.objects if not isinstance(obj, Markdown)]
+    return []
+
 
 class ChatInterface(ChatFeed, PnChatInterface):
     """
@@ -57,7 +66,13 @@ class ChatInterface(ChatFeed, PnChatInterface):
     def __init__(self, **params):
         self._widget = None
         self._send_watcher = None
+        self._editing = {}
         super().__init__(**params)
+        if _HAS_QUEUE:
+            self._widget._queue_callback = self._handle_queue_msg
+            self.param.watch(self._sync_queued, "queued")
+            self.param.watch(self._update_widget_disabled, ["disabled", "when_busy"])
+            self._update_widget_disabled()
         # Make the chat log fill available space in the Card's flex layout
         # and scroll when content overflows. Without this, the Feed grows
         # unbounded and pushes the input off-screen.
@@ -86,11 +101,49 @@ class ChatInterface(ChatFeed, PnChatInterface):
         else:
             self._widget.loading = True
 
+    def _init_queued_display(self):
+        # Queued messages are shown by the ChatAreaInput.
+        return None
+
+    def _update_widget_disabled(self, *events):
+        # The feed is disabled while its callback runs; unless that blocks
+        # sending, the input follows the state from before it started.
+        disabled = self.disabled
+        if self.when_busy != "block" and self._disabled_stack:
+            disabled = self._disabled_stack[-1]
+        self._widget.param.update(
+            disabled=disabled, send_while_loading=self.when_busy == "queue"
+        )
+
+    def _sync_queued(self, event):
+        self._widget.queued = [
+            {"id": entry.id, "text": entry.text, "attachments": len(_attachments(entry.value))}
+            for entry in self.queued
+        ]
+
+    def _handle_queue_msg(self, action: str, id: str) -> dict | None:
+        if action == "remove":
+            self.remove_queued(id)
+        elif action == "dequeue":
+            index = next((i for i, entry in enumerate(self.queued) if entry.id == id), None)
+            if index is None:
+                return {"type": "dequeued", "id": id, "state": "sent"}
+            self._editing[id] = (index, self.remove_queued(id))
+            return {"type": "dequeued", "id": id, "state": "editing"}
+        elif action == "restore" and id in self._editing:
+            index, entry = self._editing.pop(id)
+            self.queue(
+                entry.value, user=entry.user, avatar=entry.avatar, index=index,
+                trigger_post_hook=entry.trigger_post_hook, **entry.message_params
+            )
+        return None
+
     @param.depends("button_properties", watch=True)
     def _init_widgets(self):
         if self._widget is None:
             kw = {k: v for k, v in self.input_params.items() if k not in ("sizing_mode", "disabled")}
-            self._widget = ChatAreaInput(sizing_mode="stretch_width", disabled=self.param.disabled, **kw)
+            disabled = self.disabled if _HAS_QUEUE else self.param.disabled
+            self._widget = ChatAreaInput(sizing_mode="stretch_width", disabled=disabled, **kw)
             self._widget.on_action("stop", self._click_stop)
             # Matches the centered message column of the feed.
             input_container = Row(
@@ -120,20 +173,31 @@ class ChatInterface(ChatFeed, PnChatInterface):
         event: param.parameterized.Event | None = None,
         instance: ChatInterface | None = None
     ) -> None:
-        if self.disabled:
+        if self._widget.disabled:
             return
 
         if self.on_submit is not None:
             self.on_submit(event, instance)
             return
 
+        editing = self._editing.pop(self._widget._requeue_id, None)
         objects = self._widget.views
+        if editing is not None:
+            objects = _attachments(editing[1].value) + objects
         if event and event.new:
             objects.append(Markdown(event.new))
         if not objects:
             return
         value = Column(*objects) if len(objects) > 1 else objects[0]
-        self.send(value=value, user=self.user, avatar=self.avatar, respond=True)
+        if editing is None:
+            self.send(value=value, user=self.user, avatar=self.avatar, respond=True)
+            return
+        index, entry = editing
+        self.queue(
+            value, user=entry.user, avatar=entry.avatar, index=index,
+            trigger_post_hook=entry.trigger_post_hook, **entry.message_params
+        )
+        self.dispatch_queued()
 
     _MANAGED_KEYS = frozenset(("sizing_mode", "disabled"))
 

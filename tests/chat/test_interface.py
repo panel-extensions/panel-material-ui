@@ -1,9 +1,14 @@
+import asyncio
 from unittest.mock import patch
 
-import asyncio
-import pytest
 import panel as pn
+import pytest
+from panel.layout import Column
+from panel.pane import Image, Markdown
+from panel.tests.util import async_wait_until
+
 from panel_material_ui import ChatInterface
+from panel_material_ui.chat.interface import _HAS_QUEUE
 
 pn.extension()
 
@@ -115,3 +120,104 @@ def test_chat_interface_send_event_loop_is_closed_after_test():
     assert leaked is not before
     assert leaked.is_closed()
     assert _current_event_loop() is before
+
+
+needs_queue = pytest.mark.skipif(not _HAS_QUEUE, reason="Panel has no ChatFeed.when_busy")
+
+
+def _gated_interface(**params):
+    gate = asyncio.Event()
+
+    async def callback(contents, user, instance):
+        await gate.wait()
+        gate.clear()
+        return "ok"
+
+    return ChatInterface(callback=callback, **params), gate
+
+
+@needs_queue
+async def test_chat_interface_queue_keeps_input_enabled():
+    chat, gate = _gated_interface(when_busy="queue")
+    chat.send("A")
+    await async_wait_until(lambda: chat.disabled)
+    assert not chat._widget.disabled
+    assert chat._widget.send_while_loading
+    gate.set()
+    await async_wait_until(lambda: not chat.disabled)
+    chat.disabled = True
+    assert chat._widget.disabled
+
+
+@needs_queue
+async def test_chat_interface_block_disables_input():
+    chat, gate = _gated_interface()
+    chat.send("A")
+    await async_wait_until(lambda: chat.disabled)
+    assert chat._widget.disabled
+    assert not chat._widget.send_while_loading
+    gate.set()
+    await async_wait_until(lambda: not chat._widget.disabled)
+
+
+@needs_queue
+async def test_chat_interface_queue_syncs_and_requeues_with_attachments():
+    chat, gate = _gated_interface(when_busy="queue")
+    chat.send("A")
+    await async_wait_until(lambda: chat.disabled)
+    image = Image("https://panel.holoviz.org/_static/logo_horizontal.png")
+    chat.send(Column(image, Markdown("Look")))
+    chat.send(Markdown("B"))
+    entry_id = chat.queued[0].id
+    assert chat._widget.queued == [
+        {"id": entry_id, "text": "Look", "attachments": 1},
+        {"id": chat.queued[1].id, "text": "B", "attachments": 0},
+    ]
+
+    assert not any("Queued" in str(getattr(o, "object", "")) for o in chat._card.select())
+
+    assert chat._handle_queue_msg("dequeue", entry_id) == {
+        "type": "dequeued", "id": entry_id, "state": "editing"
+    }
+    assert [q["text"] for q in chat._widget.queued] == ["B"]
+
+    chat._widget._handle_msg({"type": "input", "value": "Look again", "requeue": entry_id})
+    assert [e.text for e in chat.queued] == ["Look again", "B"]
+    requeued = chat.queued[0].value
+    assert requeued.objects[0] is image
+    assert chat._editing == {}
+
+    assert chat._handle_queue_msg("dequeue", "missing") == {
+        "type": "dequeued", "id": "missing", "state": "sent"
+    }
+    chat._handle_queue_msg("remove", chat.queued[1].id)
+    assert [e.text for e in chat.queued] == ["Look again"]
+    gate.set()
+    await async_wait_until(lambda: len(chat.objects) >= 3)
+    gate.set()
+
+
+@needs_queue
+async def test_chat_interface_queue_restore_keeps_position():
+    chat, gate = _gated_interface(when_busy="queue")
+    chat.send("A")
+    await async_wait_until(lambda: chat.disabled)
+    chat.send("B")
+    chat.send("C")
+    entry_id = chat.queued[0].id
+    chat._handle_queue_msg("dequeue", entry_id)
+    chat._handle_queue_msg("restore", entry_id)
+    assert [e.text for e in chat.queued] == ["B", "C"]
+    chat._handle_queue_msg("restore", entry_id)
+    assert [e.text for e in chat.queued] == ["B", "C"]
+    gate.set()
+    await async_wait_until(lambda: len(chat.objects) >= 3)
+    gate.set()
+
+
+def test_chat_interface_without_panel_queue():
+    with patch("panel_material_ui.chat.interface._HAS_QUEUE", False):
+        chat = ChatInterface()
+    assert chat._widget.queued == []
+    chat.disabled = True
+    assert chat._widget.disabled

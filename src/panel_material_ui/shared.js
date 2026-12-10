@@ -20,6 +20,7 @@ import icons_material__CropSquare from "@mui/icons-material/CropSquare"
 import icons_material__DarkMode from "@mui/icons-material/DarkMode"
 import icons_material__Delete from "@mui/icons-material/Delete"
 import icons_material__DeleteSweep from "@mui/icons-material/DeleteSweep"
+import icons_material__Edit from "@mui/icons-material/Edit"
 import icons_material__EditOutlined from "@mui/icons-material/EditOutlined"
 import icons_material__Error from "@mui/icons-material/Error"
 import icons_material__ExpandLess from "@mui/icons-material/ExpandLess"
@@ -54,6 +55,7 @@ import icons_material__RadioButtonUnchecked from "@mui/icons-material/RadioButto
 import icons_material__Refresh from "@mui/icons-material/Refresh"
 import icons_material__Remove from "@mui/icons-material/Remove"
 import icons_material__Repeat from "@mui/icons-material/Repeat"
+import icons_material__Schedule from "@mui/icons-material/Schedule"
 import icons_material__Send from "@mui/icons-material/Send"
 import icons_material__SkipNext from "@mui/icons-material/SkipNext"
 import icons_material__SkipPrevious from "@mui/icons-material/SkipPrevious"
@@ -108,6 +110,7 @@ export const icons_material = {
   DarkMode: icons_material__DarkMode,
   Delete: icons_material__Delete,
   DeleteSweep: icons_material__DeleteSweep,
+  Edit: icons_material__Edit,
   EditOutlined: icons_material__EditOutlined,
   Error: icons_material__Error,
   ExpandLess: icons_material__ExpandLess,
@@ -142,6 +145,7 @@ export const icons_material = {
   Refresh: icons_material__Refresh,
   Remove: icons_material__Remove,
   Repeat: icons_material__Repeat,
+  Schedule: icons_material__Schedule,
   Send: icons_material__Send,
   SkipNext: icons_material__SkipNext,
   SkipPrevious: icons_material__SkipPrevious,

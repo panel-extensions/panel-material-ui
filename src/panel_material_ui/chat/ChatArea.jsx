@@ -9,6 +9,8 @@ import Menu from "@mui/material/Menu"
 import MenuItem from "@mui/material/MenuItem"
 import Tooltip from "@mui/material/Tooltip"
 import AddIcon from "@mui/icons-material/Add"
+import EditIcon from "@mui/icons-material/Edit"
+import ScheduleIcon from "@mui/icons-material/Schedule"
 import SendIcon from "@mui/icons-material/Send"
 import StopIcon from "@mui/icons-material/Stop"
 import OutlinedInput from "@mui/material/OutlinedInput"
@@ -225,11 +227,15 @@ export function render({model, view}) {
   const [max_rows] = model.useState("max_rows")
   const [label] = model.useState("label")
   const [placeholder] = model.useState("placeholder")
+  const [queued] = model.useState("queued")
   const [rows] = model.useState("rows")
+  const [send_while_loading] = model.useState("send_while_loading")
   const [sx] = model.useState("sx")
   const [value_input, setValueInput] = model.useState("value_input")
   const [variant] = model.useState("variant")
   const [isDragOver, setIsDragOver] = React.useState(false)
+  // The queued message taken out of the queue into the input for editing
+  const [editing, setEditing] = React.useState(null)
   const fileInputRef = React.useRef(null)
   const footer_objects = model.get_child("footer_objects")
   const history = getHistory(view.model)
@@ -265,6 +271,12 @@ export function render({model, view}) {
         syncFilesFromRef()
       } else if (msg.type === "focus") {
         focusInput()
+      } else if (msg.type === "dequeued") {
+        // If the queue was sent before the message could be taken out,
+        // the input keeps a copy of it to send as a new message.
+        setEditing((current) => (
+          current?.id !== msg.id ? current : msg.state === "editing" ? {...current, confirmed: true} : null
+        ))
       }
     }
     const onUpdateLayout = () => {
@@ -325,9 +337,11 @@ export function render({model, view}) {
   }
 
   const send = async () => {
-    if (disabled) {
+    if (disabled || (editing && !(value_input ?? "").trim() && !file_data.length)) {
       return
     }
+    const requeue = editing?.id
+    setEditing(null)
     if (file_data.length) {
       let validFiles = file_data
       if (accept) {
@@ -344,11 +358,14 @@ export function render({model, view}) {
       )
     }
     const sent = value_input ?? ""
-    if (sent.trim() && sent !== history.entries.at(-1)) {
+    const edited = editing ? history.entries.lastIndexOf(editing.text) : -1
+    if (sent.trim() && edited !== -1) {
+      history.entries[edited] = sent
+    } else if (sent.trim() && sent !== history.entries.at(-1)) {
       history.entries.push(sent)
     }
     history.index = null
-    model.send_msg({type: "input", value: sent})
+    model.send_msg(requeue ? {type: "input", value: sent, requeue} : {type: "input", value: sent})
     await waitForRef(upload_ref)
     setFileData([])
     file_data_ref.current = []
@@ -362,6 +379,25 @@ export function render({model, view}) {
     setValueInput(index === null ? "" : history.entries[index])
   }
 
+  const pending = (queued ?? []).filter((entry) => entry.id !== editing?.id)
+
+  const restoreQueued = () => {
+    model.send_msg({type: "queue", action: "restore", id: editing.id})
+    setEditing(null)
+    setValueInput("")
+  }
+
+  const editQueued = (entry) => {
+    if (editing) {
+      model.send_msg({type: "queue", action: "restore", id: editing.id})
+    }
+    history.index = null
+    setEditing({id: entry.id, text: entry.text, attachments: entry.attachments, confirmed: false})
+    setValueInput(entry.text)
+    model.send_msg({type: "queue", action: "dequeue", id: entry.id})
+    focusInput()
+  }
+
   const navigateHistory = (event) => {
     const up = event.key === "ArrowUp"
     if (
@@ -371,7 +407,7 @@ export function render({model, view}) {
       return
     }
     const {value, selectionStart, selectionEnd} = event.currentTarget
-    if (selectionStart !== selectionEnd) {
+    if (selectionStart !== selectionEnd || editing) {
       return
     }
     // Arrows move the caret between lines unless it is on the first or last line
@@ -381,7 +417,9 @@ export function render({model, view}) {
     const {entries} = history
     const index = value === "" ? null : history.index
     const unchanged = index !== null && value === entries[index]
-    if (up && value === "" && entries.length) {
+    if (up && value === "" && pending.length) {
+      editQueued(pending.at(-1))
+    } else if (up && value === "" && entries.length) {
       recall(entries.length - 1)
     } else if (up && unchanged && index > 0) {
       recall(index - 1)
@@ -514,6 +552,61 @@ export function render({model, view}) {
   const action_names = Object.keys(actions)
   const busy = disabled_enter || loading || progress !== undefined
   const empty = !value_input?.trim() && file_data.length === 0
+  const smallIcon = {fontSize: 16}
+
+  const queuedMessages = (pending.length > 0 || editing) && (
+    <Box sx={{display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 0.5}}>
+      {pending.map((entry) => (
+        <Chip
+          key={entry.id}
+          className="queued-message"
+          icon={<ScheduleIcon/>}
+          size="small"
+          variant="outlined"
+          label={
+            <Box sx={{display: "flex", alignItems: "center", gap: 0.5, minWidth: 0}}>
+              <Typography variant="body2" noWrap>{entry.text}</Typography>
+              {entry.attachments > 0 && <AttachFileIcon sx={smallIcon}/>}
+              <IconButton
+                aria-label="Edit queued message"
+                disabled={disabled || (!editing && (value_input ?? "") !== "")}
+                onClick={() => editQueued(entry)}
+                size="small"
+                sx={{p: 0.25}}
+              >
+                <EditIcon sx={smallIcon}/>
+              </IconButton>
+              <IconButton
+                aria-label="Remove queued message"
+                disabled={disabled}
+                onClick={() => model.send_msg({type: "queue", action: "remove", id: entry.id})}
+                size="small"
+                sx={{p: 0.25, mr: -0.5}}
+              >
+                <CloseIcon sx={smallIcon}/>
+              </IconButton>
+            </Box>
+          }
+          sx={{opacity: 0.7, maxWidth: "100%", "& .MuiChip-label": {minWidth: 0}}}
+        />
+      ))}
+      {editing && (
+        <Box
+          className="queued-editing"
+          sx={{display: "flex", alignItems: "center", gap: 0.5, alignSelf: "flex-start", color: "text.secondary"}}
+        >
+          <EditIcon sx={smallIcon}/>
+          <Typography variant="caption">Editing queued message</Typography>
+          {editing.attachments > 0 && <AttachFileIcon sx={smallIcon}/>}
+          <Tooltip title="Put it back in the queue (Esc)" disableInteractive>
+            <IconButton aria-label="Cancel editing" onClick={restoreQueued} size="small" sx={{p: 0.25}}>
+              <CloseIcon sx={smallIcon}/>
+            </IconButton>
+          </Tooltip>
+        </Box>
+      )}
+    </Box>
+  )
 
   let startAdornment = null
   if (action_names.length > 0) {
@@ -576,6 +669,7 @@ export function render({model, view}) {
         gap: 1,
       }}
     >
+      {queuedMessages}
       <Box
         sx={{
           position: "relative",
@@ -638,7 +732,10 @@ export function render({model, view}) {
               ref: inputRef,
               onChange: (event) => setValueInput(event.target.value),
               onKeyDown: (event) => {
-                if (isSendEvent(event)) {
+                if (event.key === "Escape" && editing) {
+                  event.preventDefault()
+                  restoreQueued()
+                } else if (isSendEvent(event)) {
                   event.preventDefault()
                   // While sending is disabled the text stays in the input to send later.
                   if (!disabled_enter) {
@@ -664,6 +761,11 @@ export function render({model, view}) {
           startAdornment={startAdornment}
           endAdornment={
             <InputAdornment position="end" sx={{mb: "2px", ml: "-4px", alignSelf: "center", height: "auto", maxHeight: "none"}}>
+              {loading && send_while_loading && (
+                <IconButton aria-label="Queue message" color={color} disabled={disabled || empty} onClick={send}>
+                  <SendIcon/>
+                </IconButton>
+              )}
               <IconButton
                 aria-label={busy ? "Stop" : "Send message"}
                 color={color}
