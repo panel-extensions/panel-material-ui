@@ -25,7 +25,7 @@ from panel.widgets import Tabulator
 try:
     from panel.theme.code import code_theme_palettes
 except ImportError:
-    code_theme_palettes = None
+    code_theme_palettes = None  # type: ignore[assignment]
 
 # Panel 1.10 resolves generated widgets and loading resources through the
 # active Design, which replaces patching Panel's globals at import time.
