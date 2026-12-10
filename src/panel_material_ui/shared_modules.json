@@ -769,6 +769,10 @@
           "@mui/icons-material/DeleteSweep",
           "default"
         ],
+        "Edit": [
+          "@mui/icons-material/Edit",
+          "default"
+        ],
         "EditOutlined": [
           "@mui/icons-material/EditOutlined",
           "default"
@@ -903,6 +907,10 @@
         ],
         "Repeat": [
           "@mui/icons-material/Repeat",
+          "default"
+        ],
+        "Schedule": [
+          "@mui/icons-material/Schedule",
           "default"
         ],
         "Send": [
