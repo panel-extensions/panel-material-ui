@@ -5,7 +5,6 @@ import logging
 import typing as t
 from collections import defaultdict
 from collections.abc import Callable, Sequence
-from functools import partial
 
 import param
 from panel._param import Margin
@@ -18,6 +17,19 @@ logger = logging.getLogger(__name__)
 
 _ITEM_KEYS = ("id", "label", "description", "icon", "shortcut", "group", "disabled", "keywords", "hint")
 _SHORTCUT_KEYS = ("id", "label", "keys", "group", "disabled", "allow_in_input", "prevent_default")
+
+#: The text the palette shows or reads out, keyed by what it is for.
+LOCALE_TEXT = {
+    "commands": "Commands",
+    "command_palette": "Command palette",
+    "keyboard_shortcuts": "Keyboard shortcuts",
+    "navigate": "to navigate",
+    "select": "to select",
+    "close": "to close",
+    "show_shortcuts": "for shortcuts",
+    "escape": "Esc",
+    "enter": "Enter",
+}
 
 
 def _normalize_keys(keys: str | Sequence[str] | None) -> list[str]:
@@ -50,6 +62,29 @@ def _normalize_keys(keys: str | Sequence[str] | None) -> list[str]:
     return [str(k).strip() for k in keys if str(k).strip()]
 
 
+def _is_chord_string(key: t.Any) -> bool:
+    return isinstance(key, str) and "+" in key.strip() and key.strip() != "+"
+
+
+def _normalize_chords(keys: str | Sequence[t.Any] | None) -> list[list[str]]:
+    """
+    Normalize one key chord or several alternative chords into a list of chords.
+
+    ``'Mod+K'`` and ``['Mod', 'K']`` are one chord. A sequence of chord strings
+    (``['Mod+Shift+Z', 'Ctrl+Y']``) or of key sequences (``[['Mod', 'Shift', 'Z'], ['Ctrl', 'Y']]``)
+    gives alternatives that all trigger the same shortcut.
+    """
+    if keys is None or isinstance(keys, str):
+        chord = _normalize_keys(keys)
+        return [chord] if chord else []
+    keys = list(keys)
+    if any(isinstance(k, (list, tuple)) or _is_chord_string(k) for k in keys):
+        chords = [_normalize_keys(k) for k in keys]
+        return [c for c in chords if c]
+    chord = _normalize_keys(keys)
+    return [chord] if chord else []
+
+
 class CommandPalette(MaterialWidget):
     """
     The `CommandPalette` widget renders a search trigger that opens a keyboard-driven
@@ -61,6 +96,11 @@ class CommandPalette(MaterialWidget):
     ``on_click`` callbacks are invoked with the original item. Standalone keyboard
     shortcuts declared in ``shortcuts`` (or registered via ``register_shortcut``)
     trigger ``on_shortcut`` callbacks in Python when pressed outside text inputs.
+    When ``query_label`` is set, the typed query is also offered as an item and
+    sent to ``on_query`` callbacks.
+
+    Only one palette per page should keep the global ``shortcut``; set it to
+    ``None`` on the others, otherwise they all open together.
 
     :References:
 
@@ -111,6 +151,10 @@ class CommandPalette(MaterialWidget):
         callbacks.""",
     )
 
+    locale_text = param.Dict(default={}, doc="""
+        Text the palette shows or reads out, overriding the defaults in
+        ``panel_material_ui.widgets.command_palette.LOCALE_TEXT``, e.g. to translate it.""")
+
     margin = Margin(default=0)
 
     max_results_per_group = param.Integer(
@@ -130,6 +174,22 @@ class CommandPalette(MaterialWidget):
         doc="Placeholder text shown in the trigger field and dialog search input.",
     )
 
+    query_icon = param.String(
+        default="search",
+        allow_None=True,
+        doc="Icon of the item that offers the typed query when ``query_label`` is set.",
+    )
+
+    query_label = param.String(
+        default=None,
+        allow_None=True,
+        doc="""
+        When set, the typed query is also offered as an item titled
+        ``'<query_label>: "<query>"'``. It comes first when nothing matches or the
+        query has three or more words, and last otherwise. Choosing it calls the
+        ``on_query`` callbacks with the query.""",
+    )
+
     shortcut = param.ClassSelector(
         default=["Mod", "K"],
         class_=(list, str),
@@ -144,7 +204,8 @@ class CommandPalette(MaterialWidget):
         default=[],
         doc="""
         Application keyboard shortcuts listed in the shortcuts panel and optionally bound
-        globally. Each entry is a dict with ``keys`` (list or ``+``-separated string) and
+        globally. Each entry is a dict with ``keys`` (list or ``+``-separated string, or a
+        list of such chords as alternatives, e.g. ``['Mod+Shift+Z', 'Ctrl+Y']``) and
         ``label``, plus optional ``id`` (when set, pressing the shortcut invokes Python
         callbacks), ``group``, ``disabled``, ``allow_in_input``, and ``prevent_default``.""",
     )
@@ -165,8 +226,9 @@ class CommandPalette(MaterialWidget):
         doc="Visual size of the trigger button.",
     )  # type: ignore[assignment]
 
-    value = param.Parameter(
+    value = param.ClassSelector(
         default=None,
+        class_=(dict, str),
         allow_None=True,
         doc="The most recently selected command item from ``items``.",
     )
@@ -187,20 +249,26 @@ class CommandPalette(MaterialWidget):
         *,
         on_click: Callable[[t.Any], t.Any] | None = None,
         on_open: Callable[[], t.Any] | None = None,
+        on_query: Callable[[str], t.Any] | None = None,
         on_shortcut: Callable[[dict[str, t.Any]], t.Any] | None = None,
         **params,
     ):
         super().__init__(**params)
         self._on_click_callbacks: list[Callable[[t.Any], t.Any]] = []
         self._on_open_callbacks: list[Callable[[], t.Any]] = []
+        self._on_query_callbacks: list[Callable[[str], t.Any]] = []
         self._on_shortcut_callbacks: list[Callable[[dict[str, t.Any]], t.Any]] = []
         self._shortcut_id_callbacks: dict[str, list[Callable[[dict[str, t.Any]], t.Any]]] = defaultdict(list)
         if on_click is not None:
             self.on_click(on_click)
         if on_open is not None:
             self.on_open(on_open)
+        if on_query is not None:
+            self.on_query(on_query)
         if on_shortcut is not None:
             self.on_shortcut(on_shortcut)
+        self.param.watch(self._prune_shortcut_callbacks, "shortcuts")
+        self.param.watch(self._open_changed, "open")
 
     @staticmethod
     def _serialize_item(item: t.Any) -> dict[str, t.Any]:
@@ -214,9 +282,9 @@ class CommandPalette(MaterialWidget):
                 continue
             val = item[key]
             if key == "shortcut":
-                keys = _normalize_keys(val)
-                if keys:
-                    out["shortcut"] = keys
+                chords = _normalize_chords(val)
+                if chords:
+                    out["shortcut"] = chords
             elif key == "keywords":
                 if isinstance(val, (list, tuple, set)):
                     out["keywords"] = " ".join(str(k) for k in val)
@@ -241,9 +309,9 @@ class CommandPalette(MaterialWidget):
                 continue
             val = entry[key]
             if key == "keys":
-                keys = _normalize_keys(val)
-                if keys:
-                    out["keys"] = keys
+                chords = _normalize_chords(val)
+                if chords:
+                    out["keys"] = chords
             elif key in ("disabled", "allow_in_input", "prevent_default"):
                 out[key] = bool(val)
             else:
@@ -259,6 +327,8 @@ class CommandPalette(MaterialWidget):
             props["shortcuts"] = [s for s in serialized if s.get("keys")]
         if "shortcut" in props:
             props["shortcut"] = _normalize_keys(props["shortcut"])
+        if "locale_text" in props:
+            props["locale_text"] = {**LOCALE_TEXT, **(props["locale_text"] or {})}
         return props
 
     def on_click(self, callback: Callable[[t.Any], t.Any]) -> None:
@@ -307,6 +377,29 @@ class CommandPalette(MaterialWidget):
         """
         self._on_open_callbacks.remove(callback)
 
+    def on_query(self, callback: Callable[[str], t.Any]) -> None:
+        """
+        Register a callback invoked with the typed query when the user chooses
+        the query item offered when ``query_label`` is set.
+
+        Parameters
+        ----------
+        callback: callable
+            Function accepting the query string.
+        """
+        self._on_query_callbacks.append(callback)
+
+    def remove_on_query(self, callback: Callable[[str], t.Any]) -> None:
+        """
+        Remove a previously registered ``on_query`` callback.
+
+        Parameters
+        ----------
+        callback: callable
+            The callback to remove.
+        """
+        self._on_query_callbacks.remove(callback)
+
     def on_shortcut(self, callback: Callable[[dict[str, t.Any]], t.Any]) -> None:
         """
         Register a callback invoked when any registered standalone keyboard shortcut fires.
@@ -346,14 +439,16 @@ class CommandPalette(MaterialWidget):
 
         Parameters
         ----------
-        keys: str or sequence of str
-            Key chord such as ``'Mod+S'`` or ``['Mod', 'Shift', 'Z']``.
+        keys: str or sequence
+            Key chord such as ``'Mod+S'`` or ``['Mod', 'Shift', 'Z']``, or a list of
+            alternative chords such as ``['Mod+Shift+Z', 'Ctrl+Y']``.
         label: str
             Human-readable description shown in the shortcuts panel.
         callback: callable, optional
-            Optional callback invoked with the shortcut entry when triggered.
+            Optional callback invoked with the shortcut entry when triggered. It
+            replaces any callback registered earlier under the same ``id``.
         id: str, optional
-            Unique identifier for the shortcut; defaults to the normalized key chord.
+            Unique identifier for the shortcut; defaults to the normalized (first) key chord.
         group: str, optional
             Section heading in the shortcuts panel.
         disabled: bool, default False
@@ -368,13 +463,13 @@ class CommandPalette(MaterialWidget):
         str
             The shortcut identifier.
         """
-        normalized = _normalize_keys(keys)
-        if not normalized:
+        chords = _normalize_chords(keys)
+        if not chords:
             raise ValueError("Shortcut keys must not be empty.")
-        shortcut_id = id if id is not None else "+".join(normalized)
+        shortcut_id = id if id is not None else "+".join(chords[0])
         entry: dict[str, t.Any] = {
             "id": shortcut_id,
-            "keys": normalized,
+            "keys": chords[0] if len(chords) == 1 else chords,
             "label": label,
             "disabled": disabled,
             "allow_in_input": allow_in_input,
@@ -382,11 +477,12 @@ class CommandPalette(MaterialWidget):
         }
         if group:
             entry["group"] = group
+        self._shortcut_id_callbacks.pop(shortcut_id, None)
+        if callback is not None:
+            self._shortcut_id_callbacks[shortcut_id].append(callback)
         updated = [s for s in self.shortcuts if not (isinstance(s, dict) and s.get("id") == shortcut_id)]
         updated.append(entry)
         self.shortcuts = updated
-        if callback is not None:
-            self._shortcut_id_callbacks[shortcut_id].append(callback)
         return shortcut_id
 
     def unregister_shortcut(self, shortcut_id: str) -> None:
@@ -403,43 +499,69 @@ class CommandPalette(MaterialWidget):
             s for s in self.shortcuts if not (isinstance(s, dict) and s.get("id") == shortcut_id)
         ]
 
-    def _run_callback(self, fn: Callable[..., t.Any], *args: t.Any) -> None:
-        try:
-            state.execute(partial(fn, *args))
-        except Exception as exc:
-            logger.exception("CommandPalette callback errored: %s", exc)
+    def _prune_shortcut_callbacks(self, event: param.parameterized.Event) -> None:
+        ids = {str(s["id"]) for s in event.new or [] if isinstance(s, dict) and s.get("id") is not None}
+        for shortcut_id in list(self._shortcut_id_callbacks):
+            if shortcut_id not in ids:
+                del self._shortcut_id_callbacks[shortcut_id]
+
+    def _run_callback(
+        self, fn: Callable[..., t.Any], *args: t.Any, on_result: Callable[[t.Any], None] | None = None
+    ) -> None:
+        if inspect.iscoroutinefunction(fn):
+            async def run() -> None:
+                try:
+                    result = await fn(*args)
+                except Exception as exc:
+                    logger.exception("CommandPalette callback errored: %s", exc)
+                    return
+                if on_result is not None:
+                    on_result(result)
+        else:
+            def run() -> None:
+                try:
+                    result = fn(*args)
+                except Exception as exc:
+                    logger.exception("CommandPalette callback errored: %s", exc)
+                    return
+                if on_result is not None:
+                    on_result(result)
+        state.execute(run)
+
+    def _update_items(self, result: t.Any) -> None:
+        if isinstance(result, list) and result != self.items:
+            self.items = result
+
+    def _open_changed(self, event: param.parameterized.Event) -> None:
+        if event.new and not event.old:
+            self._handle_open()
 
     def _handle_open(self) -> None:
         for fn in list(self._on_open_callbacks):
-            try:
-                if inspect.iscoroutinefunction(fn):
-                    async def _run_async(cb=fn):
-                        result = await cb()
-                        if isinstance(result, list) and result != self.items:
-                            self.items = result
-
-                    state.execute(_run_async)
-                else:
-                    result = fn()
-                    if isinstance(result, list) and result != self.items:
-                        self.items = result
-            except Exception as exc:
-                logger.exception("CommandPalette on_open callback errored: %s", exc)
+            self._run_callback(fn, on_result=self._update_items)
 
     def _handle_select(self, msg: dict[str, t.Any]) -> None:
         idx = msg.get("index")
         if not isinstance(idx, int) or isinstance(idx, bool) or not (0 <= idx < len(self.items)):
             return
         item = self.items[idx]
+        serialized = self._serialize_item(item)
+        # The browser may still show an older list, so check it chose the item now at that index.
+        if serialized.get("disabled") or serialized["label"] != msg.get("label"):
+            return
         msg_id = msg.get("id")
-        if isinstance(item, dict):
-            if item.get("disabled"):
-                return
-            if msg_id is not None and "id" in item and str(item["id"]) != str(msg_id):
-                return
+        if serialized.get("id") != (None if msg_id is None else str(msg_id)):
+            return
         self.value = item
         for fn in list(self._on_click_callbacks):
             self._run_callback(fn, item)
+
+    def _handle_query(self, msg: dict[str, t.Any]) -> None:
+        query = msg.get("query")
+        if not self.query_label or not isinstance(query, str) or not query.strip():
+            return
+        for fn in list(self._on_query_callbacks):
+            self._run_callback(fn, query.strip())
 
     def _handle_shortcut(self, msg: dict[str, t.Any]) -> None:
         shortcut_id = msg.get("id")
@@ -467,6 +589,8 @@ class CommandPalette(MaterialWidget):
             self._handle_open()
         elif kind == "select":
             self._handle_select(msg)
+        elif kind == "query":
+            self._handle_query(msg)
         elif kind == "shortcut":
             self._handle_shortcut(msg)
 

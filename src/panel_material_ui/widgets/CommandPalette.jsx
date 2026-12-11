@@ -11,6 +11,9 @@ import {overlay_container, render_icon} from "./utils"
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD_LABEL = IS_MAC ? "⌘" : "Ctrl"
 
+// A query of this many words reads as a sentence, so the query item comes first.
+const QUERY_FIRST_WORDS = 3
+
 const KEY_ROLES = new Set([
   "combobox",
   "listbox",
@@ -100,13 +103,14 @@ function matchesShortcut(event, keys) {
     return false
   }
   if (wantMod) {
-    if (!(event.ctrlKey || event.metaKey)) {
-      return false
+    if (IS_MAC) {
+      wantMeta = true
+    } else {
+      wantCtrl = true
     }
-  } else {
-    if (wantCtrl !== event.ctrlKey || wantMeta !== event.metaKey) {
-      return false
-    }
+  }
+  if (wantCtrl !== event.ctrlKey || wantMeta !== event.metaKey) {
+    return false
   }
   if (wantAlt !== event.altKey) {
     return false
@@ -129,6 +133,10 @@ function matchesShortcut(event, keys) {
     return true
   }
   return false
+}
+
+function matchesAnyChord(event, chords) {
+  return Array.isArray(chords) && chords.some((keys) => matchesShortcut(event, keys))
 }
 
 function matchItem(item, query) {
@@ -256,6 +264,20 @@ function HighlightedText({text, spans}) {
   return parts
 }
 
+// Adds the item offering the query itself, first when nothing matches or the query reads like a sentence.
+function withQueryItem(groups, query, queryLabel, queryIcon) {
+  const text = query.trim()
+  if (!queryLabel || !text) {
+    return groups
+  }
+  const entry = {
+    group: "",
+    matches: [{item: {label: `${queryLabel}: \u201c${text}\u201d`, icon: queryIcon}, index: -1, query: text, score: 0, spans: {label: [], description: []}}],
+  }
+  const first = !groups.length || text.split(/\s+/).length >= QUERY_FIRST_WORDS
+  return first ? [entry, ...groups] : [...groups, entry]
+}
+
 function filterItems(items, query, maxPerGroup) {
   const groupOrder = []
   const byGroup = new Map()
@@ -318,14 +340,19 @@ function Kbd({children, sx}) {
   )
 }
 
-function ShortcutChips({keys}) {
-  if (!Array.isArray(keys) || !keys.length) {
+function ShortcutChips({chords}) {
+  if (!Array.isArray(chords) || !chords.length) {
     return null
   }
   return (
     <Box component="span" sx={{display: "inline-flex", alignItems: "center", gap: 0.5, flexShrink: 0}}>
-      {keys.map((k, idx) => (
-        <Kbd key={`${k}-${idx}`}>{keyLabel(k)}</Kbd>
+      {chords.map((keys, cIdx) => (
+        <React.Fragment key={`chord-${cIdx}`}>
+          {cIdx > 0 && <Box component="span" sx={{color: "text.secondary", fontSize: "0.75rem"}}>/</Box>}
+          {keys.map((k, idx) => (
+            <Kbd key={`${k}-${idx}`}>{keyLabel(k)}</Kbd>
+          ))}
+        </React.Fragment>
       ))}
     </Box>
   )
@@ -338,9 +365,12 @@ export function render({model, view}) {
   const [empty_text] = model.useState("empty_text")
   const [help_shortcut] = model.useState("help_shortcut")
   const [items] = model.useState("items")
+  const [locale_text] = model.useState("locale_text")
   const [max_results_per_group] = model.useState("max_results_per_group")
   const [open, setOpen] = model.useState("open")
   const [placeholder] = model.useState("placeholder")
+  const [query_icon] = model.useState("query_icon")
+  const [query_label] = model.useState("query_label")
   const [shortcut] = model.useState("shortcut")
   const [shortcuts] = model.useState("shortcuts")
   const [show_shortcuts] = model.useState("show_shortcuts")
@@ -353,6 +383,7 @@ export function render({model, view}) {
   const [activeIndex, setActiveIndex] = React.useState(-1)
 
   const theme = useTheme()
+  const text = (key) => locale_text?.[key] ?? key
   const baseId = React.useId()
   const listboxId = `${baseId}-results`
   const inputRef = React.useRef(null)
@@ -370,8 +401,8 @@ export function render({model, view}) {
   const openShortcutLabel = openKeys.map(keyLabel).join(" ")
 
   const groups = React.useMemo(
-    () => filterItems(items, query, max_results_per_group),
-    [items, query, max_results_per_group]
+    () => withQueryItem(filterItems(items, query, max_results_per_group), query, query_label, query_icon),
+    [items, query, max_results_per_group, query_label, query_icon]
   )
 
   const flatMatches = React.useMemo(() => {
@@ -394,7 +425,7 @@ export function render({model, view}) {
       return
     }
     setActiveIndex(enabledFlatIndices.length ? enabledFlatIndices[0] : -1)
-  }, [open, helpMode, query, items, max_results_per_group])
+  }, [open, helpMode, query, items, max_results_per_group, query_label])
 
   const openPalette = React.useCallback((help = false) => {
     if (disabled) {
@@ -417,9 +448,6 @@ export function render({model, view}) {
     setHelpMode(help)
     setQuery("")
     setOpen(true)
-    if (!help) {
-      model.send_msg({type: "open"})
-    }
   }, [disabled, open, helpMode, model, setOpen])
 
   const closePalette = React.useCallback(() => {
@@ -433,7 +461,7 @@ export function render({model, view}) {
     }
   }, [setOpen])
 
-  // Sync programmatic open/close changes from Python.
+  // Sync programmatic open/close changes from Python. Python runs on_open itself when `open` turns true.
   React.useEffect(() => {
     const wasOpen = prevOpenRef.current
     prevOpenRef.current = open
@@ -444,7 +472,6 @@ export function render({model, view}) {
         returnFocusRef.current = deepActiveElement()
         setHelpMode(false)
         setQuery("")
-        model.send_msg({type: "open"})
       }
     } else if (!open && wasOpen) {
       setHelpMode(false)
@@ -472,7 +499,12 @@ export function render({model, view}) {
       return
     }
     closePalette()
-    const msg = {type: "select", index: match.index}
+    if (match.query != null) {
+      model.send_msg({type: "query", query: match.query})
+      return
+    }
+    // The label lets Python check that the item at this index is still the one shown.
+    const msg = {type: "select", index: match.index, label: match.item.label}
     if (match.item.id != null) {
       msg.id = match.item.id
     }
@@ -568,7 +600,7 @@ export function render({model, view}) {
         if (inInput && !entry.allow_in_input) {
           continue
         }
-        if (matchesShortcut(event, entry.keys)) {
+        if (matchesAnyChord(event, entry.keys)) {
           if (entry.prevent_default !== false) {
             event.preventDefault()
           }
@@ -597,7 +629,7 @@ export function render({model, view}) {
 
   const shortcutPanel = hasShortcuts && (show_shortcuts || helpMode) ? (
     <Box
-      aria-label="Keyboard shortcuts"
+      aria-label={text("keyboard_shortcuts")}
       sx={{
         width: helpMode ? "100%" : 280,
         flexShrink: 0,
@@ -631,7 +663,7 @@ export function render({model, view}) {
               <Typography variant="body2" sx={{color: "text.primary", minWidth: 0}}>
                 {entry.label}
               </Typography>
-              <ShortcutChips keys={entry.keys} />
+              <ShortcutChips chords={entry.keys} />
             </Box>
           ))}
         </Box>
@@ -734,7 +766,7 @@ export function render({model, view}) {
           backdrop: {sx: {bgcolor: "rgba(0, 0, 0, 0.4)"}},
           paper: {
             className: "pmui-command-palette-dialog",
-            "aria-label": helpMode ? "Keyboard shortcuts" : "Command palette",
+            "aria-label": helpMode ? text("keyboard_shortcuts") : text("command_palette"),
             onKeyDown: handleDialogKeyDown,
             sx: {
               width: helpMode
@@ -776,7 +808,7 @@ export function render({model, view}) {
           </Box>
           {helpMode ? (
             <Typography variant="subtitle1" sx={{flex: 1, fontWeight: 500}}>
-              Keyboard shortcuts
+              {text("keyboard_shortcuts")}
             </Typography>
           ) : (
             <InputBase
@@ -797,7 +829,7 @@ export function render({model, view}) {
               sx={{fontSize: "1rem", "& input": {p: 0}}}
             />
           )}
-          <Kbd>Esc</Kbd>
+          <Kbd>{text("escape")}</Kbd>
         </Box>
 
         <Box
@@ -809,7 +841,7 @@ export function render({model, view}) {
             <Box
               id={listboxId}
               role="listbox"
-              aria-label="Commands"
+              aria-label={text("commands")}
               sx={{flex: 1, minWidth: 0, overflowY: "auto", p: 1}}
             >
               {groups.map(({group, matches}, gIdx) => {
@@ -899,7 +931,7 @@ export function render({model, view}) {
                             )}
                           </Box>
                           {item.shortcut?.length ? (
-                            <ShortcutChips keys={item.shortcut} />
+                            <ShortcutChips chords={item.shortcut} />
                           ) : item.hint ? (
                             <Typography variant="caption" sx={{color: "text.secondary", flexShrink: 0}}>
                               {item.hint}
@@ -938,17 +970,17 @@ export function render({model, view}) {
             }}
           >
             <Box component="span" sx={{display: "inline-flex", alignItems: "center", gap: 0.5}}>
-              <Kbd>↑</Kbd><Kbd>↓</Kbd> to navigate
+              <Kbd>↑</Kbd><Kbd>↓</Kbd> {text("navigate")}
             </Box>
             <Box component="span" sx={{display: "inline-flex", alignItems: "center", gap: 0.5}}>
-              <Kbd>Enter</Kbd> to select
+              <Kbd>{text("enter")}</Kbd> {text("select")}
             </Box>
             <Box component="span" sx={{display: "inline-flex", alignItems: "center", gap: 0.5}}>
-              <Kbd>Esc</Kbd> to close
+              <Kbd>{text("escape")}</Kbd> {text("close")}
             </Box>
             {help_shortcut && hasShortcuts && (
               <Box component="span" sx={{display: "inline-flex", alignItems: "center", gap: 0.5}}>
-                <Kbd>{help_shortcut}</Kbd> for shortcuts
+                <Kbd>{help_shortcut}</Kbd> {text("show_shortcuts")}
               </Box>
             )}
           </Box>

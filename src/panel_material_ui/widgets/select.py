@@ -518,6 +518,20 @@ class _RadioGroup(MaterialWidget):
             props['disabled_options'] = self._resolve_disabled_options(self.disabled_options)
         return props
 
+    def _process_property_change(self, msg):
+        if 'value' in msg and self.disabled_options:
+            blocked = set(self._resolve_disabled_options(self.disabled_options))
+            current = self.value if isinstance(self.value, list) else [self.value]
+            allowed = {
+                self.labels[indexOf(v, self.values)] for v in current if isIn(v, self.values)
+            }
+            value = msg['value']
+            if isinstance(value, list):
+                msg = dict(msg, value=[v for v in value if v not in blocked or v in allowed])
+            elif value in blocked and value not in allowed:
+                msg = {k: v for k, v in msg.items() if k != 'value'}
+        return super()._process_property_change(msg)
+
 
 class RadioBoxGroup(_RadioGroup, MaterialSingleSelectBase):
     """

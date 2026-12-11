@@ -66,14 +66,16 @@ def test_radio_box_group_card_variant_selection_and_keyboard(page):
     expect(cards.nth(1)).to_have_attribute("aria-checked", "true")
     expect(cards.nth(0)).to_have_attribute("aria-checked", "false")
 
-    # Clicking disabled card does not change value
+    # Clicking disabled card does not change value: the next change seen is the ArrowDown below
+    seen = []
+    widget.param.watch(lambda event: seen.append(event.new), "value")
     cards.nth(2).click(force=True)
     expect(cards.nth(1)).to_have_attribute("aria-checked", "true")
-    assert widget.value == "sales"
 
     # ArrowDown skips disabled card (index 2) to index 3 ("report")
     cards.nth(1).press("ArrowDown")
     wait_until(lambda: widget.value == "report", page)
+    assert seen == ["report"]
     expect(cards.nth(3)).to_have_attribute("aria-checked", "true")
 
     # ArrowDown wraps around to index 0 ("blank")
@@ -122,3 +124,8 @@ def test_radio_box_group_card_dark_theme(page):
     expect(card).to_have_count(1)
     bg = card.evaluate("el => getComputedStyle(el).backgroundColor")
     assert bg != "rgba(0, 0, 0, 0)"
+
+    # The label uses the dark palette's light text colour
+    color = card.locator(".MuiTypography-root").first.evaluate("el => getComputedStyle(el).color")
+    channels = [int(float(c)) for c in color[color.index("(") + 1:color.index(")")].split(",")[:3]]
+    assert sum(channels) / 3 > 192

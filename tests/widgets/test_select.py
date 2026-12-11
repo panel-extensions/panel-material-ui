@@ -556,3 +556,20 @@ def test_radio_group_metadata_handles_unhashable_values(document, comm):
 
     assert model.data.descriptions == ['List one', None]
     assert model.data.icons == [None, 'list']
+
+
+def test_radio_box_group_ignores_disabled_option_from_browser():
+    group = RadioBoxGroup(options={'A': 'a', 'B': 'b'}, value='a', disabled_options=['b'])
+    group._process_events({'value': 'B'})
+    assert group.value == 'a'
+
+    # An option disabled after it was selected can still be sent back unchanged
+    group.disabled_options = ['a']
+    group._process_events({'value': 'A'})
+    assert group.value == 'a'
+
+
+def test_check_box_group_drops_disabled_options_from_browser():
+    group = CheckBoxGroup(options=['A', 'B', 'C'], value=['C'], disabled_options=['B', 'C'])
+    group._process_events({'value': ['A', 'B', 'C']})
+    assert group.value == ['A', 'C']

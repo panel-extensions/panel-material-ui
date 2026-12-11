@@ -74,10 +74,9 @@ def test_command_palette_open_fuzzy_search_and_select(page):
     expect(options.nth(0)).to_have_attribute("aria-selected", "true")
     expect(options.nth(1)).to_have_attribute("aria-disabled", "true")
 
-    # Clicking a disabled option does not run or close
+    # Clicking a disabled option does not run or close; the select at the end checks nothing was sent
     options.nth(1).click(force=True)
     expect(dialog).to_be_visible()
-    assert clicked == []
 
     # ArrowDown skips disabled item (index 1) and lands on Save Document (index 2)
     combobox = dialog.get_by_role("combobox")
@@ -113,7 +112,8 @@ def test_command_palette_open_fuzzy_search_and_select(page):
 
     expect(dialog).to_have_count(0)
     wait_until(lambda: palette.open is False, page)
-    wait_until(lambda: len(clicked) == 1, page)
+    wait_until(lambda: len(clicked) >= 1, page)
+    assert len(clicked) == 1
     assert clicked[0]["id"] == "action:save"
     assert clicked[0]["custom_meta"] == "kept-in-python"
     assert palette.value == clicked[0]
@@ -132,6 +132,7 @@ def test_command_palette_global_shortcut_and_standalone_shortcuts(page):
         on_shortcut=fired.append,
     )
     palette.register_shortcut("Mod+S", "Save work", save_fired.append, id="save", group="Editing")
+    palette.register_shortcut(["Mod+Shift+Z", "Ctrl+Y"], "Redo", id="redo", group="Editing")
     text_input = TextInput(label="Notes")
     serve_component(page, Column(text_input, palette))
 
@@ -143,23 +144,35 @@ def test_command_palette_global_shortcut_and_standalone_shortcuts(page):
     wait_until(lambda: len(fired) == 1 and fired[0]["id"] == "refresh", page)
 
     # Standalone modifier shortcut fires and runs both specific and general callbacks
-    page.keyboard.press("Control+s")
+    page.keyboard.press("ControlOrMeta+s")
     wait_until(lambda: len(save_fired) == 1 and save_fired[0]["id"] == "save", page)
-    assert len(fired) == 2
+    wait_until(lambda: len(fired) == 2, page)
 
-    # Disabled shortcut is ignored
+    # Either chord of a shortcut with alternatives fires it
+    page.keyboard.press("ControlOrMeta+Shift+z")
+    wait_until(lambda: len(fired) == 3 and fired[-1]["id"] == "redo", page)
+    page.keyboard.press("Control+y")
+    wait_until(lambda: len(fired) == 4 and fired[-1]["id"] == "redo", page)
+
+    # Disabled shortcut is ignored: the refresh sent after it is the next event
     page.keyboard.press("d")
-    assert len(fired) == 2
+    page.keyboard.press("r")
+    wait_until(lambda: len(fired) >= 5, page)
+    assert [f["id"] for f in fired[4:]] == ["refresh"]
 
     # Typing inside a TextInput does NOT trigger standalone shortcuts
     input_el = page.locator("input").first
     input_el.click()
     page.keyboard.press("r")
     expect(input_el).to_have_value("r")
-    assert len(fired) == 2
+    page.locator("body").click()
+    page.keyboard.press("r")
+    wait_until(lambda: len(fired) >= 6, page)
+    assert len(fired) == 6
 
     # Global open shortcut (Mod+K) still opens the palette even from inside an input
-    page.keyboard.press("Control+k")
+    input_el.click()
+    page.keyboard.press("ControlOrMeta+k")
     dialog = page.locator(".pmui-command-palette-dialog")
     expect(dialog).to_be_visible()
     expect(dialog.get_by_text("First Action")).to_be_visible()
@@ -196,10 +209,12 @@ def test_command_palette_on_open_lazy_items_and_compact_trigger(page):
     expect(dialog.get_by_text("Loaded on open")).to_be_visible()
 
 
-def test_command_palette_programmatic_open_and_dark_page(page):
+def test_command_palette_programmatic_open_runs_on_open_in_dark_theme(page):
+    opened = []
     palette = CommandPalette(
         items=[{"id": "ping", "label": "Ping"}],
         shortcuts=[{"label": "Open palette", "keys": ["Mod", "K"], "group": "General"}],
+        on_open=lambda: opened.append(True),
     )
     app = Page(header=[palette], main=[], dark_theme=True)
     serve_component(page, app)
@@ -208,6 +223,45 @@ def test_command_palette_programmatic_open_and_dark_page(page):
     dialog = page.locator(".pmui-command-palette-dialog")
     expect(dialog).to_be_visible()
     expect(dialog.get_by_text("Ping")).to_be_visible()
+    assert opened == [True]
+
+    # The dialog uses the dark palette: light text on a dark paper
+    background = dialog.evaluate("el => getComputedStyle(el).backgroundColor")
+    color = dialog.evaluate("el => getComputedStyle(el).color")
+    channels = lambda css: [int(float(c)) for c in css[css.index("(") + 1:css.index(")")].split(",")[:3]]  # noqa: E731
+    assert sum(channels(background)) / 3 < 128
+    assert sum(channels(color)) / 3 > 192
 
     palette.open = False
     expect(dialog).to_have_count(0)
+
+
+def test_command_palette_query_item(page):
+    queries, clicked = [], []
+    palette = CommandPalette(
+        items=[{"id": "revenue", "label": "Revenue dashboard"}],
+        query_label="Ask the assistant",
+        on_query=queries.append,
+        on_click=clicked.append,
+    )
+    serve_component(page, palette)
+
+    page.locator(".pmui-command-palette-trigger").click()
+    dialog = page.locator(".pmui-command-palette-dialog")
+    combobox = dialog.get_by_role("combobox")
+    options = dialog.get_by_role("option")
+
+    # A short query that matches puts the query item last
+    combobox.fill("revenue")
+    expect(options).to_have_count(2)
+    expect(options.nth(0)).to_contain_text("Revenue dashboard")
+    expect(options.nth(1)).to_contain_text('Ask the assistant: \u201crevenue\u201d')
+
+    # A sentence puts it first, and choosing it sends the query
+    combobox.fill("revenue by region last year")
+    expect(options.first).to_contain_text("Ask the assistant: \u201crevenue by region last year\u201d")
+    combobox.press("Enter")
+    expect(dialog).to_have_count(0)
+    wait_until(lambda: queries == ["revenue by region last year"], page)
+    assert clicked == []
+    assert palette.value is None

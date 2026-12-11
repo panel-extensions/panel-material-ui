@@ -162,10 +162,12 @@ def test_checkbox_group_card_variant(page):
     wait_until(lambda: widget.value == ["search", "export"], page)
     expect(cards.nth(1)).to_have_attribute("aria-checked", "true")
 
-    # Disabled card cannot be toggled
+    # Disabled card cannot be toggled: the next change seen is the Space below
+    seen = []
+    widget.param.watch(lambda event: seen.append(event.new), "value")
     cards.nth(2).click(force=True)
-    assert widget.value == ["search", "export"]
 
     # Space toggles focused card off
     cards.nth(1).press("Space")
     wait_until(lambda: widget.value == ["search"], page)
+    assert seen == [["search"]]
