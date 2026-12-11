@@ -104,7 +104,8 @@ class Page(MaterialComponent, ResourceComponent):
 
     apple_touch_icon = param.ClassSelector(default=None, class_=(str, pathlib.Path), doc="""
         The Apple touch icon of the page (file path, URL or data URI). Updates
-        the document's ``<link rel="apple-touch-icon">`` tag live when changed.""")
+        the document's ``<link rel="apple-touch-icon">`` tag live when changed.
+        Falls back to ``meta.apple_touch_icon`` when unset.""")
 
     breakpoint: t.Literal["xs", "sm", "md", "lg", "xl"] | None = param.Selector(
         default=None,
@@ -140,7 +141,8 @@ class Page(MaterialComponent, ResourceComponent):
 
     favicon = param.ClassSelector(default=None, class_=(str, pathlib.Path), doc="""
         The favicon of the page (file path, URL or data URI). Updates the
-        document's ``<link rel="icon">`` tag live when changed.""")
+        document's ``<link rel="icon">`` tag live when changed. Falls back to
+        ``meta.icon`` when unset.""")
 
     header = Children(doc="Items rendered in the header.")
 
@@ -372,11 +374,40 @@ class Page(MaterialComponent, ResourceComponent):
             else:
                 logo = _read_icon(logo)
             params['logo'] = logo
-        for icon_param in ('favicon', 'apple_touch_icon'):
+        for icon_param, meta_param in (('favicon', 'icon'), ('apple_touch_icon', 'apple_touch_icon')):
             if icon_param in params:
-                icon = params[icon_param]
+                icon = params[icon_param] or getattr(self.meta, meta_param)
                 params[icon_param] = str(_read_icon(icon)) if icon else None
         return params
+
+    def _init_params(self) -> dict[str, t.Any]:
+        params = super()._init_params()
+        # Unset icons still sync, so the meta icons they fall back to reach the client.
+        for icon_param in ('favicon', 'apple_touch_icon'):
+            params.setdefault(icon_param, None)
+        return params
+
+    def _process_property_change(self, props):
+        props = super()._process_property_change(props)
+        # The icons are server file paths read and inlined by
+        # _process_param_change, so a client write would let any browser
+        # read image files from the server.
+        for icon_param in ('apple_touch_icon', 'favicon', 'logo'):
+            props.pop(icon_param, None)
+        return props
+
+    @param.depends('meta', watch=True)
+    def _update_meta_icons(self):
+        events = [
+            param.parameterized.Event(
+                what='value', name=icon_param, obj=self, cls=type(self),
+                old=value, new=value, type='triggered'
+            )
+            for icon_param in ('favicon', 'apple_touch_icon')
+            if not (value := getattr(self, icon_param))
+        ]
+        if events:
+            self._param_change(*events)
 
     def _populate_template_variables(self, template_variables):
         template_variables['meta'] = self.meta

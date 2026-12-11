@@ -45,7 +45,9 @@ class Reveal(MaterialComponent):
 
     sticky_class = param.String(default="", doc="""
         Optional CSS class of sticky bars whose height should be cleared above
-        the scrolled target so it does not land underneath them.""")
+        the scrolled target so it does not land underneath them. This matters
+        for ``block='start'`` or ``'nearest'``; with the default
+        ``block='center'`` the target already lands below the bars.""")
 
     _esm_base = "Reveal.jsx"
 
@@ -62,7 +64,7 @@ class Reveal(MaterialComponent):
         focus: bool = False,
         block: t.Literal["start", "center", "end", "nearest"] = "center",
         settled: bool | None = None,
-        timeout: int | None = None,
+        settle_timeout: int | None = None,
         sticky_class: str | None = None,
     ) -> None:
         """
@@ -82,12 +84,14 @@ class Reveal(MaterialComponent):
         settled: bool | None
             Whether to wait until the target element stops moving or resizing
             before scrolling. Defaults to the component's `settled` parameter.
-        timeout: int | None
+        settle_timeout: int | None
             Maximum milliseconds to wait for the element to settle before
-            scrolling anyway. Defaults to `settle_timeout`.
+            scrolling anyway. Defaults to the component's `settle_timeout`
+            parameter.
         sticky_class: str | None
             Optional CSS class of sticky bars to clear above the target when
-            scrolling. Defaults to the component's `sticky_class` parameter.
+            scrolling with `block='start'` or `'nearest'`. Defaults to the
+            component's `sticky_class` parameter.
         """
         msg: dict[str, t.Any] = {
             "css_class": css_class,
@@ -98,7 +102,7 @@ class Reveal(MaterialComponent):
         use_settled = self.settled if settled is None else settled
         if use_settled:
             msg["settled"] = True
-            msg["timeout"] = self.settle_timeout if timeout is None else timeout
+            msg["timeout"] = self.settle_timeout if settle_timeout is None else settle_timeout
         use_sticky = self.sticky_class if sticky_class is None else sticky_class
         if use_sticky:
             msg["sticky_class"] = use_sticky

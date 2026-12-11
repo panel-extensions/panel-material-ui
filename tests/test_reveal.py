@@ -46,7 +46,7 @@ def test_reveal_scroll_to_settled_and_sticky():
     }]
 
     sent.clear()
-    reveal.scroll_to("tile", highlight=False, block="nearest", settled=True, timeout=1500, sticky_class="bar")
+    reveal.scroll_to("tile", highlight=False, block="nearest", settled=True, settle_timeout=1500, sticky_class="bar")
     assert sent == [{
         "css_class": "tile",
         "highlight": False,

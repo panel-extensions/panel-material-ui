@@ -14,6 +14,7 @@ from panel.io.resources import CDN_DIST
 from panel.io.state import state
 from panel.util import edit_readonly
 from panel_material_ui.base import _env
+from panel_material_ui.template.base import Meta
 from panel_material_ui.theme import PANEL_DESIGN_HOOKS
 
 STATIC_PATH = pathlib.Path(__file__).parent.parent / "doc" / "_static"
@@ -324,3 +325,38 @@ def test_page_breakpoint_readonly_and_watchable(document, comm):
     page._process_events({"breakpoint": "xs"})
     assert page.breakpoint == "xs"
     assert seen == ["lg", "xs"]
+
+
+@pytest.mark.parametrize("icon_param", ["favicon", "apple_touch_icon", "logo"])
+def test_page_icons_not_writable_from_client(document, comm, icon_param, tmp_path):
+    icon_path = tmp_path / "secret.png"
+    icon_path.write_bytes((STATIC_PATH / "icons" / "icon-16x16.png").read_bytes())
+    page = pmui.Page(**{icon_param: "https://example.com/icon.png"})
+    model = page.get_root(document, comm=comm)
+
+    page._process_events({icon_param: str(icon_path)})
+
+    assert getattr(page, icon_param) == "https://example.com/icon.png"
+    assert getattr(model.data, icon_param) == "https://example.com/icon.png"
+
+
+def test_page_cleared_icons_fall_back_to_meta(document, comm):
+    page = pmui.Page(
+        meta_icon="https://example.com/meta.ico",
+        meta_apple_touch_icon="https://example.com/meta-touch.png",
+    )
+    model = page.get_root(document, comm=comm)
+    assert model.data.favicon == "https://example.com/meta.ico"
+    assert model.data.apple_touch_icon == "https://example.com/meta-touch.png"
+
+    page.param.update(favicon="https://example.com/new.ico", apple_touch_icon="https://example.com/touch.png")
+    assert model.data.favicon == "https://example.com/new.ico"
+    assert model.data.apple_touch_icon == "https://example.com/touch.png"
+
+    page.param.update(favicon=None, apple_touch_icon=None)
+    assert model.data.favicon == "https://example.com/meta.ico"
+    assert model.data.apple_touch_icon == "https://example.com/meta-touch.png"
+
+    page.meta = Meta(icon="https://example.com/other.ico")
+    assert model.data.favicon == "https://example.com/other.ico"
+    assert model.data.apple_touch_icon is None

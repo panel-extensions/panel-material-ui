@@ -130,6 +130,7 @@ export function render({model}) {
           }
           const late = performance.now() - start >= timeout
           if (el && (still >= SETTLE_STILL || late)) {
+            // Only the first match was measured, collect again to outline every one.
             const found = collect(document, msg.css_class, [])
             reveal(found.length ? found : [el], msg)
           } else if (!late) {

@@ -110,7 +110,7 @@ def test_reveal_settled_waits_until_element_stops_moving(page):
 
     reveal = Reveal(color="error", duration=1000)
     trigger = Button(label="Scroll settled")
-    trigger.on_click(lambda _: reveal.scroll_to("moving", settled=True, timeout=3000))
+    trigger.on_click(lambda _: reveal.scroll_to("moving", settled=True, settle_timeout=3000))
     cards = [
         Paper(Typography(f"Card {i}"), height=300, width=200, css_classes=["moving"] if i == 6 else [])
         for i in range(10)
@@ -118,8 +118,9 @@ def test_reveal_settled_waits_until_element_stops_moving(page):
     serve_component(page, Column(reveal, trigger, *cards))
     expect(page.get_by_text("Card 0")).to_be_in_viewport()
 
-    # Keep shifting the target element's margin for ~400ms while recording when
-    # scrollIntoView actually runs relative to the final movement.
+    # The click starts shifting the target element's margin for ~400ms, so the
+    # movement outlasts the round trip to the server however slow it is, and
+    # records when scrollIntoView actually runs relative to the final movement.
     page.evaluate("""() => {
       function findMoving(root) {
         for (const el of root.querySelectorAll("*")) {
@@ -138,15 +139,17 @@ def test_reveal_settled_waits_until_element_stops_moving(page):
         window.__revealTest.scrolledAt = performance.now()
         return orig(...args)
       }
-      let step = 0
-      const timer = setInterval(() => {
-        step += 1
-        target.style.marginTop = `${step * 12}px`
-        if (step >= 8) {
-          clearInterval(timer)
-          window.__revealTest.stoppedAt = performance.now()
-        }
-      }, 50)
+      document.addEventListener("click", () => {
+        let step = 0
+        const timer = setInterval(() => {
+          step += 1
+          target.style.marginTop = `${step * 12}px`
+          if (step >= 8) {
+            clearInterval(timer)
+            window.__revealTest.stoppedAt = performance.now()
+          }
+        }, 50)
+      }, {capture: true, once: true})
     }""")
 
     page.get_by_role("button", name="Scroll settled").click()
@@ -162,7 +165,7 @@ def test_reveal_settled_timeout_scrolls_moving_element(page):
 
     reveal = Reveal(color="error", duration=400)
     trigger = Button(label="Scroll with timeout")
-    trigger.on_click(lambda _: reveal.scroll_to("endless", highlight=False, settled=True, timeout=350))
+    trigger.on_click(lambda _: reveal.scroll_to("endless", highlight=False, settled=True, settle_timeout=1000))
     cards = [
         Paper(Typography(f"Card {i}"), height=300, width=200, css_classes=["endless"] if i == 6 else [])
         for i in range(10)
@@ -181,18 +184,31 @@ def test_reveal_settled_timeout_scrolls_moving_element(page):
         return null
       }
       const target = findTarget(document)
-      let toggle = false
+      const orig = target.scrollIntoView.bind(target)
+      window.__revealTest = {clickedAt: null, scrolledAt: null}
+      target.scrollIntoView = (...args) => {
+        window.__revealTest.scrolledAt = performance.now()
+        return orig(...args)
+      }
+      document.addEventListener("click", () => {
+        window.__revealTest.clickedAt = performance.now()
+      }, {capture: true, once: true})
+      // Never still between two checks, so only the timeout ends the wait.
+      let step = 0
       window.__endlessTimer = setInterval(() => {
-        toggle = !toggle
-        target.style.marginTop = toggle ? "20px" : "0px"
-      }, 40)
+        step += 1
+        target.style.marginTop = `${(step * 3) % 240}px`
+      }, 20)
     }""")
 
     try:
         page.get_by_role("button", name="Scroll with timeout").click()
         expect(page.get_by_text("Card 6")).to_be_in_viewport()
+        wait_until(lambda: page.evaluate("() => window.__revealTest.scrolledAt != null"), page)
     finally:
         page.evaluate("() => clearInterval(window.__endlessTimer)")
+    info = page.evaluate("() => window.__revealTest")
+    assert info["scrolledAt"] - info["clickedAt"] >= 1000
 
 
 def test_reveal_sticky_class_clears_sticky_bar(page):
