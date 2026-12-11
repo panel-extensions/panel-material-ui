@@ -503,3 +503,73 @@ def test_toggle_group_validates_arguments():
         ToggleGroup(options=['a'], behavior='toggle')
     with pytest.raises(ValueError, match='single value'):
         ToggleGroup(options=['a'], behavior='radio', value=['a'])
+
+
+@pytest.mark.parametrize('widget_cls', [RadioBoxGroup, CheckBoxGroup])
+def test_radio_group_card_variant_and_metadata_lists(document, comm, widget_cls):
+    group = widget_cls(
+        label='Start from',
+        options=['Blank', 'Overview', 'Report'],
+        descriptions=['Empty canvas', 'KPIs and charts'],
+        icons=['add', 'dashboard', 'article'],
+        disabled_options=['Report'],
+        variant='card',
+    )
+    model = group.get_root(document, comm=comm)
+
+    assert model.data.variant == 'card'
+    assert model.data.descriptions == ['Empty canvas', 'KPIs and charts', None]
+    assert model.data.icons == ['add', 'dashboard', 'article']
+    assert model.data.disabled_options == ['Report']
+
+
+@pytest.mark.parametrize('widget_cls', [RadioBoxGroup, CheckBoxGroup])
+def test_radio_group_metadata_dicts_by_label_and_value(document, comm, widget_cls):
+    group = widget_cls(
+        options={'Blank': 'blank', 'Overview': 'overview', 'Report': 'report'},
+        descriptions={'Blank': 'Empty canvas', 'overview': 'KPIs and charts'},
+        icons={'blank': 'add', 'Report': 'article'},
+        disabled_options=['report'],
+        variant='card',
+    )
+    model = group.get_root(document, comm=comm)
+
+    assert model.data.descriptions == ['Empty canvas', 'KPIs and charts', None]
+    assert model.data.icons == ['add', None, 'article']
+    assert model.data.disabled_options == ['Report']
+
+    # Re-resolves when options change dynamically
+    group.options = {'Report': 'report', 'Blank': 'blank'}
+    assert model.data.descriptions == [None, 'Empty canvas']
+    assert model.data.icons == ['article', 'add']
+    assert model.data.disabled_options == ['Report']
+
+
+def test_radio_group_metadata_handles_unhashable_values(document, comm):
+    group = RadioBoxGroup(
+        options={'First': [1, 2], 'Second': [3, 4]},
+        descriptions={'First': 'List one'},
+        icons={'Second': 'list'},
+        variant='card',
+    )
+    model = group.get_root(document, comm=comm)
+
+    assert model.data.descriptions == ['List one', None]
+    assert model.data.icons == [None, 'list']
+
+
+def test_radio_box_group_ignores_disabled_option_from_browser():
+    group = RadioBoxGroup(options={'A': 'a', 'B': 'b'}, value='a', disabled_options=['b'])
+    group._process_events({'value': 'B'})
+    assert group.value == 'a'
+
+    # An option disabled after it was selected can still be sent back unchanged
+    group.disabled_options = ['a']
+    group._process_events({'value': 'A'})
+    assert group.value == 'a'
+
+
+def test_check_box_group_drops_disabled_options_from_browser():
+    group = CheckBoxGroup(options=['A', 'B', 'C'], value=['C'], disabled_options=['B', 'C'])
+    group._process_events({'value': ['A', 'B', 'C']})
+    assert group.value == ['A', 'C']
