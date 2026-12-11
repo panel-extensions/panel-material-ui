@@ -103,3 +103,137 @@ def test_reveal_repeated_within_duration_restores_original_outline(page):
     assert "solid" in _outline(page, "Card 6")
     wait_until(lambda: _outline(page, "Card 6") == "", page)
     wait_until(lambda: _outline(page, "Card 8") == "", page)
+
+
+def test_reveal_settled_waits_until_element_stops_moving(page):
+    from panel_material_ui.widgets import Button
+
+    reveal = Reveal(color="error", duration=1000)
+    trigger = Button(label="Scroll settled")
+    trigger.on_click(lambda _: reveal.scroll_to("moving", settled=True, timeout=3000))
+    cards = [
+        Paper(Typography(f"Card {i}"), height=300, width=200, css_classes=["moving"] if i == 6 else [])
+        for i in range(10)
+    ]
+    serve_component(page, Column(reveal, trigger, *cards))
+    expect(page.get_by_text("Card 0")).to_be_in_viewport()
+
+    # Keep shifting the target element's margin for ~400ms while recording when
+    # scrollIntoView actually runs relative to the final movement.
+    page.evaluate("""() => {
+      function findMoving(root) {
+        for (const el of root.querySelectorAll("*")) {
+          if (el.classList.contains("moving")) return el
+          if (el.shadowRoot) {
+            const hit = findMoving(el.shadowRoot)
+            if (hit) return hit
+          }
+        }
+        return null
+      }
+      const target = findMoving(document)
+      const orig = target.scrollIntoView.bind(target)
+      window.__revealTest = {scrolledAt: null, stoppedAt: null}
+      target.scrollIntoView = (...args) => {
+        window.__revealTest.scrolledAt = performance.now()
+        return orig(...args)
+      }
+      let step = 0
+      const timer = setInterval(() => {
+        step += 1
+        target.style.marginTop = `${step * 12}px`
+        if (step >= 8) {
+          clearInterval(timer)
+          window.__revealTest.stoppedAt = performance.now()
+        }
+      }, 50)
+    }""")
+
+    page.get_by_role("button", name="Scroll settled").click()
+    expect(page.get_by_text("Card 6")).to_be_in_viewport()
+    wait_until(lambda: page.evaluate("() => window.__revealTest.scrolledAt != null"), page)
+    info = page.evaluate("() => window.__revealTest")
+    assert info["stoppedAt"] is not None
+    assert info["scrolledAt"] >= info["stoppedAt"]
+
+
+def test_reveal_settled_timeout_scrolls_moving_element(page):
+    from panel_material_ui.widgets import Button
+
+    reveal = Reveal(color="error", duration=400)
+    trigger = Button(label="Scroll with timeout")
+    trigger.on_click(lambda _: reveal.scroll_to("endless", highlight=False, settled=True, timeout=350))
+    cards = [
+        Paper(Typography(f"Card {i}"), height=300, width=200, css_classes=["endless"] if i == 6 else [])
+        for i in range(10)
+    ]
+    serve_component(page, Column(reveal, trigger, *cards))
+
+    page.evaluate("""() => {
+      function findTarget(root) {
+        for (const el of root.querySelectorAll("*")) {
+          if (el.classList.contains("endless")) return el
+          if (el.shadowRoot) {
+            const hit = findTarget(el.shadowRoot)
+            if (hit) return hit
+          }
+        }
+        return null
+      }
+      const target = findTarget(document)
+      let toggle = false
+      window.__endlessTimer = setInterval(() => {
+        toggle = !toggle
+        target.style.marginTop = toggle ? "20px" : "0px"
+      }, 40)
+    }""")
+
+    try:
+        page.get_by_role("button", name="Scroll with timeout").click()
+        expect(page.get_by_text("Card 6")).to_be_in_viewport()
+    finally:
+        page.evaluate("() => clearInterval(window.__endlessTimer)")
+
+
+def test_reveal_sticky_class_clears_sticky_bar(page):
+    from panel_material_ui.widgets import Button
+
+    reveal = Reveal(settled=True, sticky_class="sticky-bar")
+    trigger = Button(label="Jump to card 2")
+    trigger.on_click(lambda _: reveal.scroll_to("target-card", highlight=False, block="start"))
+    bar = Paper(
+        Typography("Sticky Bar"),
+        height=80,
+        sizing_mode="stretch_width",
+        css_classes=["sticky-bar"],
+        styles={"position": "sticky", "top": "0px", "z-index": "10"},
+    )
+    cards = [
+        Paper(Typography(f"Item {i}"), height=250, width=300, css_classes=["target-card"] if i == 2 else [])
+        for i in range(12)
+    ]
+    scroller = Column(bar, *cards, height=500, scroll=True, css_classes=["scroll-box"])
+    serve_component(page, Column(reveal, trigger, scroller))
+
+    # Scroll far down so Item 2 sits above the visible area, then reveal it.
+    page.evaluate("""() => {
+      function findBox(root) {
+        for (const el of root.querySelectorAll("*")) {
+          if (el.classList.contains("scroll-box")) return el
+          if (el.shadowRoot) {
+            const hit = findBox(el.shadowRoot)
+            if (hit) return hit
+          }
+        }
+        return null
+      }
+      const box = findBox(document)
+      box.scrollTop = 2000
+    }""")
+
+    page.get_by_role("button", name="Jump to card 2").click()
+    expect(page.get_by_text("Item 2")).to_be_in_viewport()
+    wait_until(lambda: (
+        page.get_by_text("Item 2").bounding_box()["y"]
+        >= page.get_by_text("Sticky Bar").bounding_box()["y"] + page.get_by_text("Sticky Bar").bounding_box()["height"]
+    ), page)

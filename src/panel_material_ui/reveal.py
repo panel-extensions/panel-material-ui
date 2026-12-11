@@ -35,6 +35,18 @@ class Reveal(MaterialComponent):
     duration = param.Integer(default=2200, bounds=(0, None), doc="""
         Milliseconds the outline is shown before it fades.""")
 
+    settled = param.Boolean(default=False, doc="""
+        Whether ``scroll_to`` waits until the target element stops moving or
+        resizing before scrolling.""")
+
+    settle_timeout = param.Integer(default=3000, bounds=(0, None), doc="""
+        Maximum milliseconds to wait for the target element to settle before
+        scrolling anyway when ``settled=True``.""")
+
+    sticky_class = param.String(default="", doc="""
+        Optional CSS class of sticky bars whose height should be cleared above
+        the scrolled target so it does not land underneath them.""")
+
     _esm_base = "Reveal.jsx"
 
     def __init__(self, **params):
@@ -49,6 +61,9 @@ class Reveal(MaterialComponent):
         highlight: bool = True,
         focus: bool = False,
         block: t.Literal["start", "center", "end", "nearest"] = "center",
+        settled: bool | None = None,
+        timeout: int | None = None,
+        sticky_class: str | None = None,
     ) -> None:
         """
         Scroll to the first element carrying `css_class` and outline every one.
@@ -64,8 +79,30 @@ class Reveal(MaterialComponent):
             reader users land on it too.
         block: str
             Where the first element is aligned in the scrolled area.
+        settled: bool | None
+            Whether to wait until the target element stops moving or resizing
+            before scrolling. Defaults to the component's `settled` parameter.
+        timeout: int | None
+            Maximum milliseconds to wait for the element to settle before
+            scrolling anyway. Defaults to `settle_timeout`.
+        sticky_class: str | None
+            Optional CSS class of sticky bars to clear above the target when
+            scrolling. Defaults to the component's `sticky_class` parameter.
         """
-        self._send_msg({"css_class": css_class, "highlight": highlight, "focus": focus, "block": block})
+        msg: dict[str, t.Any] = {
+            "css_class": css_class,
+            "highlight": highlight,
+            "focus": focus,
+            "block": block,
+        }
+        use_settled = self.settled if settled is None else settled
+        if use_settled:
+            msg["settled"] = True
+            msg["timeout"] = self.settle_timeout if timeout is None else timeout
+        use_sticky = self.sticky_class if sticky_class is None else sticky_class
+        if use_sticky:
+            msg["sticky_class"] = use_sticky
+        self._send_msg(msg)
 
 
 __all__ = ["Reveal"]

@@ -261,3 +261,66 @@ def test_page_rail_open_synced_both_ways(document, comm):
     model.data.rail_open = False
     assert page.rail_open is False
     assert page.sidebar_open is True
+
+
+def test_apple_touch_icon():
+    html = _render_page(apple_touch_icon=STATIC_PATH / "icons" / "icon-16x16.png")
+    assert """<link rel="apple-touch-icon" href="data:image/png;""" in html
+
+    html_override = _render_page(
+        apple_touch_icon="https://example.com/page-touch.png",
+        meta_apple_touch_icon="https://example.com/meta-touch.png",
+    )
+    assert '<link rel="apple-touch-icon" href="https://example.com/page-touch.png">' in html_override
+
+
+def test_favicon_and_apple_touch_icon_synced(document, comm):
+    icon_path = STATIC_PATH / "icons" / "icon-16x16.png"
+    page = pmui.Page(favicon=icon_path, apple_touch_icon="https://example.com/touch.png")
+    model = page.get_root(document, comm=comm)
+    assert model.data.favicon.startswith("data:image/png;")
+    assert model.data.apple_touch_icon == "https://example.com/touch.png"
+
+    page.favicon = "https://example.com/new.ico"
+    assert model.data.favicon == "https://example.com/new.ico"
+
+    page.apple_touch_icon = icon_path
+    assert model.data.apple_touch_icon.startswith("data:image/png;")
+
+    page.favicon = None
+    page.apple_touch_icon = None
+    assert model.data.favicon is None
+    assert model.data.apple_touch_icon is None
+
+
+def test_page_leave_confirmation_synced(document, comm):
+    page = pmui.Page()
+    assert page.leave_confirmation is False
+    model = page.get_root(document, comm=comm)
+    assert model.data.leave_confirmation is False
+
+    page.leave_confirmation = True
+    assert model.data.leave_confirmation is True
+
+    page.leave_confirmation = False
+    assert model.data.leave_confirmation is False
+
+
+def test_page_breakpoint_readonly_and_watchable(document, comm):
+    page = pmui.Page()
+    assert page.breakpoint is None
+    with pytest.raises(TypeError):
+        page.breakpoint = "md"
+
+    seen = []
+    page.param.watch(lambda event: seen.append(event.new), "breakpoint")
+    model = page.get_root(document, comm=comm)
+    assert model.data.breakpoint is None
+
+    page._process_events({"breakpoint": "lg"})
+    assert page.breakpoint == "lg"
+    assert seen == ["lg"]
+
+    page._process_events({"breakpoint": "xs"})
+    assert page.breakpoint == "xs"
+    assert seen == ["lg", "xs"]

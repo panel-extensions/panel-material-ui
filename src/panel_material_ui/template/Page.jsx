@@ -57,6 +57,28 @@ function is_fullscreen(view) {
   const container = view.el.parentNode
   return container == null || container.parentNode === document.body
 }
+
+const DEFAULT_DOCUMENT_TITLES = new Set(["", "Panel App", "Panel Application", "Bokeh Application"])
+
+function update_head_icon(rel, href) {
+  const links = document.head.querySelectorAll(`link[rel="${rel}"]`)
+  if (!href) {
+    links.forEach((link) => link.remove())
+    return
+  }
+  const fresh = document.createElement("link")
+  fresh.rel = rel
+  fresh.href = href
+  if (links.length === 0) {
+    document.head.appendChild(fresh)
+    return
+  }
+  // Browsers only notice a new icon when its link node changes, not its href alone.
+  links[0].replaceWith(fresh)
+  for (let i = 1; i < links.length; i++) {
+    links[i].remove()
+  }
+}
 const PAGE_BUSY_TOOLBAR_SX = {m: "4px"}
 const PAGE_HEADER_ICON_SX = {
   mr: 2,
@@ -153,16 +175,19 @@ const Main = styled("main", {shouldForwardProp: (prop) => !["open", "variant", "
 
 export function render({model, view}) {
   const theme = useTheme()
+  const [apple_touch_icon] = model.useState("apple_touch_icon")
   const [busy] = model.useState("busy")
   const [busy_indicator] = model.useState("busy_indicator")
   const [contextbar_open, contextOpen] = model.useState("contextbar_open")
   const [contextbar_resizable] = model.useState("contextbar_resizable")
   const [contextbar_variant] = model.useState("contextbar_variant")
   const [contextbar_width, setContextbarWidth] = model.useState("contextbar_width")
+  const [favicon] = model.useState("favicon")
   const [main_width] = model.useState("main_width")
   const [header_color] = model.useState("header_color")
   const [header_width] = model.useState("header_width")
   const [dark_theme, setDarkTheme] = model.useState("dark_theme")
+  const [leave_confirmation] = model.useState("leave_confirmation")
   const [logo] = model.useState("logo")
   const [open, setOpen] = model.useState("sidebar_open")
   const [rail_open, setRailOpen] = model.useState("rail_open")
@@ -194,13 +219,20 @@ export function render({model, view}) {
   const contextbar = model.get_child("contextbar")
   const header = model.get_child("header")
   const main = model.get_child("main")
-  const isXl = useMediaQuery(theme.breakpoints.up("xl"))
-  const isLg = useMediaQuery(theme.breakpoints.up("lg"))
-  const isMd = useMediaQuery(theme.breakpoints.up("md"))
-  const isSm = useMediaQuery(theme.breakpoints.up("sm"))
-  // noSsr resolves the query on the first render, so the mount effect below
-  // sees the real width rather than the server-side default of false.
+  // noSsr resolves each query on the first render so breakpoint and mobile
+  // layout see the real width rather than the server-side default of false.
+  const isXl = useMediaQuery(theme.breakpoints.up("xl"), {noSsr: true})
+  const isLg = useMediaQuery(theme.breakpoints.up("lg"), {noSsr: true})
+  const isMd = useMediaQuery(theme.breakpoints.up("md"), {noSsr: true})
+  const isSm = useMediaQuery(theme.breakpoints.up("sm"), {noSsr: true})
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"), {noSsr: true})
+  const current_breakpoint = isXl ? "xl" : isLg ? "lg" : isMd ? "md" : isSm ? "sm" : "xs"
+
+  React.useEffect(() => {
+    if (model.breakpoint !== current_breakpoint) {
+      model.breakpoint = current_breakpoint
+    }
+  }, [current_breakpoint])
 
   // A callback ref, since refs are attached parent-last, so a ref object is
   // still unset when a child drawer's portal resolves its container and the
@@ -212,6 +244,40 @@ export function render({model, view}) {
     setFullscreen(is_fullscreen(view))
     setMounted(true)
   }, [])
+
+  const prevTitle = React.useRef(title)
+  React.useEffect(() => {
+    if (!fullscreen) { return }
+    const changed = prevTitle.current !== title
+    prevTitle.current = title
+    if (title && (changed || DEFAULT_DOCUMENT_TITLES.has(document.title))) {
+      document.title = title
+    }
+  }, [fullscreen, title])
+
+  const prevFavicon = React.useRef(favicon)
+  React.useEffect(() => {
+    if (!fullscreen || prevFavicon.current === favicon) { return }
+    prevFavicon.current = favicon
+    update_head_icon("icon", favicon)
+  }, [fullscreen, favicon])
+
+  const prevAppleTouchIcon = React.useRef(apple_touch_icon)
+  React.useEffect(() => {
+    if (!fullscreen || prevAppleTouchIcon.current === apple_touch_icon) { return }
+    prevAppleTouchIcon.current = apple_touch_icon
+    update_head_icon("apple-touch-icon", apple_touch_icon)
+  }, [fullscreen, apple_touch_icon])
+
+  React.useEffect(() => {
+    if (!fullscreen || !leave_confirmation) { return }
+    const onBeforeUnload = (event) => {
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", onBeforeUnload)
+    return () => window.removeEventListener("beforeunload", onBeforeUnload)
+  }, [fullscreen, leave_confirmation])
   // Temporary drawers are mounted inside the root, so the page's sx styles
   // them too. An inline page is part of a larger document (notebook, docs), so
   // its temporary drawers must not pull focus or keep it from the rest of it.
