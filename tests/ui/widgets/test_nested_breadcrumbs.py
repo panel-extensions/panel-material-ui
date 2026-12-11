@@ -572,7 +572,7 @@ def test_nested_breadcrumbs_intercept_links_modified_click(page):
     url = page.url
     with page.context.expect_page() as new_page:
         _segments(page).nth(1).click(modifiers=["ControlOrMeta"])
-    new_page.value.wait_for_url("**#browse", wait_until="commit")
+    expect(new_page.value).to_have_url(re.compile(r"#browse$"))
     assert page.url == url
     page.wait_for_timeout(300)
     assert widget.active == (0, 0, 1)
