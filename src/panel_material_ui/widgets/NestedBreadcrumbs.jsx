@@ -43,6 +43,10 @@ const LEVEL_SHRINK = 3
 const LEVEL_COMPACT = 4
 const LAST_MIN_WIDTH = 120
 
+// MUI Breadcrumbs collapses its middle items when there are more than
+// maxItems, which defaults to 8.
+const MUI_MAX_ITEMS = 8
+
 const COLLAPSE_SX = {
   overflow: "hidden",
   minWidth: 0,
@@ -166,7 +170,7 @@ MenuEmpty.muiSkipListHighlight = true
 // A segment's menu: its rows, with an optional search field, group headings
 // and keyboard handling that follows the WAI-ARIA menubar pattern.
 function SegmentMenu({
-  anchorEl, entries, keyboard, onClose, onNeighbour, onPick, searchThreshold,
+  anchorEl, entries, keyboard, onClose, onNeighbour, onPick, onTab, searchThreshold,
   interceptLinks, view
 }) {
   const theme = useTheme()
@@ -200,10 +204,17 @@ function SegmentMenu({
   const onKeyDownCapture = (event) => {
     const key = event.key
     const inInput = inputRef.current != null && event.target === inputRef.current
-    if (key === "Escape" || key === "Tab") {
+    if (key === "Escape") {
       event.preventDefault()
       event.stopPropagation()
       onClose(true)
+      return
+    }
+    if (key === "Tab") {
+      // Focus goes back to the segment before the browser moves it on, so Tab
+      // leaves the trail as it would from the segment itself.
+      event.stopPropagation()
+      onTab()
       return
     }
     if ((key === "ArrowLeft" || key === "ArrowRight") && !(inInput && query)) {
@@ -334,6 +345,7 @@ export function render({model, view}) {
   const [color] = model.useState("color")
   const [compact] = model.useState("compact")
   const [compact_below] = model.useState("compact_below")
+  const [current_opens_menu] = model.useState("current_opens_menu")
   const [intercept_links] = model.useState("intercept_links")
   const [items] = model.useState("items")
   const [max_items] = model.useState("max_items")
@@ -501,6 +513,12 @@ export function render({model, view}) {
     ))
   }
   const lastShown = shown.length - 1
+  const muiCollapses = !(collapse || isCompact) && shown.length > 2 && shown.length > (max_items || MUI_MAX_ITEMS)
+
+  // A menu belongs to the segment it was opened from: close it when the trail
+  // changes shape, since its index and anchor may then refer to another one.
+  const shapeKey = `${isCompact}|${shown.map((seg) => `${seg.kind}:${seg.depth ?? ""}`).join(",")}`
+  React.useEffect(() => { setMenu(null) }, [shapeKey])
 
   function menuEntries(seg) {
     if (!seg) { return [] }
@@ -563,6 +581,12 @@ export function render({model, view}) {
     }
   }
 
+  function tabOut() {
+    const i = menu ? menu.index : -1
+    setMenu(null)
+    if (i >= 0) { focusSegment(i) }
+  }
+
   function neighbour(step) {
     if (!menu) { return }
     let i = menu.index + step
@@ -584,10 +608,12 @@ export function render({model, view}) {
     closeMenu(keyboard)
   }
 
-  // Roving focus: one tab stop, arrows move between segments.
+  // Roving focus: one tab stop, arrows move between segments. Segments MUI
+  // has collapsed are not rendered, so they can't be the tab stop.
   const defaultFocus = (() => {
     const idx = shown.findIndex((seg) => seg.kind === "item" && seg.depth === explicitActiveDepth)
-    return idx >= 0 ? idx : lastShown
+    const hidden = muiCollapses && idx > 0 && idx < lastShown
+    return idx >= 0 && !hidden ? idx : lastShown
   })()
   const focusAt = focusIndex >= 0 && focusIndex < shown.length ? focusIndex : defaultFocus
 
@@ -597,7 +623,9 @@ export function render({model, view}) {
     const key = event.key
     if (key === "ArrowLeft" || key === "ArrowRight") {
       event.preventDefault()
-      const j = i + (key === "ArrowLeft" ? -1 : 1)
+      const step = key === "ArrowLeft" ? -1 : 1
+      let j = i + step
+      while (j >= 0 && j < shown.length && !segmentEl(j)) { j += step }
       if (j >= 0 && j < shown.length) { focusSegment(j) }
     } else if (key === "Home" || key === "End") {
       event.preventDefault()
@@ -784,12 +812,14 @@ export function render({model, view}) {
       tabIndex,
       onFocus,
       "aria-current": isActiveDepth ? "page" : undefined,
-      title: label !== item.label ? labelText(item.label) : undefined,
+      // Labels can be cut short by max_label_chars or by an ellipsis.
+      title: label !== item.label || collapse || isCompact ? labelText(item.label) : undefined,
       sx: segmentSx,
     }
 
-    // In the compact form the last segment is one button that opens its menu.
-    if (isCompact && isLast && menuable && shown.length > 1) {
+    // In the compact form, or with current_opens_menu, the last segment is
+    // one button that opens its menu.
+    if (isLast && menuable && (current_opens_menu || (isCompact && shown.length > 1))) {
       const isOpen = menu?.index === i
       return (
         <span key={`seg-${depth}`} style={wrapperStyle}>
@@ -861,7 +891,7 @@ export function render({model, view}) {
       >
         {breadcrumbItems}
       </Breadcrumbs>
-      {openSeg && hasMenu(openSeg) ? (
+      {openSeg && hasMenu(openSeg) && menu.anchor?.isConnected ? (
         <SegmentMenu
           key={menu.key}
           anchorEl={menu.anchor}
@@ -870,6 +900,7 @@ export function render({model, view}) {
           onClose={closeMenu}
           onNeighbour={neighbour}
           onPick={pick}
+          onTab={tabOut}
           searchThreshold={menu_search_threshold}
           interceptLinks={intercept_links}
           view={view}

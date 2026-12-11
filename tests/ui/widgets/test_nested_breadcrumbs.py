@@ -6,6 +6,8 @@ import pytest
 pytest.importorskip("playwright")
 
 from panel.tests.util import serve_component, wait_until
+from panel_material_ui.layout import Row
+from panel_material_ui.widgets import Button
 from panel_material_ui.widgets.menus import NestedBreadcrumbs
 from playwright.sync_api import expect
 
@@ -427,6 +429,7 @@ def test_nested_breadcrumbs_menu_search_threshold(page):
     expect(_segments(page).nth(2)).to_have_text("Dashboard 11")
 
     page.locator('button[aria-label="Change selection"]').last.click()
+    expect(search).to_be_focused()
     page.keyboard.type("zzz")
     expect(rows).to_have_count(0)
     expect(page.locator(".MuiMenu-paper")).to_contain_text("No matches")
@@ -471,6 +474,8 @@ def test_nested_breadcrumbs_keyboard_roving_focus(page):
 
 def test_nested_breadcrumbs_keyboard_menus(page):
     widget = NestedBreadcrumbs(items=_nav_items(), active=(0, 0, 1))
+    clicks = []
+    widget.on_click(clicks.append)
     serve_component(page, widget)
 
     segments = _segments(page)
@@ -510,12 +515,31 @@ def test_nested_breadcrumbs_keyboard_menus(page):
     expect(segments.nth(1)).to_have_text("Reports")
     expect(segments.nth(1)).to_be_focused()
 
-    # Space opens the menu too, without selecting the focused row on release
+    # Space opens the menu too, without clicking the focused row on release
+    n_clicks = len(clicks)
     page.keyboard.press(" ")
     expect(rows).to_have_count(3)
     expect(rows.nth(1)).to_be_focused()
     page.wait_for_timeout(200)
+    assert len(clicks) == n_clicks
     assert widget.active == (0, 1)
+
+
+def test_nested_breadcrumbs_keyboard_tab_leaves_menu(page):
+    widget = NestedBreadcrumbs(items=_nav_items(), active=(0, 0, 1))
+    after = Button(label="After")
+    serve_component(page, Row(widget, after))
+
+    segments = _segments(page)
+    segments.nth(2).focus()
+    page.keyboard.press("ArrowDown")
+    rows = page.locator(".MuiMenu-paper .MuiMenuItem-root")
+    expect(rows.nth(1)).to_be_focused()
+
+    # Tab closes the menu and moves on from the trail, as from the segment
+    page.keyboard.press("Tab")
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(page.locator("button", has_text="After")).to_be_focused()
 
 
 def test_nested_breadcrumbs_intercept_links_plain_click(page):
@@ -644,13 +668,15 @@ def test_nested_breadcrumbs_overflow_collapse_truncates_last_then_compacts(page)
 
     root = page.locator(".MuiBreadcrumbs-root")
     expect(root).to_have_attribute("data-level", "3")
-    last = _segments(page).last.locator(".nb-label")
-    wait_until(lambda: last.evaluate("el => el.scrollWidth > el.clientWidth"), page)
+    last = _segments(page).last
+    wait_until(lambda: last.locator(".nb-label").evaluate("el => el.scrollWidth > el.clientWidth"), page)
+    expect(last).to_have_attribute("title", "Clean Electricity Transition Overview")
 
     widget.width = 150
     expect(root).to_have_attribute("data-level", "4")
     expect(root).to_have_attribute("data-compact", "true")
     expect(page.locator('[aria-label="Up to Quarterly Planning Documents"]')).to_have_count(1)
+    expect(_segments(page).last).to_have_attribute("title", "Clean Electricity Transition Overview")
 
 
 def test_nested_breadcrumbs_compact(page):
@@ -694,3 +720,61 @@ def test_nested_breadcrumbs_compact_below(page):
     page.set_viewport_size({"width": 900, "height": 600})
     expect(root).not_to_have_attribute("data-compact", "true")
     expect(_segments(page)).to_have_count(3)
+
+
+def test_nested_breadcrumbs_current_opens_menu(page):
+    widget = NestedBreadcrumbs(items=_nav_items(), active=(0, 0, 1), current_opens_menu=True)
+    clicks = []
+    widget.on_click(clicks.append)
+    serve_component(page, widget)
+
+    segments = _segments(page)
+    expect(segments).to_have_count(3)
+    expect(segments.nth(2)).to_have_attribute("aria-haspopup", "menu")
+    # Only the earlier segments keep a separate chevron
+    expect(page.locator('button[aria-label="Change selection"]')).to_have_count(1)
+
+    segments.nth(2).click()
+    rows = page.locator(".MuiMenu-paper .MuiMenuItem-root")
+    expect(rows).to_have_count(4)
+    assert clicks == []
+    rows.nth(3).click()
+    wait_until(lambda: widget.active == (0, 0, 3), page)
+    expect(segments.nth(2)).to_contain_text("Dashboard 3")
+
+    # Enter on the focused segment opens the menu from the keyboard
+    segments.nth(2).focus()
+    page.keyboard.press("Enter")
+    expect(rows).to_have_count(4)
+    expect(rows.nth(3)).to_be_focused()
+
+    # Earlier segments still navigate
+    page.keyboard.press("Escape")
+    segments.nth(1).click()
+    wait_until(lambda: widget.active == (0, 0), page)
+
+
+def _deep_items(depth=10):
+    node = {"label": f"Level {depth - 1}"}
+    for i in range(depth - 2, -1, -1):
+        node = {"label": f"Level {i}", "items": [node, {"label": f"Other {i}"}]}
+    return [node]
+
+
+def test_nested_breadcrumbs_tab_stop_when_max_items_hides_current(page):
+    widget = NestedBreadcrumbs(items=_deep_items(), active=(0, 0, 0, 0), max_items=3)
+    serve_component(page, widget)
+
+    # MUI shows the first and last segments; the current one (Level 3) is hidden
+    segments = _segments(page)
+    expect(segments).to_have_count(2)
+    expect(segments.nth(1)).to_have_text("Level 9")
+    expect(page.locator('.MuiBreadcrumbs-root .nb-segment[tabindex="0"]')).to_have_count(1)
+    expect(segments.nth(1)).to_have_attribute("tabindex", "0")
+
+    # Arrow keys skip the collapsed segments
+    segments.nth(1).focus()
+    page.keyboard.press("ArrowLeft")
+    expect(segments.nth(0)).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(segments.nth(1)).to_be_focused()

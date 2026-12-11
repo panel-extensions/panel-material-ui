@@ -781,6 +781,11 @@ class NestedBreadcrumbs(NestedMenuBase, BreadcrumbsBase):
         Viewport width (in pixels) below which the compact form is used.
         ``None`` (default) only uses it when ``compact`` is set.""")
 
+    current_opens_menu = param.Boolean(default=False, doc="""
+        Whether the last segment is a single button that opens its sibling
+        menu, as in the compact form, instead of a label that emits a click
+        next to a chevron.""")
+
     intercept_links = param.Boolean(default=False, doc="""
         Whether a plain click on an item with an ``href`` is only sent to Python
         instead of also being followed by the browser. Clicks with a modifier
