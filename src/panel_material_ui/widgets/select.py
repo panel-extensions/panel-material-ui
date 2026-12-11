@@ -428,8 +428,26 @@ class _RadioGroup(MaterialWidget):
     a list of options, such as radio buttons and checkboxes.
     """
 
+    if t.TYPE_CHECKING:
+        labels: list[str]
+        options: dict | list
+        values: list[t.Any]
+
     color: ColorType = param.Selector(default="primary", objects=COLORS, doc="""
         The color of the widget.""")  # type: ignore[assignment]
+
+    descriptions = param.ClassSelector(default=None, class_=(dict, list), allow_None=True, doc="""
+        Optional secondary description text for each option, given either as a
+        list aligned with ``options`` or a dictionary keyed by option label or value.""")
+
+    disabled_options = param.List(default=[], nested_refs=True, doc="""
+        Optional list of ``options`` that are disabled, i.e. unusable and
+        un-clickable. If ``options`` is a dictionary the list items may
+        correspond to the values or labels in the options dictionary.""")
+
+    icons = param.ClassSelector(default=None, class_=(dict, list), allow_None=True, doc="""
+        Optional icon name (Material icon or SVG) for each option, given either
+        as a list aligned with ``options`` or a dictionary keyed by option label or value.""")
 
     label_placement: t.Literal['bottom', 'start', 'top', 'end'] = param.Selector(default="end", objects=["bottom", "start", "top", "end"], doc="""
         Placement of the option labels.""")  # type: ignore[assignment]
@@ -439,8 +457,13 @@ class _RadioGroup(MaterialWidget):
     )  # type: ignore[assignment]
 
     inline = param.Boolean(default=False, doc="""
-        Whether the items be arrange vertically (``False``) or
+        Whether the items be arranged vertically (``False``) or
         horizontally in-line (``True``).""")
+
+    variant: t.Literal["standard", "card"] = param.Selector(
+        default="standard", objects=["standard", "card"], doc="""
+        Visual appearance of the options: ``'standard'`` renders Material radio
+        or checkbox controls; ``'card'`` renders each option as a selectable card.""")  # type: ignore[assignment]
 
     width = param.Integer(default=None)
 
@@ -449,6 +472,65 @@ class _RadioGroup(MaterialWidget):
     _rename = {"name": "name"}
 
     __abstract = True
+
+    def _resolve_option_metadata(self, meta: dict | list | None) -> list[str | None]:
+        if not meta:
+            return []
+        labels, values = self.labels, self.values
+        if isinstance(meta, dict):
+            resolved: list[str | None] = []
+            for label, val in zip(labels, values, strict=False):
+                if label in meta:
+                    resolved.append(meta[label])
+                else:
+                    matched = None
+                    try:
+                        if val in meta:
+                            matched = meta[val]
+                    except TypeError:
+                        pass
+                    resolved.append(matched)
+            return resolved
+        return [meta[i] if i < len(meta) else None for i in range(len(labels))]
+
+    def _resolve_disabled_options(self, disabled_opts: list) -> list[str]:
+        if not disabled_opts:
+            return []
+        labels, values = self.labels, self.values
+        resolved: list[str] = []
+        for opt in disabled_opts:
+            if isIn(opt, values):
+                resolved.append(labels[indexOf(opt, values)])
+            elif isinstance(opt, str) and opt in labels:
+                resolved.append(opt)
+            else:
+                resolved.append(str(opt))
+        return resolved
+
+    def _process_param_change(self, params):
+        props = super()._process_param_change(params)
+        options_changed = 'options' in params
+        if 'descriptions' in props or (options_changed and self.descriptions):
+            props['descriptions'] = self._resolve_option_metadata(self.descriptions)
+        if 'icons' in props or (options_changed and self.icons):
+            props['icons'] = self._resolve_option_metadata(self.icons)
+        if 'disabled_options' in props or (options_changed and self.disabled_options):
+            props['disabled_options'] = self._resolve_disabled_options(self.disabled_options)
+        return props
+
+    def _process_property_change(self, msg):
+        if 'value' in msg and self.disabled_options:
+            blocked = set(self._resolve_disabled_options(self.disabled_options))
+            current = self.value if isinstance(self.value, list) else [self.value]
+            allowed = {
+                self.labels[indexOf(v, self.values)] for v in current if isIn(v, self.values)
+            }
+            value = msg['value']
+            if isinstance(value, list):
+                msg = dict(msg, value=[v for v in value if v not in blocked or v in allowed])
+            elif value in blocked and value not in allowed:
+                msg = {k: v for k, v in msg.items() if k != 'value'}
+        return super()._process_property_change(msg)
 
 
 class RadioBoxGroup(_RadioGroup, MaterialSingleSelectBase):
