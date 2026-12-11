@@ -968,3 +968,139 @@ def test_page_nested_column_flexbox_stacks_vertically(page, flex_wrap):
     assert row1['y'] + row1['height'] <= row2['y'] < row3['y']
     # Nested columns keep their content height instead of splitting main's height
     assert row2['y'] - row1['y'] < 2 * row1['height']
+
+
+def test_page_title_updates_document_title_live(page):
+    rename = Button(label="Rename")
+    clear = Button(label="Clear")
+    pg = Page(title="Initial Title", main=[rename, clear])
+    rename.on_click(lambda _: setattr(pg, "title", "Updated Title"))
+    clear.on_click(lambda _: setattr(pg, "title", ""))
+
+    serve_component(page, pg)
+
+    expect(page).to_have_title("Initial Title")
+
+    page.get_by_role("button", name="Rename").click()
+    expect(page).to_have_title("Updated Title")
+
+    page.get_by_role("button", name="Clear").click()
+    wait_until(lambda: pg.title == "", page)
+    expect(page).to_have_title("Updated Title")
+
+
+def test_page_inline_title_does_not_overwrite_document_title(page):
+    rename = Button(label="Rename inline")
+    pg = Page(title="Inline A", main=[rename], height=200)
+    rename.on_click(lambda _: setattr(pg, "title", "Inline B"))
+
+    serve_component(page, pn.Column(pg, sizing_mode="stretch_width"))
+
+    initial = page.title()
+    page.get_by_role("button", name="Rename inline").click()
+    wait_until(lambda: pg.title == "Inline B", page)
+    assert page.title() == initial
+
+
+def test_page_favicon_and_apple_touch_icon_update_live(page):
+    icon_a = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Crect fill='red' width='16' height='16'/%3E%3C/svg%3E"
+    icon_b = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Crect fill='blue' width='16' height='16'/%3E%3C/svg%3E"
+    touch_a = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect fill='green' width='180' height='180'/%3E%3C/svg%3E"
+    touch_b = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect fill='orange' width='180' height='180'/%3E%3C/svg%3E"
+
+    swap = Button(label="Swap icons")
+    clear = Button(label="Clear icons")
+    restore = Button(label="Restore favicon")
+    pg = Page(favicon=icon_a, apple_touch_icon=touch_a, main=[swap, clear, restore])
+
+    def _swap(_):
+        pg.param.update(favicon=icon_b, apple_touch_icon=touch_b)
+
+    def _clear(_):
+        pg.param.update(favicon=None, apple_touch_icon=None)
+
+    def _restore(_):
+        pg.favicon = icon_a
+
+    swap.on_click(_swap)
+    clear.on_click(_clear)
+    restore.on_click(_restore)
+
+    serve_component(page, pg)
+
+    def _href(rel):
+        return page.evaluate(f'() => document.head.querySelector(\'link[rel="{rel}"]\')?.getAttribute("href") ?? null')
+
+    assert _href("icon") == icon_a
+    assert _href("apple-touch-icon") == touch_a
+    # Mark the initial link element so we can verify it is replaced rather than mutated in place.
+    page.evaluate('() => { document.head.querySelector(\'link[rel="icon"]\').dataset.initial = "1" }')
+
+    page.get_by_role("button", name="Swap icons").click()
+    wait_until(lambda: _href("icon") == icon_b and _href("apple-touch-icon") == touch_b, page)
+    assert page.evaluate('() => document.head.querySelector(\'link[rel="icon"]\').dataset.initial ?? null') is None
+
+    page.get_by_role("button", name="Clear icons").click()
+    wait_until(lambda: _href("icon") is None and _href("apple-touch-icon") is None, page)
+
+    page.get_by_role("button", name="Restore favicon").click()
+    wait_until(lambda: _href("icon") == icon_a, page)
+
+
+def test_page_leave_confirmation_beforeunload(page):
+    enable = Button(label="Enable guard")
+    disable = Button(label="Disable guard")
+    pg = Page(main=[enable, disable])
+    enable.on_click(lambda _: setattr(pg, "leave_confirmation", True))
+    disable.on_click(lambda _: setattr(pg, "leave_confirmation", False))
+
+    serve_component(page, pg)
+
+    def _beforeunload_prevented():
+        return page.evaluate("""() => {
+            const ev = new Event("beforeunload", {cancelable: true})
+            window.dispatchEvent(ev)
+            return ev.defaultPrevented
+        }""")
+
+    assert _beforeunload_prevented() is False
+
+    page.get_by_role("button", name="Enable guard").click()
+    wait_until(_beforeunload_prevented, page)
+
+    dialogs = []
+
+    def _on_dialog(dialog):
+        dialogs.append(dialog.type)
+        dialog.dismiss()
+
+    page.on("dialog", _on_dialog)
+    # Reload triggers the real beforeunload dialog once the page has user activation
+    # (from clicking the button above); dismissing it aborts the reload.
+    try:
+        page.reload(timeout=2000)
+    except Exception:
+        pass
+    wait_until(lambda: "beforeunload" in dialogs, page)
+    page.remove_listener("dialog", _on_dialog)
+
+    page.get_by_role("button", name="Disable guard").click()
+    wait_until(lambda: _beforeunload_prevented() is False, page)
+
+
+def test_page_breakpoint_updates_on_resize(page):
+    page.set_viewport_size({"width": 1400, "height": 800})
+    pg = Page(main=[pn.pane.Markdown("# Responsive")])
+    seen = []
+    pg.param.watch(lambda event: seen.append(event.new), "breakpoint")
+
+    serve_component(page, pg)
+
+    wait_until(lambda: pg.breakpoint == "lg", page)
+    assert seen == ["lg"]
+
+    for width, expected in [(1600, "xl"), (1000, "md"), (700, "sm"), (400, "xs")]:
+        page.set_viewport_size({"width": width, "height": 800})
+        wait_until(lambda exp=expected: pg.breakpoint == exp, page)
+
+    assert seen == ["lg", "xl", "md", "sm", "xs"]
