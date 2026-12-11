@@ -1,14 +1,16 @@
 import Avatar from "@mui/material/Avatar"
-import Box from "@mui/material/Box"
 import Breadcrumbs from "@mui/material/Breadcrumbs"
+import InputBase from "@mui/material/InputBase"
 import Link from "@mui/material/Link"
+import ListSubheader from "@mui/material/ListSubheader"
 import Typography from "@mui/material/Typography"
-import Icon from "@mui/material/Icon"
 import IconButton from "@mui/material/IconButton"
 import MenuItem from "@mui/material/MenuItem"
 import Tooltip from "@mui/material/Tooltip"
 import NavigateNextIcon from "@mui/icons-material/NavigateNext"
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown"
+import ChevronLeftIcon from "@mui/icons-material/ChevronLeft"
+import SearchIcon from "@mui/icons-material/Search"
 import {useTheme, styled} from "@mui/material/styles"
 import {CustomMenu} from "./menu"
 import {render_icon, render_icon_text} from "./utils"
@@ -23,7 +25,39 @@ const StyledAvatar = styled(Avatar)(({color, spacing}) => ({
 
 const BREADCRUMBS_BASE_SX = {
   "& .MuiBreadcrumbs-li": {display: "flex", alignItems: "center"},
-  "& .MuiBreadcrumbs-separator": {mx: 0.5, display: "flex", alignItems: "center"}
+  "& .MuiBreadcrumbs-separator": {mx: 0.5, display: "flex", alignItems: "center"},
+  "& .nb-segment:focus-visible, & .nb-segment.Mui-focusVisible": {
+    outline: "2px solid",
+    outlineColor: "primary.main",
+    outlineOffset: 1,
+    borderRadius: 0.5,
+  },
+}
+
+// With overflow="collapse" the trail stays on one line and steps down this
+// ladder until it fits: shorten the middle labels, fold the middle segments
+// into one, let the last segment shrink, then take the compact form.
+const LEVEL_SHORTEN = 1
+const LEVEL_FOLD = 2
+const LEVEL_SHRINK = 3
+const LEVEL_COMPACT = 4
+const LAST_MIN_WIDTH = 120
+
+const COLLAPSE_SX = {
+  overflow: "hidden",
+  minWidth: 0,
+  width: "100%",
+  "& .MuiBreadcrumbs-ol": {flexWrap: "nowrap"},
+  "& .MuiBreadcrumbs-li": {flex: "0 0 auto", minWidth: 0},
+  "& .MuiBreadcrumbs-separator": {flex: "0 0 auto"},
+}
+
+const LABEL_SX = {
+  display: "block",
+  minWidth: 0,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
 }
 
 function selectedRoot(items, active) {
@@ -53,18 +87,6 @@ function chainFromActive(items, active) {
   return chain
 }
 
-// Siblings available at a given depth
-function siblingsForChainDepth(items, active, depth) {
-  if (depth === 0) {
-    // root-level siblings are the roots themselves
-    return Array.isArray(items) ? items : [items]
-  }
-  const parentDepth = depth - 1
-  const parentChain = chainFromActive(items, active.slice(0, parentDepth + 1))
-  const parent = parentChain[parentDepth]
-  return (parent && Array.isArray(parent.items)) ? parent.items : []
-}
-
 // Auto-descend tail (first-child path) starting from a node
 function descendFirsts(node) {
   const tail = []
@@ -76,31 +98,254 @@ function descendFirsts(node) {
   return tail
 }
 
-function overlapPrefix(a, b) {
-  const out = []
-  const n = Math.min(a.length, b.length)
-  for (let i = 0; i < n; i++) {
-    if (a[i] !== b[i]) { break }
-    out.push(a[i])
+// A click the browser should handle itself, e.g. opening the link in a new tab.
+function isModifiedClick(event) {
+  return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+}
+
+function labelText(label) {
+  return typeof label === "string" ? label : String(label ?? "")
+}
+
+function shorten(label, max) {
+  if (!max || typeof label !== "string" || label.length <= max + 1) {
+    return label
   }
-  return out
+  return `${label.slice(0, max)}…`
+}
+
+function Highlight({text, query}) {
+  const lower = text.toLowerCase()
+  const q = query.toLowerCase()
+  const parts = []
+  let at = 0
+  let i = lower.indexOf(q)
+  while (i >= 0 && q) {
+    if (i > at) { parts.push(text.slice(at, i)) }
+    parts.push(<b key={i}>{text.slice(i, i + q.length)}</b>)
+    at = i + q.length
+    i = lower.indexOf(q, at)
+  }
+  parts.push(text.slice(at))
+  return parts
+}
+
+// Children of a MenuList that are not rows: MenuList skips them when it picks
+// the row to focus, and they ignore the props it hands that row.
+function MenuSearch({inputRef, query, setQuery, total, shown}) {
+  return (
+    <div className="nb-menu-search" style={{display: "flex", alignItems: "center", gap: 8, margin: "4px 8px", padding: "0 8px"}}>
+      <SearchIcon fontSize="small" sx={{color: "text.secondary"}}/>
+      <InputBase
+        inputRef={inputRef}
+        value={query}
+        placeholder="Search"
+        onChange={(event) => setQuery(event.target.value)}
+        inputProps={{"aria-label": "Search", role: "searchbox"}}
+        sx={{flex: 1, fontSize: "0.875rem"}}
+      />
+      {query ? (
+        <Typography variant="caption" color="text.secondary" sx={{whiteSpace: "nowrap"}}>
+          {shown} of {total}
+        </Typography>
+      ) : null}
+    </div>
+  )
+}
+MenuSearch.muiSkipListHighlight = true
+
+function MenuEmpty() {
+  return (
+    <Typography className="nb-menu-empty" variant="body2" color="text.secondary" sx={{px: 2, py: 1}}>
+      No matches
+    </Typography>
+  )
+}
+MenuEmpty.muiSkipListHighlight = true
+
+// A segment's menu: its rows, with an optional search field, group headings
+// and keyboard handling that follows the WAI-ARIA menubar pattern.
+function SegmentMenu({
+  anchorEl, entries, keyboard, onClose, onNeighbour, onPick, searchThreshold,
+  interceptLinks, view
+}) {
+  const theme = useTheme()
+  const searchable = searchThreshold != null && entries.length > searchThreshold
+  const [query, setQuery] = React.useState("")
+  const inputRef = React.useRef(null)
+  const listRef = React.useRef(null)
+
+  const q = query.trim().toLowerCase()
+  const shown = q ? entries.filter((e) => labelText(e.item.label).toLowerCase().includes(q)) : entries
+
+  const rows = () => (
+    listRef.current ? Array.from(listRef.current.querySelectorAll('[role="menuitem"]:not(.Mui-disabled)')) : []
+  )
+
+  React.useEffect(() => {
+    // Wait for the menu to be laid out before moving focus into it.
+    const id = setTimeout(() => {
+      if (searchable && inputRef.current) {
+        inputRef.current.focus()
+        return
+      }
+      const all = rows()
+      const selected = all.find((el) => el.classList.contains("Mui-selected"))
+      const target = selected || all[0]
+      if (target) { target.focus() }
+    }, 0)
+    return () => clearTimeout(id)
+  }, [])
+
+  const onKeyDownCapture = (event) => {
+    const key = event.key
+    const inInput = inputRef.current != null && event.target === inputRef.current
+    if (key === "Escape" || key === "Tab") {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose(true)
+      return
+    }
+    if ((key === "ArrowLeft" || key === "ArrowRight") && !(inInput && query)) {
+      event.preventDefault()
+      event.stopPropagation()
+      onNeighbour(key === "ArrowLeft" ? -1 : 1)
+      return
+    }
+    if (inInput) {
+      // Keys typed into the search field are its own, not the list's type-ahead.
+      event.stopPropagation()
+      if (key === "ArrowDown" || key === "ArrowUp") {
+        event.preventDefault()
+        const all = rows()
+        const target = key === "ArrowDown" ? all[0] : all[all.length - 1]
+        if (target) { target.focus() }
+      } else if (key === "Enter") {
+        event.preventDefault()
+        const first = shown.find((e) => e.item.selectable ?? true)
+        if (first) { onPick(first) }
+      }
+      return
+    }
+    if (searchable && key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault()
+      event.stopPropagation()
+      setQuery((prev) => prev + key)
+      if (inputRef.current) { inputRef.current.focus() }
+    }
+  }
+
+  const children = []
+  if (searchable) {
+    children.push(
+      <MenuSearch
+        key="search"
+        inputRef={inputRef}
+        query={query}
+        setQuery={setQuery}
+        total={entries.length}
+        shown={shown.length}
+      />
+    )
+  }
+  let group = null
+  shown.forEach((entry) => {
+    const {item, key, selected, current} = entry
+    if (item.group && item.group !== group) {
+      children.push(<ListSubheader key={`group-${key}`} sx={{lineHeight: "32px"}}>{item.group}</ListSubheader>)
+    }
+    group = item.group || null
+    const isSelectable = item.selectable ?? true
+    const asLink = interceptLinks && item.href && isSelectable
+    const label = q && typeof item.label === "string"
+      ? <Highlight text={item.label} query={q}/>
+      : render_icon_text(item.label)
+    const row = (
+      <MenuItem
+        key={key}
+        disabled={!isSelectable}
+        selected={selected}
+        aria-current={current || undefined}
+        {...(asLink ? {component: "a", href: item.href, target: item.target} : {})}
+        onClick={(event) => {
+          if (asLink && isModifiedClick(event)) {
+            return
+          }
+          if (asLink) { event.preventDefault() }
+          if (isSelectable) { onPick(entry) }
+        }}
+      >
+        {item.icon ? render_icon(item.icon, null, null, null, null, {mr: 1}) : null}
+        {item.avatar ? (
+          <StyledAvatar spacing={theme.spacing(0.5)} sx={{mr: 1}}>
+            {render_icon_text(item.avatar)}
+          </StyledAvatar>
+        ) : null}
+        <Typography sx={{flex: "1 1 auto", ...LABEL_SX}}>{label}</Typography>
+        {item.secondary ? (
+          <Typography
+            className="nb-secondary"
+            variant="body2"
+            color="text.secondary"
+            sx={{ml: 3, flex: "0 0 auto", textAlign: "right"}}
+          >
+            {render_icon_text(item.secondary)}
+          </Typography>
+        ) : null}
+      </MenuItem>
+    )
+    if (item.tooltip) {
+      children.push(
+        <Tooltip
+          key={`${key}-tooltip`}
+          title={render_icon_text(item.tooltip)}
+          placement="right"
+          disableInteractive
+        >
+          {row}
+        </Tooltip>
+      )
+    } else {
+      children.push(row)
+    }
+  })
+  if (!shown.length) {
+    children.push(<MenuEmpty key="empty"/>)
+  }
+
+  return (
+    <CustomMenu
+      anchorEl={anchorEl}
+      open
+      onClose={() => onClose(keyboard)}
+      autoFocus={false}
+      view={view}
+      listProps={{ref: listRef, onKeyDownCapture}}
+      paperProps={{className: "nb-menu", sx: searchable ? {minWidth: 240} : undefined}}
+    >
+      {children}
+    </CustomMenu>
+  )
 }
 
 export function render({model, view}) {
   const [active, setActive] = model.useState("active")
   const [auto_descend] = model.useState("auto_descend")
   const [color] = model.useState("color")
+  const [compact] = model.useState("compact")
+  const [compact_below] = model.useState("compact_below")
+  const [intercept_links] = model.useState("intercept_links")
   const [items] = model.useState("items")
   const [max_items] = model.useState("max_items")
+  const [max_label_chars] = model.useState("max_label_chars")
+  const [menu_search_threshold] = model.useState("menu_search_threshold")
+  const [overflow] = model.useState("overflow")
   const [path] = model.useState("path")
   const [separator] = model.useState("separator")
   const [sx] = model.useState("sx")
 
   const theme = useTheme()
-  const breadcrumbsSx = React.useMemo(
-    () => (sx ? [BREADCRUMBS_BASE_SX, sx] : BREADCRUMBS_BASE_SX),
-    [sx]
-  )
+  const navRef = React.useRef(null)
 
   const activeArr = Array.isArray(active)
     ? active : (active != null ? [active] : [])
@@ -131,25 +376,59 @@ export function render({model, view}) {
     Array.isArray(lastExplicitNode.items) &&
     lastExplicitNode.items.length > 0
 
-  // Menu UI state (single anchor, keyed by depth)
-  const [menuDepth, setMenuDepth] = React.useState(null)
-  const [anchorEl, setAnchorEl] = React.useState(null)
+  // Compact form below a viewport width
+  const [narrowScreen, setNarrowScreen] = React.useState(
+    () => compact_below != null && window.innerWidth < compact_below
+  )
+  React.useEffect(() => {
+    if (compact_below == null) {
+      setNarrowScreen(false)
+      return
+    }
+    const query = window.matchMedia(`(max-width: ${compact_below - 0.02}px)`)
+    const update = () => setNarrowScreen(query.matches)
+    update()
+    query.addEventListener("change", update)
+    return () => query.removeEventListener("change", update)
+  }, [compact_below])
 
-  function openMenu(event, depth) {
-    setAnchorEl(event.currentTarget)
-    setMenuDepth(depth)
-  }
+  // Collapse ladder: the level resets whenever the trail or its width changes.
+  const collapse = overflow === "collapse"
+  const [width, setWidth] = React.useState(0)
+  const fitKey = `${JSON.stringify(chain.map((c) => labelText(c.label)))}|${hasUnresolvedChildren}|${width}|${max_label_chars}|${compact}|${narrowScreen}`
+  const [fit, setFit] = React.useState({key: "", level: 0})
+  const level = collapse && fit.key === fitKey ? fit.level : 0
 
-  function closeMenu() {
-    setAnchorEl(null)
-    setMenuDepth(null)
-  }
+  React.useEffect(() => {
+    const nav = navRef.current
+    if (!collapse || !nav || typeof ResizeObserver === "undefined") {
+      return
+    }
+    const observer = new ResizeObserver(() => setWidth(Math.round(nav.getBoundingClientRect().width)))
+    observer.observe(nav)
+    return () => observer.disconnect()
+  }, [collapse])
+
+  React.useLayoutEffect(() => {
+    const nav = navRef.current
+    if (!collapse || !nav || level >= LEVEL_COMPACT) {
+      return
+    }
+    if (nav.scrollWidth > nav.clientWidth + 1) {
+      setFit({key: fitKey, level: level + 1})
+    }
+  })
+
+  const isCompact = compact || narrowScreen || level >= LEVEL_COMPACT
+
+  // Menu UI state
+  const [menu, setMenu] = React.useState(null)
+  const [focusIndex, setFocusIndex] = React.useState(-1)
 
   // Depth here is *chain index*. If we render the placeholder, its depth is chain.length.
   function siblingsAtDepth(depth) {
     if (depth === 0) { return Array.isArray(items) ? items : [] }
-    // For placeholder depth === chain.length, siblings are children of lastExplicitNode
-    const parent = depth === chain.length ? chain[depth - 1] : chain[depth - 1]
+    const parent = chain[depth - 1]
     return parent && Array.isArray(parent.items) ? parent.items : []
   }
 
@@ -165,7 +444,6 @@ export function render({model, view}) {
     const base = resolvedActive.slice(0, depth + 1)
     setActive(base)
 
-    const item = depth < chain.length ? chain[depth] : null
     const full = (() => {
       if (!auto_descend) { return base }
       const ch0 = chainFromActive(items, base)
@@ -198,14 +476,168 @@ export function render({model, view}) {
       item: newExplicit,
       path: resolved
     })
-    closeMenu()
   }
 
-  function renderSegment(item, depth) {
-    const isActiveDepth = depth === explicitActiveDepth
-    const colorStr = isActiveDepth ? color : "inherit"
+  // Segments of the full trail: the chain plus the unresolved placeholder.
+  const segments = chain.map((item, depth) => ({kind: "item", item, depth}))
+  if (hasUnresolvedChildren) {
+    segments.push({kind: "placeholder", depth: chain.length})
+  }
 
-    const labelBits = (
+  // The segments shown, after the compact form or the collapse ladder.
+  let shown
+  if (isCompact && segments.length > 1) {
+    const parent = segments.at(-2)
+    shown = [{kind: "up", item: parent.item, depth: parent.depth}, segments.at(-1)]
+  } else if (level >= LEVEL_FOLD && segments.length > 2) {
+    shown = [
+      segments[0],
+      {kind: "fold", depths: segments.slice(1, -1).filter((s) => s.kind === "item").map((s) => s.depth)},
+      segments.at(-1)
+    ]
+  } else {
+    shown = segments.map((seg, i) => (
+      level >= LEVEL_SHORTEN && i > 0 && i < segments.length - 1 ? {...seg, short: true} : seg
+    ))
+  }
+  const lastShown = shown.length - 1
+
+  function menuEntries(seg) {
+    if (!seg) { return [] }
+    if (seg.kind === "fold") {
+      return seg.depths.map((depth) => ({
+        key: `fold-${depth}`,
+        item: {...chain[depth], items: undefined, group: undefined, secondary: undefined},
+        depth,
+        fold: true,
+        selected: false,
+      }))
+    }
+    if (seg.kind !== "item" && seg.kind !== "placeholder") { return [] }
+    const siblings = siblingsAtDepth(seg.depth)
+    const selectedIdx = selectedIdxAtDepth(seg.depth, siblings)
+    return siblings.map((item, idx) => {
+      const selected = selectedIdx === idx
+      let current
+      if (selected && seg.depth <= explicitActiveDepth) {
+        current = seg.depth === explicitActiveDepth ? "page" : "true"
+      }
+      return {key: `d${seg.depth}-i${idx}`, item, depth: seg.depth, idx, selected, current}
+    })
+  }
+
+  function hasMenu(seg) {
+    if (!seg) { return false }
+    if (seg.kind === "fold") { return seg.depths.length > 0 }
+    if (seg.kind === "placeholder") { return siblingsAtDepth(seg.depth).length > 0 }
+    if (seg.kind === "item") { return siblingsAtDepth(seg.depth).length > 1 }
+    return false
+  }
+
+  const segmentEl = (i) => navRef.current?.querySelector(`[data-nb-index="${i}"]`)
+  const segmentIndex = (el) => {
+    const i = el?.dataset?.nbIndex
+    return i == null ? -1 : Number(i)
+  }
+
+  function focusSegment(i) {
+    setFocusIndex(i)
+    const el = segmentEl(i)
+    if (el) { el.focus() }
+  }
+
+  function openMenu(i, keyboard = false) {
+    const seg = shown[i]
+    if (!hasMenu(seg)) { return false }
+    setFocusIndex(i)
+    const anchor = navRef.current?.querySelector(`[data-nb-anchor="${i}"]`) || segmentEl(i)
+    setMenu({index: i, keyboard, anchor, key: Date.now()})
+    return true
+  }
+
+  function closeMenu(refocus) {
+    const i = menu ? menu.index : -1
+    setMenu(null)
+    if (refocus && i >= 0) {
+      setTimeout(() => focusSegment(i), 0)
+    }
+  }
+
+  function neighbour(step) {
+    if (!menu) { return }
+    let i = menu.index + step
+    while (i >= 0 && i < shown.length && !hasMenu(shown[i])) {
+      i += step
+    }
+    if (i < 0 || i >= shown.length) { return }
+    setMenu(null)
+    setTimeout(() => openMenu(i, true), 0)
+  }
+
+  function pick(entry) {
+    const keyboard = menu?.keyboard
+    if (entry.fold) {
+      truncateTo(entry.depth)
+    } else {
+      selectAtDepth(entry.depth, entry.idx)
+    }
+    closeMenu(keyboard)
+  }
+
+  // Roving focus: one tab stop, arrows move between segments.
+  const defaultFocus = (() => {
+    const idx = shown.findIndex((seg) => seg.kind === "item" && seg.depth === explicitActiveDepth)
+    return idx >= 0 ? idx : lastShown
+  })()
+  const focusAt = focusIndex >= 0 && focusIndex < shown.length ? focusIndex : defaultFocus
+
+  function onNavKeyDown(event) {
+    const i = segmentIndex(event.target)
+    if (i < 0) { return }
+    const key = event.key
+    if (key === "ArrowLeft" || key === "ArrowRight") {
+      event.preventDefault()
+      const j = i + (key === "ArrowLeft" ? -1 : 1)
+      if (j >= 0 && j < shown.length) { focusSegment(j) }
+    } else if (key === "Home" || key === "End") {
+      event.preventDefault()
+      focusSegment(key === "Home" ? 0 : lastShown)
+    } else if (key === "ArrowDown") {
+      if (openMenu(i, true)) {
+        event.preventDefault()
+      }
+    } else if (key === " ") {
+      // Opened on keyup, so the release doesn't activate the menu's first row.
+      if (hasMenu(shown[i])) {
+        event.preventDefault()
+      }
+    } else if (key === "Enter" && event.target.tagName !== "A" && event.target.tagName !== "BUTTON") {
+      event.preventDefault()
+      event.target.click()
+    }
+  }
+
+  function onNavKeyUp(event) {
+    const i = segmentIndex(event.target)
+    if (i >= 0 && event.key === " " && openMenu(i, true)) {
+      event.preventDefault()
+    }
+  }
+
+  // Clicks on a segment label: a plain click goes to Python; with
+  // intercept_links a modified click is left to the browser's link handling.
+  function followHandler(item, action) {
+    return (event) => {
+      if (intercept_links && item?.href) {
+        if (isModifiedClick(event)) { return }
+        event.preventDefault()
+      }
+      action(event)
+    }
+  }
+
+  function renderLabelBits(item, colorStr, text) {
+    return (
       <>
         {item.icon ? render_icon(item.icon, colorStr, null, null, null, {mr: 0.5}) : null}
         {item.avatar ? (
@@ -217,175 +649,232 @@ export function render({model, view}) {
             {render_icon_text(item.avatar)}
           </StyledAvatar>
         ) : null}
-        {render_icon_text(item.label)}
+        <span className="nb-label" style={collapse || isCompact ? LABEL_SX : undefined}>
+          {render_icon_text(text)}
+        </span>
       </>
-    )
-
-    const commonProps = {
-      key: depth,
-      color: colorStr,
-      sx: {
-        display: "inline-flex",
-        alignItems: "center",
-        lineHeight: 1.2
-      },
-      onClick: () => truncateTo(depth)
-    }
-
-    // Non-terminal segments can be links if href is provided
-    const isLastRendered = depth === chain.length - 1 && !hasUnresolvedChildren
-    if (!isLastRendered && item.href) {
-      return (
-        <Link href={item.href} target={item.target} {...commonProps}>
-          {labelBits}
-        </Link>
-      )
-    }
-    return (
-      <Typography {...commonProps}>
-        {labelBits}
-      </Typography>
     )
   }
 
-  const breadcrumbItems = [
-    // Render actual chain segments
-    ...chain.map((item, depth) => {
-      const seg = renderSegment(item, depth)
-      const siblings = siblingsAtDepth(depth)
-      const isOpen = menuDepth === depth
-      const selectedIdx = selectedIdxAtDepth(depth, siblings)
-      const showChevron = siblings.length > 1
+  function chevron(i, label) {
+    const isOpen = menu?.index === i
+    return (
+      <IconButton
+        size="small"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        tabIndex={-1}
+        data-nb-anchor={i}
+        onClick={() => (isOpen ? closeMenu(false) : openMenu(i))}
+        sx={{ml: 0.25, flex: "0 0 auto"}}
+      >
+        <ArrowDropDownIcon fontSize="small" />
+      </IconButton>
+    )
+  }
 
+  const segmentSx = {
+    display: "inline-flex",
+    alignItems: "center",
+    lineHeight: 1.2,
+    minWidth: 0,
+    cursor: "pointer",
+    outline: "none",
+  }
+
+  const breadcrumbItems = shown.map((seg, i) => {
+    const isLast = i === lastShown
+    const tabIndex = i === focusAt ? 0 : -1
+    const onFocus = () => setFocusIndex(i)
+    const shrink = isLast && (isCompact || level >= LEVEL_SHRINK)
+    const wrapperStyle = {
+      display: "inline-flex",
+      alignItems: "center",
+      minWidth: shrink && !isCompact ? LAST_MIN_WIDTH : 0,
+      maxWidth: "100%",
+    }
+
+    if (seg.kind === "up") {
+      const item = seg.item
+      const label = labelText(item.label)
+      const linkProps = item.href ? {href: item.href, target: item.target} : {}
       return (
-        <span key={`seg-${depth}`} style={{display: "inline-flex", alignItems: "center"}}>
-          {seg}
-          {showChevron && (
-            <>
-              <IconButton
-                size="small"
-                aria-label="Change selection"
-                onClick={(e) => openMenu(e, depth)}
-                sx={{ml: 0.25}}
-              >
-                <ArrowDropDownIcon fontSize="small" />
-              </IconButton>
-              <CustomMenu anchorEl={anchorEl} open={isOpen} onClose={closeMenu} keepMounted view={view}>
-                {siblings.map((sib, idx) => {
-                  const isSelectable = sib.selectable ?? true
-                  const menuItem = (
-                    <MenuItem
-                      disabled={!isSelectable}
-                      key={`d${depth}-i${idx}`}
-                      selected={selectedIdx === idx}
-                      onClick={() => isSelectable && selectAtDepth(depth, idx)}
-                    >
-                      {sib.icon ? render_icon(sib.icon, null, null, null, null, {mr: 1}) : null}
-                      {sib.avatar ? (
-                        <StyledAvatar spacing={theme.spacing(0.5)} sx={{mr: 1}}>
-                          {render_icon_text(sib.avatar)}
-                        </StyledAvatar>
-                      ) : null}
-                      <Typography>{render_icon_text(sib.label)}</Typography>
-                    </MenuItem>
-                  )
-                  if (sib.tooltip) {
-                    return (
-                      <Tooltip
-                        key={`d${depth}-i${idx}-tooltip`}
-                        title={render_icon_text(sib.tooltip)}
-                        placement="right"
-                        disableInteractive
-                      >
-                        {menuItem}
-                      </Tooltip>
-                    )
-                  }
-                  return menuItem
-                })}
-              </CustomMenu>
-            </>
-          )}
+        <span key="up" className="nb-up" style={wrapperStyle}>
+          <Link
+            {...linkProps}
+            component={linkProps.href ? "a" : "span"}
+            data-nb-index={i}
+            role={linkProps.href ? undefined : "link"}
+            className="nb-segment"
+            color="inherit"
+            underline="hover"
+            tabIndex={tabIndex}
+            aria-label={`Up to ${label}`}
+            title={label}
+            onFocus={onFocus}
+            onClick={followHandler(item, () => truncateTo(seg.depth))}
+            sx={segmentSx}
+          >
+            <ChevronLeftIcon fontSize="small"/>
+            <span className="nb-label" style={LABEL_SX}>{render_icon_text(item.label)}</span>
+          </Link>
         </span>
       )
-    }),
+    }
 
-    // If auto_descend is OFF and the last explicit node has children,
-    // render a *placeholder* selector with NO selection.
-    ...(hasUnresolvedChildren
-      ? (() => {
-        const depth = chain.length
-        const siblings = siblingsAtDepth(depth)
-        const isOpen = menuDepth === depth
+    if (seg.kind === "fold") {
+      const isOpen = menu?.index === i
+      const title = seg.depths.map((d) => labelText(chain[d].label)).join(" / ")
+      return (
+        <span key="fold" className="nb-fold" style={wrapperStyle}>
+          <Link
+            component="button"
+            data-nb-index={i}
+            className="nb-segment"
+            color="inherit"
+            underline="none"
+            tabIndex={tabIndex}
+            aria-label="Show path"
+            aria-haspopup="menu"
+            aria-expanded={isOpen}
+            title={title}
+            onFocus={onFocus}
+            onClick={(event) => (isOpen ? closeMenu(false) : openMenu(i, event.detail === 0))}
+            sx={segmentSx}
+          >
+            …
+          </Link>
+        </span>
+      )
+    }
 
-        return [
-          <span key={`seg-placeholder-${depth}`} style={{display: "inline-flex", alignItems: "center"}}>
-            <Typography
-              key={depth}
-              color="inherit"
-              sx={{display: "inline-flex", alignItems: "center", lineHeight: 1.2, fontStyle: "italic"}}
-              onClick={(e) => openMenu(e, depth)}
-            >
-              Select…
-            </Typography>
-            {siblings.length > 0 && (
-              <>
-                <IconButton
-                  size="small"
-                  aria-label="Choose item"
-                  onClick={(e) => openMenu(e, depth)}
-                  sx={{ml: 0.25}}
-                >
-                  <ArrowDropDownIcon fontSize="small" />
-                </IconButton>
-                <CustomMenu anchorEl={anchorEl} open={isOpen} onClose={closeMenu} keepMounted view={view}>
-                  {siblings.map((sib, idx) => {
-                    const isSelectable = sib.selectable ?? true
-                    const menuItem = (
-                      <MenuItem
-                        disabled={!isSelectable}
-                        key={`d${depth}-i${idx}`}
-                        onClick={() => isSelectable && selectAtDepth(depth, idx)}
-                      >
-                        {sib.icon ? render_icon(sib.icon, null, null, null, null, {mr: 1}) : null}
-                        {sib.avatar ? (
-                          <StyledAvatar spacing={theme.spacing(0.5)} sx={{mr: 1}}>
-                            {render_icon_text(sib.avatar)}
-                          </StyledAvatar>
-                        ) : null}
-                        <Typography>{render_icon_text(sib.label)}</Typography>
-                      </MenuItem>
-                    )
-                    if (sib.tooltip) {
-                      return (
-                        <Tooltip
-                          key={`d${depth}-i${idx}-tooltip`}
-                          title={render_icon_text(sib.tooltip)}
-                          placement="right"
-                          disableInteractive
-                        >
-                          {menuItem}
-                        </Tooltip>
-                      )
-                    }
-                    return menuItem
-                  })}
-                </CustomMenu>
-              </>
-            )}
-          </span>
-        ]
-      })()
-      : [])
-  ]
+    if (seg.kind === "placeholder") {
+      const menuable = hasMenu(seg)
+      return (
+        <span key={`seg-placeholder-${seg.depth}`} style={wrapperStyle}>
+          <Typography
+            data-nb-index={i}
+            className="nb-segment"
+            color="inherit"
+            role="button"
+            tabIndex={tabIndex}
+            aria-haspopup={menuable ? "menu" : undefined}
+            onFocus={onFocus}
+            sx={{...segmentSx, fontStyle: "italic"}}
+            onClick={() => openMenu(i)}
+          >
+            Select…
+          </Typography>
+          {menuable && chevron(i, "Choose item")}
+        </span>
+      )
+    }
+
+    // An item segment
+    const {item, depth} = seg
+    const isActiveDepth = depth === explicitActiveDepth
+    const colorStr = isActiveDepth ? color : "inherit"
+    const menuable = hasMenu(seg)
+    const label = seg.short ? shorten(item.label, max_label_chars) : item.label
+    const commonProps = {
+      "data-nb-index": i,
+      className: "nb-segment",
+      color: colorStr,
+      tabIndex,
+      onFocus,
+      "aria-current": isActiveDepth ? "page" : undefined,
+      title: label !== item.label ? labelText(item.label) : undefined,
+      sx: segmentSx,
+    }
+
+    // In the compact form the last segment is one button that opens its menu.
+    if (isCompact && isLast && menuable && shown.length > 1) {
+      const isOpen = menu?.index === i
+      return (
+        <span key={`seg-${depth}`} style={wrapperStyle}>
+          <Typography
+            {...commonProps}
+            role="button"
+            aria-haspopup="menu"
+            aria-expanded={isOpen}
+            onClick={(event) => (isOpen ? closeMenu(false) : openMenu(i, event.detail === 0))}
+          >
+            {renderLabelBits(item, colorStr, label)}
+            <ArrowDropDownIcon fontSize="small"/>
+          </Typography>
+        </span>
+      )
+    }
+
+    const isLastRendered = depth === chain.length - 1 && !hasUnresolvedChildren
+    const onClick = followHandler(item, () => truncateTo(depth))
+    const segment = (!isLastRendered || intercept_links) && item.href ? (
+      <Link href={item.href} target={item.target} {...commonProps} onClick={onClick}>
+        {renderLabelBits(item, colorStr, label)}
+      </Link>
+    ) : (
+      <Typography {...commonProps} role="link" onClick={onClick}>
+        {renderLabelBits(item, colorStr, label)}
+      </Typography>
+    )
+
+    return (
+      <span key={`seg-${depth}`} style={wrapperStyle}>
+        {segment}
+        {menuable && chevron(i, "Change selection")}
+      </span>
+    )
+  })
+
+  const breadcrumbsSx = React.useMemo(() => {
+    const base = [BREADCRUMBS_BASE_SX]
+    if (collapse || isCompact) {
+      base.push(COLLAPSE_SX)
+    }
+    if (isCompact) {
+      // The way up gives way well before the current segment does.
+      base.push({
+        "& .MuiBreadcrumbs-li:first-of-type": {flex: "0 100 auto", minWidth: 32},
+        "& .MuiBreadcrumbs-li:last-of-type": {flex: "0 1 auto"},
+      })
+    } else if (level >= LEVEL_SHRINK) {
+      base.push({"& .MuiBreadcrumbs-li:last-of-type": {flex: "0 1 auto"}})
+    }
+    if (sx) { base.push(sx) }
+    return base
+  }, [sx, collapse, isCompact, level])
+
+  const openSeg = menu ? shown[menu.index] : null
 
   return (
-    <Breadcrumbs
-      maxItems={max_items || undefined}
-      separator={render_icon_text(separator) || <NavigateNextIcon fontSize="small" />}
-      sx={breadcrumbsSx}
-    >
-      {breadcrumbItems}
-    </Breadcrumbs>
+    <>
+      <Breadcrumbs
+        ref={navRef}
+        maxItems={(collapse || isCompact) ? undefined : (max_items || undefined)}
+        separator={render_icon_text(separator) || <NavigateNextIcon fontSize="small" />}
+        sx={breadcrumbsSx}
+        data-level={level}
+        data-compact={isCompact ? "true" : undefined}
+        onKeyDown={onNavKeyDown}
+        onKeyUp={onNavKeyUp}
+      >
+        {breadcrumbItems}
+      </Breadcrumbs>
+      {openSeg && hasMenu(openSeg) ? (
+        <SegmentMenu
+          key={menu.key}
+          anchorEl={menu.anchor}
+          entries={menuEntries(openSeg)}
+          keyboard={menu.keyboard}
+          onClose={closeMenu}
+          onNeighbour={neighbour}
+          onPick={pick}
+          searchThreshold={menu_search_threshold}
+          interceptLinks={intercept_links}
+          view={view}
+        />
+      ) : null}
+    </>
   )
 }

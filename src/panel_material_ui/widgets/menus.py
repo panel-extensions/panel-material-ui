@@ -728,6 +728,14 @@ class NestedBreadcrumbs(NestedMenuBase, BreadcrumbsBase):
     - `items`: List of nested child items (optional)
     - `selectable`: Whether the item can be selected in sibling menus (optional, defaults to True)
     - `tooltip`: The tooltip text shown on hover (optional)
+    - `secondary`: Secondary text shown right-aligned in sibling menus, e.g. a relative time (optional)
+    - `group`: A heading the item is listed under in sibling menus; consecutive items
+      with the same group share one heading (optional)
+
+    The trail is a single tab stop: the arrow keys move between segments, Enter
+    follows a segment and ArrowDown or Space opens its sibling menu, which in turn
+    supports ArrowUp/ArrowDown, Home/End, type-ahead, Escape and ArrowLeft/ArrowRight
+    to move to the neighbouring segment's menu.
 
     :References:
 
@@ -765,11 +773,45 @@ class NestedBreadcrumbs(NestedMenuBase, BreadcrumbsBase):
         "Select…" placeholder with a chevron menu, allowing the user to pick
         a child manually.""")
 
+    compact = param.Boolean(default=False, doc="""
+        Whether to render the compact form ``‹ parent / current ▾``, where the
+        current segment opens its sibling menu and ``‹`` goes up one level.""")
+
+    compact_below = param.Integer(default=None, bounds=(0, None), doc="""
+        Viewport width (in pixels) below which the compact form is used.
+        ``None`` (default) only uses it when ``compact`` is set.""")
+
+    intercept_links = param.Boolean(default=False, doc="""
+        Whether a plain click on an item with an ``href`` is only sent to Python
+        instead of also being followed by the browser. Clicks with a modifier
+        (ctrl, cmd, shift) or the middle button still follow the ``href``, e.g.
+        to open it in a new tab, and sibling menu rows with an ``href`` become
+        links too. Use this when the application routes clicks itself.""")
+
+    max_label_chars = param.Integer(default=None, bounds=(1, None), doc="""
+        The number of characters middle segments are shortened to when the
+        trail collapses (see ``overflow``). ``None`` skips this step.""")
+
+    menu_search_threshold = param.Integer(default=None, bounds=(0, None), doc="""
+        Sibling menus with more items than this open with a search field that
+        filters the items. ``None`` (default) never shows a search field.""")
+
+    overflow = param.Selector(default="wrap", objects=["wrap", "collapse"], doc="""
+        What happens when the trail does not fit its width. ``"wrap"`` (default)
+        wraps it onto further lines. ``"collapse"`` keeps it on one line and,
+        step by step until it fits, shortens middle segments to ``max_label_chars``,
+        folds them into one ``…`` segment whose menu lists them, truncates the
+        last segment and finally switches to the compact form. Requires the
+        component to have a constrained width, e.g. ``sizing_mode="stretch_width"``.""")
+
     path = param.ClassSelector(default=None, class_=tuple, doc="""
         The tuple containing indices of the currently rendered path.""")
 
     _esm_base = "NestedBreadcrumbs.jsx"
-    _item_keys = ['label', 'icon', 'avatar', 'href', 'target', 'items', 'selectable', 'tooltip']
+    _item_keys = [
+        'label', 'icon', 'avatar', 'href', 'target', 'items', 'selectable',
+        'tooltip', 'secondary', 'group'
+    ]
 
     def _handle_msg(self, msg):
         index = msg.get('item')
