@@ -801,7 +801,8 @@ class NestedBreadcrumbs(NestedMenuBase, BreadcrumbsBase):
         Sibling menus with more items than this open with a search field that
         filters the items. ``None`` (default) never shows a search field.""")
 
-    overflow = param.Selector(default="wrap", objects=["wrap", "collapse"], doc="""
+    overflow: t.Literal["wrap", "collapse"] = param.Selector(  # type: ignore[assignment]
+        default="wrap", objects=["wrap", "collapse"], doc="""
         What happens when the trail does not fit its width. ``"wrap"`` (default)
         wraps it onto further lines. ``"collapse"`` keeps it on one line and,
         step by step until it fits, shortens middle segments to ``max_label_chars``,
