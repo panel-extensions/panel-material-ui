@@ -138,3 +138,34 @@ def test_checkbox_group_click_label(page):
     # Verify selection
     wait_until(lambda: widget.value == ['Option 1'], page)
     expect(page.locator('.Mui-checked')).to_have_count(1)
+
+
+def test_checkbox_group_card_variant(page):
+    widget = CheckBoxGroup(
+        label="Features",
+        options={"Search": "search", "Export": "export", "Beta": "beta"},
+        descriptions={"Search": "Full-text search", "Export": "PDF and CSV", "Beta": "Coming soon"},
+        icons={"Search": "search", "Export": "download", "Beta": "science"},
+        disabled_options=["beta"],
+        value=["search"],
+        variant="card",
+    )
+    serve_component(page, widget)
+
+    cards = page.get_by_role("checkbox")
+    expect(cards).to_have_count(3)
+    expect(cards.nth(0)).to_have_attribute("aria-checked", "true")
+    expect(cards.nth(1)).to_have_attribute("aria-checked", "false")
+    expect(cards.nth(2)).to_have_attribute("aria-disabled", "true")
+
+    cards.nth(1).click()
+    wait_until(lambda: widget.value == ["search", "export"], page)
+    expect(cards.nth(1)).to_have_attribute("aria-checked", "true")
+
+    # Disabled card cannot be toggled
+    cards.nth(2).click(force=True)
+    assert widget.value == ["search", "export"]
+
+    # Space toggles focused card off
+    cards.nth(1).press("Space")
+    wait_until(lambda: widget.value == ["search"], page)
