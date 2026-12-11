@@ -102,6 +102,20 @@ class Page(MaterialComponent, ResourceComponent):
     app_bar_width = param.ClassSelector(default=None, class_=(int, str, dict), precedence=-1, doc="""
         Deprecated alias for ``header_width``.""")
 
+    apple_touch_icon = param.ClassSelector(default=None, class_=(str, pathlib.Path), doc="""
+        The Apple touch icon of the page (file path, URL or data URI). Updates
+        the document's ``<link rel="apple-touch-icon">`` tag live when changed.
+        Falls back to ``meta.apple_touch_icon`` when unset.""")
+
+    breakpoint: t.Literal["xs", "sm", "md", "lg", "xl"] | None = param.Selector(
+        default=None,
+        objects=["xs", "sm", "md", "lg", "xl"],
+        allow_None=True,
+        readonly=True,
+        doc="""
+        Current Material UI viewport breakpoint ('xs', 'sm', 'md', 'lg' or 'xl'),
+        updated live from the browser via matchMedia. None before rendering.""")  # type: ignore[assignment]
+
     busy = param.Boolean(default=False, readonly=True, doc="Whether the page is busy.")
 
     busy_indicator: t.Literal["circular", "linear"] | None = param.Selector(default="linear", objects=["circular", "linear", None], doc="""
@@ -125,7 +139,10 @@ class Page(MaterialComponent, ResourceComponent):
 
     contextbar_width = param.Integer(default=250, doc="Width of the contextbar")
 
-    favicon = param.ClassSelector(default=None, class_=(str, pathlib.Path), doc="The favicon of the page.")
+    favicon = param.ClassSelector(default=None, class_=(str, pathlib.Path), doc="""
+        The favicon of the page (file path, URL or data URI). Updates the
+        document's ``<link rel="icon">`` tag live when changed. Falls back to
+        ``meta.icon`` when unset.""")
 
     header = Children(doc="Items rendered in the header.")
 
@@ -156,6 +173,10 @@ class Page(MaterialComponent, ResourceComponent):
         at that breakpoint and up. Defaults to None (full width).""")
 
     meta = param.ClassSelector(default=None, class_=Meta, doc="Meta tags and other HTML head elements.")
+
+    leave_confirmation = param.Boolean(default=False, doc="""
+        Whether the browser prompts for confirmation before leaving, reloading
+        or closing the page.""")
 
     logo = param.ClassSelector(default=None, class_=(str, pathlib.Path, dict), doc="""
         Logo to render in the header. Can be a string, a pathlib.Path, or a dictionary with
@@ -215,12 +236,14 @@ class Page(MaterialComponent, ResourceComponent):
 
     theme_toggle = param.Boolean(default=True, doc="Whether to show a theme toggle button.")
 
-    title = param.String(doc="Title of the application.")
+    title = param.String(doc="""
+        Title of the application. Updates ``document.title`` live when changed
+        on a full-page app.""")
 
     _syncing_header_width = False
 
     _esm_base = "Page.jsx"
-    _rename = {"app_bar_width": None, "config": None, "meta": None, "favicon": None, "apple_touch_icon": None, "template": None}
+    _rename = {"app_bar_width": None, "config": None, "meta": None, "template": None}
     _source_transforms = {
         "header": None,
         "contextbar": None,
@@ -351,13 +374,46 @@ class Page(MaterialComponent, ResourceComponent):
             else:
                 logo = _read_icon(logo)
             params['logo'] = logo
+        for icon_param, meta_param in (('favicon', 'icon'), ('apple_touch_icon', 'apple_touch_icon')):
+            if icon_param in params:
+                icon = params[icon_param] or getattr(self.meta, meta_param)
+                params[icon_param] = str(_read_icon(icon)) if icon else None
         return params
+
+    def _init_params(self) -> dict[str, t.Any]:
+        params = super()._init_params()
+        # Unset icons still sync, so the meta icons they fall back to reach the client.
+        for icon_param in ('favicon', 'apple_touch_icon'):
+            params.setdefault(icon_param, None)
+        return params
+
+    def _process_property_change(self, props):
+        props = super()._process_property_change(props)
+        # The icons are server file paths read and inlined by
+        # _process_param_change, so a client write would let any browser
+        # read image files from the server.
+        for icon_param in ('apple_touch_icon', 'favicon', 'logo'):
+            props.pop(icon_param, None)
+        return props
+
+    @param.depends('meta', watch=True)
+    def _update_meta_icons(self):
+        events = [
+            param.parameterized.Event(
+                what='value', name=icon_param, obj=self, cls=type(self),
+                old=value, new=value, type='triggered'
+            )
+            for icon_param in ('favicon', 'apple_touch_icon')
+            if not (value := getattr(self, icon_param))
+        ]
+        if events:
+            self._param_change(*events)
 
     def _populate_template_variables(self, template_variables):
         template_variables['meta'] = self.meta
         if favicon := self.favicon or self.meta.icon:
             template_variables[FAVICON_VAR] = template_variables['favicon'] = _read_icon(favicon)
-        if apple_touch_icon := self.meta.apple_touch_icon:
+        if apple_touch_icon := self.apple_touch_icon or self.meta.apple_touch_icon:
             template_variables[APPLE_ICON_VAR] = template_variables['apple_touch_icon'] = _read_icon(apple_touch_icon)
         template_variables['resources'] = self.resolve_resources()
         template_variables[THEME_MANAGED_VAR] = template_variables['is_page'] = True
