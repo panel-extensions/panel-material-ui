@@ -733,6 +733,10 @@
           "@mui/icons-material/CheckCircle",
           "default"
         ],
+        "ChevronLeft": [
+          "@mui/icons-material/ChevronLeft",
+          "default"
+        ],
         "ChevronRight": [
           "@mui/icons-material/ChevronRight",
           "default"
@@ -911,6 +915,10 @@
         ],
         "Schedule": [
           "@mui/icons-material/Schedule",
+          "default"
+        ],
+        "Search": [
+          "@mui/icons-material/Search",
           "default"
         ],
         "Send": [

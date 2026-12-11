@@ -11,6 +11,7 @@ import icons_material__Article from "@mui/icons-material/Article"
 import icons_material__AttachFile from "@mui/icons-material/AttachFile"
 import icons_material__Check from "@mui/icons-material/Check"
 import icons_material__CheckCircle from "@mui/icons-material/CheckCircle"
+import icons_material__ChevronLeft from "@mui/icons-material/ChevronLeft"
 import icons_material__ChevronRight from "@mui/icons-material/ChevronRight"
 import icons_material__Clear from "@mui/icons-material/Clear"
 import icons_material__Close from "@mui/icons-material/Close"
@@ -56,6 +57,7 @@ import icons_material__Refresh from "@mui/icons-material/Refresh"
 import icons_material__Remove from "@mui/icons-material/Remove"
 import icons_material__Repeat from "@mui/icons-material/Repeat"
 import icons_material__Schedule from "@mui/icons-material/Schedule"
+import icons_material__Search from "@mui/icons-material/Search"
 import icons_material__Send from "@mui/icons-material/Send"
 import icons_material__SkipNext from "@mui/icons-material/SkipNext"
 import icons_material__SkipPrevious from "@mui/icons-material/SkipPrevious"
@@ -101,6 +103,7 @@ export const icons_material = {
   AttachFile: icons_material__AttachFile,
   Check: icons_material__Check,
   CheckCircle: icons_material__CheckCircle,
+  ChevronLeft: icons_material__ChevronLeft,
   ChevronRight: icons_material__ChevronRight,
   Clear: icons_material__Clear,
   Close: icons_material__Close,
@@ -146,6 +149,7 @@ export const icons_material = {
   Remove: icons_material__Remove,
   Repeat: icons_material__Repeat,
   Schedule: icons_material__Schedule,
+  Search: icons_material__Search,
   Send: icons_material__Send,
   SkipNext: icons_material__SkipNext,
   SkipPrevious: icons_material__SkipPrevious,
