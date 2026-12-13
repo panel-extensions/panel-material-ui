@@ -1404,7 +1404,8 @@ class Drawer(MaterialListLike):
         participates in normal flow layout and pushes or shrinks sibling items, while a
         temporary drawer overlays its parent container as a modal scoped to it: the
         backdrop covers only that container and closes the drawer on click, and Escape
-        closes it while focus is inside it.""")
+        closes it while focus is inside it. The overlay is positioned against the
+        parent container itself, so in a scrolling container it scrolls with the content.""")
 
     size = param.Integer(default=250, doc="""
         The width (for left/right anchors) or height (for top/bottom anchors) of the drawer.""")
@@ -1454,7 +1455,8 @@ class Drawer(MaterialListLike):
 
     @param.depends("variant", "inline", "anchor", watch=True, on_init=True)
     def _force_zero_dimensions(self):
-        if not self.inline:
+        if not self.inline or self.variant == "temporary":
+            # A scoped inline temporary drawer overlays its parent and takes no space.
             if self.variant in ("temporary", "docked"):
                 if self._forced_size is None:
                     self._forced_size = (self.width, self.height)

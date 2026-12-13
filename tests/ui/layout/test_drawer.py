@@ -255,3 +255,58 @@ def test_drawer_inline_temporary_escape_closes_only_focused_drawer(page, focused
     expect(papers).to_have_count(1)
     expect(papers.first.locator("input")).to_have_count(1)
     assert scoped[other][0].open
+
+
+@pytest.mark.parametrize("anchor", ["left", "right", "top", "bottom"])
+def test_drawer_inline_temporary_anchors_fill_container(page, anchor):
+    drawer, _, container = _scoped_drawer("Drawer Content", open=True, anchor=anchor, size=120)
+    serve_component(page, container)
+
+    paper = page.locator(".MuiDrawer-paper")
+    expect(paper).to_contain_text("Drawer Content")
+
+    def at_edge():
+        box = page.locator(".scoped").bounding_box()
+        backdrop = page.locator(".MuiBackdrop-root").bounding_box()
+        if any(abs(backdrop[key] - box[key]) >= 2 for key in ("x", "y", "width", "height")):
+            return False
+        p = paper.bounding_box()
+        if anchor in ("left", "right"):
+            edge = box["x"] if anchor == "left" else box["x"] + box["width"] - p["width"]
+            return abs(p["x"] - edge) < 2 and abs(p["width"] - 120) < 2 and abs(p["height"] - box["height"]) < 2
+        edge = box["y"] if anchor == "top" else box["y"] + box["height"] - p["height"]
+        return abs(p["y"] - edge) < 2 and abs(p["height"] - 120) < 2 and abs(p["width"] - box["width"]) < 2
+    wait_until(at_edge, page)
+
+
+def test_drawer_inline_temporary_tab_stays_inside_drawer(page):
+    drawer = Drawer(TextInput(label="First"), TextInput(label="Last"), inline=True, variant="temporary")
+    outside = Button(label="Outside", css_classes=["outside"])
+    container = Row(drawer.create_toggle(), Column(outside), drawer, width=600, height=400)
+    serve_component(page, container)
+
+    page.locator(".toggle-icon .MuiCheckbox-root").first.click()
+    inputs = page.locator(".MuiDrawer-paper input")
+    expect(inputs).to_have_count(2)
+    inputs.nth(1).focus()
+    page.keyboard.press("Tab")
+    expect(inputs.nth(0)).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(inputs.nth(1)).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(inputs.nth(0)).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(inputs.nth(1)).to_be_focused()
+
+
+def test_drawer_inline_temporary_open_on_first_render_closes_on_escape(page):
+    drawer, _, container = _scoped_drawer(TextInput(label="Name"), open=True)
+    serve_component(page, container)
+
+    paper = page.locator(".MuiDrawer-paper")
+    expect(paper).to_have_count(1)
+    paper.locator("input").click()
+    page.keyboard.press("Escape")
+
+    expect(paper).to_have_count(0)
+    wait_until(lambda: not drawer.open, page)

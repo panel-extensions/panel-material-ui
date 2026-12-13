@@ -20,13 +20,17 @@ const SCOPED_HOST_STYLE = {
   pointerEvents: "none",
   zIndex: "1",
 }
-const SCOPED_WRAPPER_STYLE = {position: "relative", width: "100%", height: "100%", overflow: "hidden"}
+const SCOPED_WRAPPER_STYLE = {position: "absolute", inset: 0, overflow: "hidden"}
 const SCOPED_DRAWER_SX = {
   position: "absolute",
   pointerEvents: "auto",
   "& .MuiBackdrop-root": {position: "absolute"},
   "& .MuiDrawer-paper": {position: "absolute"},
 }
+
+const FOCUSABLE = [
+  "a[href]", "button", "input", "select", "textarea", "summary", "[contenteditable]:not([contenteditable=false])", "[tabindex]",
+].map((selector) => `${selector}:not([tabindex="-1"]):not([disabled])`).join(",")
 
 const anchorToChevron = {
   left: {open: "chevron_left", closed: "chevron_right"},
@@ -41,6 +45,16 @@ function deepActiveElement() {
     active = active.shadowRoot.activeElement
   }
   return active
+}
+
+// Panel components render inside their own shadow roots, so a plain
+// querySelectorAll on the paper would miss their inputs and buttons.
+function deepFocusable(root, found = []) {
+  for (const el of root.querySelectorAll("*")) {
+    if (el.matches(FOCUSABLE) && el.getClientRects().length > 0) { found.push(el) }
+    if (el.shadowRoot) { deepFocusable(el.shadowRoot, found) }
+  }
+  return found
 }
 
 function deepContains(container, node) {
@@ -206,30 +220,38 @@ export function render({model, view}) {
     if (node?.isConnected && (active == null || active === document.body || deepContains(wrapper, active))) {
       node.focus()
     }
-  }, [scoped, open])
+  }, [scoped, open, wrapper])
 
   // Update view.el dimensions so Panel's layout system tracks our size when inline.
   React.useEffect(() => {
     if (!inline || scoped) { return }
-    if (isDocked) {
-      if (isHorizontal) {
-        view.el.style.width = open ? `${size + TAB_SIZE}px` : "0px"
-        view.el.style.height = "100%"
-        view.el.style.overflow = "visible"
+    const apply = () => {
+      // A zero flex-basis left over from the forced zero size would override the width.
+      view.el.style.flex = "0 0 auto"
+      if (isDocked) {
+        if (isHorizontal) {
+          view.el.style.width = open ? `${size + TAB_SIZE}px` : "0px"
+          view.el.style.height = "100%"
+          view.el.style.overflow = "visible"
+        } else {
+          view.el.style.height = open ? `${size + TAB_SIZE}px` : "0px"
+          view.el.style.width = "100%"
+          view.el.style.overflow = "visible"
+        }
       } else {
-        view.el.style.height = open ? `${size + TAB_SIZE}px` : "0px"
-        view.el.style.width = "100%"
-        view.el.style.overflow = "visible"
-      }
-    } else {
-      if (isHorizontal) {
-        view.el.style.width = `${open ? size : 0}px`
-        view.el.style.height = "100%"
-      } else {
-        view.el.style.height = `${open ? size : 0}px`
-        view.el.style.width = "100%"
+        if (isHorizontal) {
+          view.el.style.width = `${open ? size : 0}px`
+          view.el.style.height = "100%"
+        } else {
+          view.el.style.height = `${open ? size : 0}px`
+          view.el.style.width = "100%"
+        }
       }
     }
+    // Panel resets the host's size when sizing_mode, width or height change.
+    apply()
+    model.on("lifecycle:update_layout", apply)
+    return () => model.off("lifecycle:update_layout", apply)
   }, [inline, scoped, isDocked, open, size, isHorizontal])
 
   if (isDocked) {
@@ -345,8 +367,34 @@ export function render({model, view}) {
     // scoped drawer, say). Escape is handled here instead of by MUI, which only
     // lets the most recently opened modal close, so it closes the drawer that
     // has focus. Popups opened from the drawer handle their own Escape first.
+    // Without enforced focus MUI no longer loops Tab, so Tab is wrapped inside the
+    // paper here to keep keyboard focus off the content behind the backdrop.
+    const trapTab = (event) => {
+      const paper = wrapper?.querySelector(".MuiDrawer-paper")
+      if (!paper) { return }
+      const items = deepFocusable(paper)
+      const active = deepActiveElement()
+      const first = items[0]
+      const last = items[items.length - 1]
+      let target = null
+      if (!items.length) {
+        target = paper
+      } else if (event.shiftKey && (active === paper || active === first)) {
+        target = last
+      } else if (!event.shiftKey && (active === paper || active === last)) {
+        target = first
+      } else if (!deepContains(paper, active)) {
+        target = event.shiftKey ? last : first
+      }
+      if (target) {
+        event.preventDefault()
+        target.focus()
+      }
+    }
     const onKeyDown = (event) => {
-      if (event.key === "Escape" && !event.defaultPrevented && event.which !== 229) {
+      if (event.key === "Tab") {
+        trapTab(event)
+      } else if (event.key === "Escape" && !event.defaultPrevented && event.which !== 229) {
         event.stopPropagation()
         setOpen(false)
       }
