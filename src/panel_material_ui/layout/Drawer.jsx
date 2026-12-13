@@ -57,6 +57,24 @@ function deepFocusable(root, found = []) {
   return found
 }
 
+// Browsers make a radio group a single tab stop: the checked radio, or the
+// first one when none is checked.
+function tabStops(items) {
+  const groups = new Map()
+  for (const el of items) {
+    if (el.type !== "radio" || !el.name) { continue }
+    const key = `${el.form ? "f" : ""}${el.name}`
+    const scope = groups.get(el.getRootNode()) || new Map()
+    groups.set(el.getRootNode(), scope)
+    const current = scope.get(key)
+    if (!current || (el.checked && !current.checked)) { scope.set(key, el) }
+  }
+  return items.filter((el) => {
+    if (el.type !== "radio" || !el.name) { return true }
+    return groups.get(el.getRootNode()).get(`${el.form ? "f" : ""}${el.name}`) === el
+  })
+}
+
 function deepContains(container, node) {
   while (node) {
     if (node === container) { return true }
@@ -372,7 +390,7 @@ export function render({model, view}) {
     const trapTab = (event) => {
       const paper = wrapper?.querySelector(".MuiDrawer-paper")
       if (!paper) { return }
-      const items = deepFocusable(paper)
+      const items = tabStops(deepFocusable(paper))
       const active = deepActiveElement()
       const first = items[0]
       const last = items[items.length - 1]

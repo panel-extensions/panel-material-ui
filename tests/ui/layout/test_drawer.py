@@ -6,7 +6,7 @@ from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
 from panel_material_ui.layout import Column, Drawer, Row
-from panel_material_ui.widgets import AutocompleteInput, Button, Select, TextInput
+from panel_material_ui.widgets import AutocompleteInput, Button, RadioBoxGroup, Select, TextInput
 
 pytestmark = pytest.mark.ui
 
@@ -297,6 +297,54 @@ def test_drawer_inline_temporary_tab_stays_inside_drawer(page):
     expect(inputs.nth(0)).to_be_focused()
     page.keyboard.press("Shift+Tab")
     expect(inputs.nth(1)).to_be_focused()
+
+
+def test_drawer_inline_temporary_tab_wraps_over_radio_group(page):
+    drawer, _, container = _scoped_drawer(
+        TextInput(label="First"), RadioBoxGroup(options=["a", "b", "c"], value="b"), open=True
+    )
+    serve_component(page, container)
+
+    paper = page.locator(".MuiDrawer-paper")
+    first = paper.locator("input[type=text]")
+    radios = paper.locator("input[type=radio]")
+    expect(radios).to_have_count(3)
+    radios.nth(1).focus()
+    page.keyboard.press("Tab")
+    expect(first).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(radios.nth(1)).to_be_focused()
+
+
+def test_drawer_inline_temporary_first_tab_from_paper_focuses_first_element(page):
+    drawer, _, container = _scoped_drawer(TextInput(label="First"), TextInput(label="Last"), open=True)
+    serve_component(page, container)
+
+    paper = page.locator(".MuiDrawer-paper")
+    inputs = paper.locator("input")
+    expect(inputs).to_have_count(2)
+    paper.focus()
+    page.keyboard.press("Tab")
+    expect(inputs.nth(0)).to_be_focused()
+    paper.focus()
+    page.keyboard.press("Shift+Tab")
+    expect(inputs.nth(1)).to_be_focused()
+
+
+def test_drawer_inline_temporary_does_not_grow_parent(page):
+    def height(with_drawer):
+        objects = [Column("a\n\nb\n\nc", css_classes=["body"])]
+        if with_drawer:
+            objects.append(Drawer("Content", inline=True, variant="temporary", open=True))
+        return Column(*objects, width=400, css_classes=["parent"])
+
+    serve_component(page, height(False))
+    expect(page.locator(".parent")).to_be_visible()
+    expected = page.locator(".parent").bounding_box()["height"]
+
+    serve_component(page, height(True))
+    expect(page.locator(".MuiDrawer-paper")).to_be_visible()
+    wait_until(lambda: abs(page.locator(".parent").bounding_box()["height"] - expected) < 1, page)
 
 
 def test_drawer_inline_temporary_open_on_first_render_closes_on_escape(page):
