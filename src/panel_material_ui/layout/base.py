@@ -1400,8 +1400,11 @@ class Drawer(MaterialListLike):
 
     inline = param.Boolean(default=False, doc="""
         Whether the drawer is positioned inline within its parent container rather than
-        fixed/absolute to the page. When True, the drawer participates in normal flow
-        layout and pushes or shrinks sibling items.""")
+        fixed/absolute to the page. When True, a persistent, permanent or docked drawer
+        participates in normal flow layout and pushes or shrinks sibling items, while a
+        temporary drawer overlays its parent container as a modal scoped to it: the
+        backdrop covers only that container and closes the drawer on click, and Escape
+        closes it while focus is inside it.""")
 
     size = param.Integer(default=250, doc="""
         The width (for left/right anchors) or height (for top/bottom anchors) of the drawer.""")

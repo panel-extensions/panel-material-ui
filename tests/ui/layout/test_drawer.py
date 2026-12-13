@@ -6,7 +6,7 @@ from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
 from panel_material_ui.layout import Column, Drawer, Row
-from panel_material_ui.widgets import Button
+from panel_material_ui.widgets import AutocompleteInput, Button, Select, TextInput
 
 pytestmark = pytest.mark.ui
 
@@ -116,3 +116,142 @@ def test_drawer_inline_after_temporary_shows_paper_in_its_slot(page):
     expect(paper).to_be_visible()
     expect(paper).to_have_css("width", "300px")
     wait_until(lambda: abs((paper.bounding_box() or {"x": float("nan")})["x"] - x) < 1, page)
+
+
+def _scoped_drawer(*objects, **params):
+    drawer = Drawer(*objects, inline=True, variant="temporary", **params)
+    plot = Column("Plot", styles={"background": "lightgray"}, sizing_mode="stretch_both", css_classes=["plot"])
+    container = Row(drawer.create_toggle(), plot, drawer, width=600, height=400, css_classes=["scoped"])
+    return drawer, plot, container
+
+
+def test_drawer_inline_temporary_overlays_container(page):
+    drawer, plot, container = _scoped_drawer("Drawer Content", size=200)
+    serve_component(page, Column(container, "Below"))
+
+    sibling = page.locator(".plot")
+    expect(sibling).to_be_visible()
+    before = sibling.bounding_box()
+
+    page.locator(".toggle-icon .MuiCheckbox-root").first.click()
+    paper = page.locator(".MuiDrawer-paper")
+    expect(paper).to_contain_text("Drawer Content")
+    expect(paper).to_have_css("width", "200px")
+    wait_until(lambda: drawer.open, page)
+
+    backdrop = page.locator(".MuiBackdrop-root")
+    expect(backdrop).to_be_visible()
+    container_box = page.locator(".scoped").bounding_box()
+    box = backdrop.bounding_box()
+    for key in ("x", "y", "width", "height"):
+        assert abs(box[key] - container_box[key]) < 2
+    # The paper slides in from the container's left edge, not the page's.
+    wait_until(lambda: abs(paper.bounding_box()["x"] - container_box["x"]) < 2, page)
+    assert abs(paper.bounding_box()["height"] - container_box["height"]) < 2
+    assert sibling.bounding_box() == before
+
+    assert page.evaluate("getComputedStyle(document.body).overflow") != "hidden"
+    expect(page.locator("body > [aria-hidden=true]")).to_have_count(0)
+    expect(page.get_by_text("Below")).to_be_visible()
+
+
+def test_drawer_inline_temporary_backdrop_click_closes(page):
+    drawer, _, container = _scoped_drawer("Drawer Content", open=True)
+    serve_component(page, container)
+
+    expect(page.locator(".MuiDrawer-paper")).to_contain_text("Drawer Content")
+    page.locator(".MuiBackdrop-root").click(position={"x": 500, "y": 200})
+
+    expect(page.locator(".MuiDrawer-paper")).to_have_count(0)
+    wait_until(lambda: not drawer.open, page)
+
+
+def test_drawer_inline_temporary_escape_closes(page):
+    drawer, _, container = _scoped_drawer("Drawer Content")
+    serve_component(page, container)
+
+    page.locator(".toggle-icon .MuiCheckbox-root").first.click()
+    paper = page.locator(".MuiDrawer-paper")
+    expect(paper).to_contain_text("Drawer Content")
+    expect(paper).to_be_focused()
+
+    page.keyboard.press("Escape")
+
+    expect(paper).to_have_count(0)
+    wait_until(lambda: not drawer.open, page)
+    expect(page.locator(".toggle-icon input").first).to_be_focused()
+
+
+def test_drawer_inline_temporary_escape_in_select_menu_keeps_drawer_open(page):
+    select = Select(label="Color", options=["Red", "Green", "Blue"])
+    drawer, _, container = _scoped_drawer(select, open=True)
+    serve_component(page, container)
+
+    page.locator(".MuiDrawer-paper").get_by_role("combobox").click()
+    expect(page.locator(".MuiMenuItem-root")).to_have_count(3)
+
+    page.keyboard.press("Escape")
+
+    expect(page.locator(".MuiMenuItem-root")).to_have_count(0)
+    expect(page.locator(".MuiDrawer-paper")).to_be_visible()
+    assert drawer.open
+
+
+def test_drawer_inline_temporary_select_option_keeps_drawer_open(page):
+    select = Select(label="Color", options=["Red", "Green", "Blue"])
+    drawer, _, container = _scoped_drawer(select, open=True)
+    serve_component(page, container)
+
+    page.locator(".MuiDrawer-paper").get_by_role("combobox").click()
+    page.locator(".MuiMenuItem-root", has_text="Blue").click()
+
+    wait_until(lambda: select.value == "Blue", page)
+    expect(page.locator(".MuiMenuItem-root")).to_have_count(0)
+    expect(page.locator(".MuiDrawer-paper")).to_be_visible()
+    assert drawer.open
+
+
+def test_drawer_inline_temporary_autocomplete_option_keeps_drawer_open(page):
+    autocomplete = AutocompleteInput(label="Gene", options=["CD3E", "CD4", "CD8A"])
+    drawer, _, container = _scoped_drawer(autocomplete, open=True)
+    serve_component(page, container)
+
+    page.locator(".MuiDrawer-paper input").fill("CD8")
+    page.locator(".MuiAutocomplete-option").click()
+
+    wait_until(lambda: autocomplete.value == "CD8A", page)
+    expect(page.locator(".MuiDrawer-paper")).to_be_visible()
+    assert drawer.open
+
+
+def test_drawer_inline_temporary_to_persistent_pushes_siblings(page):
+    drawer, plot, container = _scoped_drawer("Drawer Content", open=True, size=200)
+    serve_component(page, container)
+
+    expect(page.locator(".MuiBackdrop-root")).to_be_visible()
+    sibling = page.locator(".plot")
+    overlaid = sibling.bounding_box()["width"]
+
+    drawer.variant = "persistent"
+
+    expect(page.locator(".MuiBackdrop-root")).to_have_count(0)
+    expect(page.locator(".MuiDrawer-paper")).to_contain_text("Drawer Content")
+    wait_until(lambda: abs(overlaid - sibling.bounding_box()["width"] - 200) < 2, page)
+
+
+@pytest.mark.parametrize("focused", [0, 1])
+def test_drawer_inline_temporary_escape_closes_only_focused_drawer(page, focused):
+    inputs = [TextInput(label=f"Input {i}") for i in range(2)]
+    scoped = [_scoped_drawer(inputs[i], open=True) for i in range(2)]
+    serve_component(page, Column(*(container for _, _, container in scoped)))
+
+    papers = page.locator(".MuiDrawer-paper")
+    expect(papers).to_have_count(2)
+    page.locator(".MuiDrawer-paper input").nth(focused).click()
+    page.keyboard.press("Escape")
+
+    other = 1 - focused
+    wait_until(lambda: not scoped[focused][0].open, page)
+    expect(papers).to_have_count(1)
+    expect(papers.first.locator("input")).to_have_count(1)
+    assert scoped[other][0].open

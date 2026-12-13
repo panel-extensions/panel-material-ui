@@ -7,11 +7,48 @@ const TAB_LENGTH = 48
 // Slightly longer than the drawer's slide and width transitions (225ms).
 const TRANSITION_MS = 260
 
+// An inline temporary drawer covers its parent container: the host is taken
+// out of the parent's flow and the modal is mounted inside it, so the backdrop
+// and paper overlay the siblings instead of pushing them.
+const SCOPED_HOST_STYLE = {
+  position: "absolute",
+  top: "0px",
+  left: "0px",
+  width: "100%",
+  height: "100%",
+  margin: "0px",
+  pointerEvents: "none",
+  zIndex: "1",
+}
+const SCOPED_WRAPPER_STYLE = {position: "relative", width: "100%", height: "100%", overflow: "hidden"}
+const SCOPED_DRAWER_SX = {
+  position: "absolute",
+  pointerEvents: "auto",
+  "& .MuiBackdrop-root": {position: "absolute"},
+  "& .MuiDrawer-paper": {position: "absolute"},
+}
+
 const anchorToChevron = {
   left: {open: "chevron_left", closed: "chevron_right"},
   right: {open: "chevron_right", closed: "chevron_left"},
   top: {open: "expand_less", closed: "expand_more"},
   bottom: {open: "expand_more", closed: "expand_less"},
+}
+
+function deepActiveElement() {
+  let active = document.activeElement
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement
+  }
+  return active
+}
+
+function deepContains(container, node) {
+  while (node) {
+    if (node === container) { return true }
+    node = node.parentNode || node.host
+  }
+  return false
 }
 
 function getPositionStyle(anchor, dockPosition) {
@@ -101,6 +138,8 @@ export function render({model, view}) {
 
   const isDocked = variant === "docked"
   const isHorizontal = anchor === "left" || anchor === "right"
+  const scoped = inline && variant === "temporary"
+  const [wrapper, setWrapper] = React.useState(null)
 
   let dims
   if (!["top", "bottom"].includes(anchor)) {
@@ -140,9 +179,38 @@ export function render({model, view}) {
     return () => clearTimeout(timer)
   }, [open])
 
+  React.useLayoutEffect(() => {
+    if (!scoped) { return }
+    Object.assign(view.el.style, SCOPED_HOST_STYLE)
+    return () => {
+      for (const prop of Object.keys(SCOPED_HOST_STYLE)) {
+        view.el.style[prop] = ""
+      }
+    }
+  }, [scoped])
+
+  // MUI records the element to restore focus to from the focus event, whose
+  // relatedTarget is retargeted to a shadow host that can't take focus, so the
+  // scoped drawer restores focus itself. Layout effects run before the focus
+  // trap moves focus into the drawer.
+  const restoreFocus = React.useRef(null)
+  React.useLayoutEffect(() => {
+    if (!scoped) { return }
+    if (open) {
+      restoreFocus.current = deepActiveElement()
+      return
+    }
+    const node = restoreFocus.current
+    restoreFocus.current = null
+    const active = deepActiveElement()
+    if (node?.isConnected && (active == null || active === document.body || deepContains(wrapper, active))) {
+      node.focus()
+    }
+  }, [scoped, open])
+
   // Update view.el dimensions so Panel's layout system tracks our size when inline.
   React.useEffect(() => {
-    if (!inline) { return }
+    if (!inline || scoped) { return }
     if (isDocked) {
       if (isHorizontal) {
         view.el.style.width = open ? `${size + TAB_SIZE}px` : "0px"
@@ -162,7 +230,7 @@ export function render({model, view}) {
         view.el.style.width = "100%"
       }
     }
-  }, [inline, isDocked, open, size, isHorizontal])
+  }, [inline, scoped, isDocked, open, size, isHorizontal])
 
   if (isDocked) {
     if (inline) {
@@ -268,9 +336,48 @@ export function render({model, view}) {
   }
 
   // For temporary / persistent / permanent: use MUI Drawer directly.
-  // When inline, render inside the parent's flow (position: relative container) so
-  // siblings are pushed rather than overlaid.
+  // When inline, persistent and permanent drawers render inside the parent's flow
+  // (position: relative container) so siblings are pushed rather than overlaid.
   const slotProps = {paper: {sx: [dims, sx || {}]}}
+  if (scoped) {
+    // The modal is mounted into the wrapper rather than the page, so it must not
+    // lock the page's scroll or keep focus from the rest of the page (a second
+    // scoped drawer, say). Escape is handled here instead of by MUI, which only
+    // lets the most recently opened modal close, so it closes the drawer that
+    // has focus. Popups opened from the drawer handle their own Escape first.
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !event.defaultPrevented && event.which !== 229) {
+        event.stopPropagation()
+        setOpen(false)
+      }
+    }
+    return (
+      <div ref={setWrapper} style={SCOPED_WRAPPER_STYLE}>
+        <Drawer
+          anchor={anchor}
+          open={open && wrapper != null}
+          onClose={() => setOpen(false)}
+          slotProps={slotProps}
+          variant="temporary"
+          ModalProps={{
+            container: wrapper,
+            disableEnforceFocus: true,
+            disableEscapeKeyDown: true,
+            disableRestoreFocus: true,
+            disableScrollLock: true,
+            onKeyDown,
+          }}
+          sx={SCOPED_DRAWER_SX}
+        >
+          {objects.map((object, index) => {
+            apply_flex(view.get_child_view(child_model(model.objects, object, index)), "column")
+            return object
+          })}
+        </Drawer>
+      </div>
+    )
+  }
+
   if (inline) {
     return (
       <div style={{position: "relative", overflow: "hidden", [isHorizontal ? "height" : "width"]: "100%"}}>
@@ -279,7 +386,7 @@ export function render({model, view}) {
           open={open}
           onClose={() => setOpen(false)}
           slotProps={slotProps}
-          variant={variant === "temporary" ? "persistent" : variant}
+          variant={variant}
           sx={{"& .MuiDrawer-root": {position: "absolute"}, "& .MuiPaper-root": {position: "absolute"}}}
         >
           {objects.map((object, index) => {
