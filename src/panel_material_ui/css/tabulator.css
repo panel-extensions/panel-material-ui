@@ -520,29 +520,29 @@
   min-height: 52px;
   padding: 0;
   justify-content: flex-end;
-  gap: 24px;
-}
-:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page-counter {
-  order: 1;
-  margin: 0;
-  color: var(--pmui-text);
-}
-:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-paginator {
-  order: 2;
-  flex: none;
-  display: flex;
   align-items: center;
   gap: 0;
+}
+/* The paginator's children join the footer row so that the counter can sit
+   between the page size select and the page buttons, as in TablePagination. */
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-paginator {
+  display: contents;
   color: var(--pmui-text);
   font: inherit;
 }
+:host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page-counter {
+  order: -1;
+  margin: 0 20px 0 0;
+  color: var(--pmui-text);
+  white-space: nowrap;
+}
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-paginator > label {
-  order: -2;
+  order: -3;
   margin-right: 8px;
   color: var(--pmui-text);
 }
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page-size {
-  order: -1;
+  order: -2;
   margin: 0 24px 0 0;
   padding: 4px 24px 4px 8px;
   border: 0;
@@ -567,12 +567,18 @@
   background: transparent;
   color: transparent;
   font-size: 0;
-  display: inline-grid;
-  place-items: center;
+  display: inline-block;
+  position: relative;
+  flex: none;
   opacity: 1;
 }
+/* The glyph is laid over the button: the hidden label is still a box in the
+   button's flow and would push an in-flow glyph off centre. */
 :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page::before {
   content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
   width: 24px;
   height: 24px;
   background-color: var(--pmui-icon);
@@ -597,6 +603,7 @@
 }
 :host(:not(#_)) .pnx-tabulator.tabulator.pmui-numbered-pages .tabulator-footer .tabulator-pages {
   display: inline-flex;
+  flex: none;
   gap: 4px;
   margin: 0 4px;
 }
@@ -608,6 +615,8 @@
   font-size: 0.875rem;
   color: var(--pmui-text);
   border-radius: 16px;
+  display: inline-grid;
+  place-items: center;
 }
 :host(:not(#_)) .pnx-tabulator.tabulator.pmui-numbered-pages .tabulator-footer .tabulator-pages .tabulator-page::before {
   content: none;
@@ -693,10 +702,10 @@
     display: none;
   }
   :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page-size {
-    margin-right: 8px;
+    margin-right: 16px;
   }
-  :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-footer-contents {
-    gap: 8px;
+  :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page-counter {
+    margin-right: 8px;
   }
   :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page[data-page="first"],
   :host(:not(#_)) .pnx-tabulator.tabulator .tabulator-footer .tabulator-page[data-page="last"] {

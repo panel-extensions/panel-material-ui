@@ -1,3 +1,4 @@
+import base64
 import datetime as dt
 import os
 
@@ -192,6 +193,107 @@ def test_tabulator_example_pagination(page, dark):
     nxt.click()
     expect(tab.locator('.tabulator-row').first).to_contain_text('Highland')
     screenshot(page, 'pagination', dark)
+
+
+# Bounding box of the pixels that differ from the top-left pixel of a PNG, in
+# image pixels; decoded in the browser so the tests need no imaging library.
+INK = """async ([b64]) => {
+  const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob())
+  const canvas = new OffscreenCanvas(img.width, img.height)
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(img, 0, 0)
+  const d = ctx.getImageData(0, 0, img.width, img.height).data
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      const i = (y * img.width + x) * 4
+      if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 24) {
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+      }
+    }
+  }
+  return {width: img.width, height: img.height, x0, x1, y0, y1}
+}"""
+
+PAGER = ['first', 'prev', 'next', 'last']
+
+
+def ink_offset(page, locator, scale=2):
+    """Offset of the ink's centre from the element's centre, in CSS pixels."""
+    ink = page.evaluate(INK, [base64.b64encode(locator.screenshot()).decode()])
+    assert ink['x1'] >= 0, 'no ink found'
+    return (
+        ((ink['x0'] + ink['x1'] + 1) / 2 - ink['width'] / 2) / scale,
+        ((ink['y0'] + ink['y1'] + 1) / 2 - ink['height'] / 2) / scale,
+    )
+
+
+@pytest.fixture
+def hidpi_page(new_context):
+    return new_context(device_scale_factor=2, viewport={'width': 1200, 'height': 900}).new_page()
+
+
+@pytest.mark.parametrize('pagination', ['local', 'remote'])
+def test_tabulator_pager_glyphs_are_centred(hidpi_page, dark, pagination):
+    page = hidpi_page
+    widget = table(pagination=pagination, page_size=5, page_size_options=[5, 10], show_index=False)
+    serve_component(page, Page(main=[widget], dark_theme=dark))
+    tab = page.locator('.pnx-tabulator').first
+    counter = tab.locator('.tabulator-page-counter')
+    expect(counter).to_have_text('1–5 of 14')
+    tab.locator('.tabulator-page[data-page="next"]').click()
+    expect(counter).to_have_text('6–10 of 14')
+    page.mouse.move(0, 0)
+
+    footer = tab.locator('.tabulator-footer')
+    box = footer.bounding_box()
+    top = footer.evaluate('el => el.clientTop')
+    middle = box['y'] + top + (box['height'] - top) / 2
+    select = tab.locator('.tabulator-page-size').bounding_box()
+    count = counter.bounding_box()
+    assert select['x'] + select['width'] <= count['x']
+    for name in PAGER:
+        button = tab.locator(f'.tabulator-page[data-page="{name}"]')
+        expect(button).to_be_enabled()
+        bb = button.bounding_box()
+        assert (bb['width'], bb['height']) == (40, 40)
+        assert abs(bb['y'] + bb['height'] / 2 - middle) <= 0.5, name
+        assert count['x'] + count['width'] <= bb['x']
+        dx, dy = ink_offset(page, button)
+        assert abs(dx) <= 0.5 and abs(dy) <= 0.5, (name, dx, dy)
+    if SCREENSHOTS:
+        os.makedirs(SCREENSHOTS, exist_ok=True)
+        page.screenshot(
+            path=os.path.join(SCREENSHOTS, f'pager-{pagination}-{"dark" if dark else "light"}.png'),
+            clip={'x': box['x'] + box['width'] - 600, 'y': box['y'] - 4, 'width': 600, 'height': box['height'] + 8},
+        )
+
+
+@pytest.mark.parametrize('pagination', ['local', 'remote'])
+def test_tabulator_pager_counter_without_page_size_options(page, pagination):
+    tab = serve(page, table(pagination=pagination, page_size=5, show_index=False))
+    expect(tab.locator('.tabulator-row')).to_have_count(5)
+    counter = tab.locator('.tabulator-page-counter')
+    if not counter.count():
+        pytest.skip('This Panel renders the page counter only with page_size_options')
+    expect(counter).to_have_text('1–5 of 14')
+    tab.locator('.tabulator-page[data-page="last"]').click()
+    expect(counter).to_have_text('11–14 of 14')
+    expect(tab.locator('.tabulator-page-size')).to_have_count(0)
+
+
+def test_tabulator_numbered_pages_are_centred(page):
+    tab = serve(page, table(pagination='local', page_size=3, show_index=False, classes=['pmui-numbered-pages']))
+    pages = tab.locator('.tabulator-pages .tabulator-page')
+    expect(pages.first).to_have_text('1')
+    active = tab.locator('.tabulator-pages .tabulator-page.active')
+    bb = active.bounding_box()
+    text = active.evaluate(
+        'el => { const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); '
+        'return {x: b.x, y: b.y, width: b.width, height: b.height} }'
+    )
+    assert abs(text['y'] + text['height'] / 2 - (bb['y'] + bb['height'] / 2)) <= 0.5
+    assert abs(text['x'] + text['width'] / 2 - (bb['x'] + bb['width'] / 2)) <= 0.5
 
 
 def test_tabulator_example_filters(page, dark):
@@ -463,3 +565,10 @@ def test_tabulator_theme_survives_theme_change(page):
     table.theme = 'default'
     page.wait_for_timeout(500)
     assert_themed(page)
+
+
+def test_tabulator_pager_buttons_keep_their_size_in_a_narrow_table(page):
+    tab = serve(page, table(pagination='local', page_size=5, page_size_options=[5, 10], show_index=False, width=220, sizing_mode='fixed'))
+    for name in ('prev', 'next'):
+        bb = tab.locator(f'.tabulator-page[data-page="{name}"]').bounding_box()
+        assert (bb['width'], bb['height']) == (40, 40), name
