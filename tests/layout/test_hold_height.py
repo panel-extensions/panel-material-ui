@@ -2,8 +2,20 @@ import pytest
 
 from panel_material_ui.base import HoldHeightTransform
 from panel_material_ui.layout import (
-    Accordion, Backdrop, Card, Column, Container, Details, Dialog, FlexBox,
-    FloatPanel, Grid, Paper, Popup, Row, Tabs,
+    Accordion,
+    Backdrop,
+    Card,
+    Column,
+    Container,
+    Details,
+    Dialog,
+    FlexBox,
+    FloatPanel,
+    Grid,
+    Paper,
+    Popup,
+    Row,
+    Tabs,
 )
 
 

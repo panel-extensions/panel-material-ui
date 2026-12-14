@@ -1850,10 +1850,12 @@ export function isNumber(obj) {
   return toString.call(obj) === "[object Number]"
 }
 
-// Panel renders a child model listed more than once a single time, so the
-// rendered children may not line up with the list of child models.
 const HOLD_HEIGHT_TIMEOUT = 2000
 const CONTENT_HEIGHT_MODES = new Set([null, undefined, "fixed", "stretch_width"])
+// Frames to wait for the layout to mount new child views before treating
+// the ones it has not mounted, e.g. those of inactive tabs, as not shown.
+const MOUNT_FRAMES = 3
+const SCROLL_INPUT_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"]
 
 function content_sized(model) {
   return model.height == null && model.height_policy !== "max" && CONTENT_HEIGHT_MODES.has(model.sizing_mode)
@@ -1865,16 +1867,40 @@ function drawing(view) {
   return view.is_drawing === true || [...(view.child_views ?? [])].some(drawing)
 }
 
+// The layout's own elements that are scrolled, skipping the children's.
+function scrolled_elements(el, child_els) {
+  const found = []
+  const walk = (node) => {
+    if (node.scrollTop > 0) {
+      found.push({el: node, top: node.scrollTop, last: node.scrollTop, abandoned: false})
+    }
+    for (const child of node.children) {
+      if (!child_els.has(child)) {
+        walk(child)
+      }
+    }
+  }
+  walk(el)
+  if (el.shadowRoot != null) {
+    walk(el.shadowRoot)
+  }
+  return found
+}
+
 /**
- * Keeps a layout at its current height while new children render.
+ * Keeps a layout at its current height and scroll position while new
+ * children render.
  *
  * Panel builds the views of new children asynchronously and the old
  * children are unmounted in the same commit that mounts the new ones, so
  * a layout whose height follows its content can collapse for a few frames
- * before the new children have rendered, making the page below jump. When
- * a children property changes the host's current height is pinned as
- * min-height (the change signal fires before the old views are touched)
- * and released once the new child views the layout mounts have finished
+ * before the new children have rendered, making the page below jump, and a
+ * scrolled layout loses its scroll position when its content is briefly
+ * shorter than the viewport. When a children property changes (the change
+ * signal fires before the old views are touched) the host's current CSS
+ * height is pinned as min-height and the scroll offsets are recorded. The
+ * scroll offsets are restored while the content grows back and the pin is
+ * released once the new child views the layout mounts have finished
  * rendering and their height has settled, or after a timeout.
  */
 export function use_hold_height(view) {
@@ -1886,14 +1912,48 @@ export function use_hold_height(view) {
     }
     let held = null
 
+    const abandon_scroll = (event) => {
+      for (const entry of held?.scroll ?? []) {
+        if (entry.el === event.currentTarget || entry.el.contains(event.target)) {
+          entry.abandoned = true
+        }
+      }
+    }
+
+    // Puts back an offset the browser clipped while the content was shorter.
+    // An offset that moved since the last frame without being clipped to the
+    // end of the range was set by something else, which takes precedence.
+    const restore_scroll = () => {
+      for (const entry of held.scroll) {
+        const {el} = entry
+        if (entry.abandoned) {
+          continue
+        }
+        const max = el.scrollHeight - el.clientHeight
+        if (Math.abs(el.scrollTop - entry.last) > 1 && el.scrollTop < max - 1) {
+          entry.abandoned = true
+          continue
+        }
+        if (el.scrollTop < entry.top - 1 && max > el.scrollTop) {
+          el.scrollTop = Math.min(entry.top, max)
+        }
+        entry.last = el.scrollTop
+      }
+    }
+
     const release = () => {
       if (held == null) {
         return
       }
       clearTimeout(held.timer)
       cancelAnimationFrame(held.frame)
-      if (held.el.style.minHeight === held.value) {
-        held.el.style.minHeight = held.previous
+      if (held.pin != null && held.el.style.minHeight === held.pin.value) {
+        held.el.style.minHeight = held.pin.previous
+      }
+      for (const entry of held.scroll) {
+        for (const event of SCROLL_INPUT_EVENTS) {
+          entry.el.removeEventListener(event, abandon_scroll, true)
+        }
       }
       held = null
     }
@@ -1906,28 +1966,38 @@ export function use_hold_height(view) {
         return
       }
       const el = view.el
-      if (el == null || !el.isConnected || !content_sized(view.model)) {
+      if (el == null || !el.isConnected) {
         return
       }
-      const style = getComputedStyle(el)
-      let height = el.getBoundingClientRect().height
-      if (style.boxSizing !== "border-box") {
-        height -= ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"]
-          .reduce((total, prop) => total + (parseFloat(style[prop]) || 0), 0)
+      let pinned = null
+      if (content_sized(view.model)) {
+        // The used CSS height, unlike the bounding box, is not scaled by
+        // transforms and is in the box model min-height applies to.
+        const height = parseFloat(getComputedStyle(el).height)
+        if (height > 0) {
+          pinned = {previous: el.style.minHeight, value: null}
+          el.style.minHeight = `${height}px`
+          pinned.value = el.style.minHeight
+        }
       }
-      if (!(height > 0)) {
+      const child_els = new Set([...(view.child_views ?? [])].map((v) => v.el))
+      const scroll = scrolled_elements(el, child_els)
+      if (pinned == null && !scroll.length) {
         return
+      }
+      for (const entry of scroll) {
+        for (const event of SCROLL_INPUT_EVENTS) {
+          entry.el.addEventListener(event, abandon_scroll, {capture: true, passive: true})
+        }
       }
       held = {
         el,
-        previous: el.style.minHeight,
-        value: null,
+        pin: pinned,
+        scroll,
         timer: setTimeout(release, HOLD_HEIGHT_TIMEOUT),
         frame: 0,
         views: new Set(),
       }
-      el.style.minHeight = `${height}px`
-      held.value = el.style.minHeight
     }
 
     // Called once per children property in each update pass; release once
@@ -1941,15 +2011,20 @@ export function use_hold_height(view) {
       }
       cancelAnimationFrame(held.frame)
       let frames = 0
+      let waited = 0
       const check = () => {
         if (held == null) {
           return
         }
-        // Views the layout does not mount, e.g. inactive tabs, never finish,
-        // so only mounted views are waited for, once React has mounted any.
+        waited++
+        restore_scroll()
+        // React registers each child view it renders with the parent, so a
+        // new view that is neither registered nor attached after a few
+        // frames is one the layout does not show.
         const views = [...held.views].filter((v) => !v.is_destroyed)
         const mounted = views.filter((v) => v.el.isConnected || view._child_rendered?.has(v))
-        const pending = (views.length > 0 && mounted.length === 0) || mounted.some((v) => !v.has_finished() || drawing(v))
+        const mounting = mounted.length < views.length && waited < MOUNT_FRAMES
+        const pending = mounting || mounted.some((v) => !v.has_finished() || drawing(v))
         frames = pending ? 0 : frames + 1
         if (frames >= 2) {
           release()
@@ -1979,6 +2054,8 @@ export function use_hold_height(view) {
   }, [])
 }
 
+// Panel renders a child model listed more than once a single time, so the
+// rendered children may not line up with the list of child models.
 export function child_model(models, child, index) {
   const model = models[index]
   if (model == null || child?.props?.id == null || model.id === child.props.id) {
