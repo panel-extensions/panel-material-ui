@@ -21,7 +21,14 @@ from panel.pane import Markdown, panel
 from panel.util import edit_readonly, escape, isIn, param_name
 from panel.viewable import Child, Children, Viewable
 
-from ..base import COLORS, ColorType, MaterialComponent
+from ..base import (
+    COLORS,
+    ColorType,
+    HoldHeightTransform,
+    LoadingTransform,
+    MaterialComponent,
+    ThemedTransform,
+)
 from ..widgets import ToggleIcon
 
 if t.TYPE_CHECKING:
@@ -52,6 +59,8 @@ class MaterialLayout(MaterialComponent, SizingModeMixin):
     margin = Margin(default=0, doc="The margin of the layout.")
 
     __abstract = True
+
+    _esm_transforms = [HoldHeightTransform, LoadingTransform, ThemedTransform]
 
     _source_transforms = {"objects": None}
 
@@ -733,6 +742,9 @@ class FloatPanel(MaterialListLike, PaperMixin):
 
     _esm_base = "FloatPanel.jsx"
 
+    # The surface floats above the page, so its height never moves the layout.
+    _esm_transforms = [LoadingTransform, ThemedTransform]
+
 
 class Container(MaterialListLike):
     """
@@ -1271,6 +1283,8 @@ class MaterialOverlay(MaterialListLike):
         The sizing mode of the overlay surface.""")
 
     _sizing_events: t.ClassVar[tuple[str, ...]] = ("objects", "sizing_mode", "width", "height")
+
+    _esm_transforms = [LoadingTransform, ThemedTransform]
 
     __abstract = True
 

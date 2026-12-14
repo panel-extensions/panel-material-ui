@@ -1852,6 +1852,132 @@ export function isNumber(obj) {
 
 // Panel renders a child model listed more than once a single time, so the
 // rendered children may not line up with the list of child models.
+const HOLD_HEIGHT_TIMEOUT = 2000
+const CONTENT_HEIGHT_MODES = new Set([null, undefined, "fixed", "stretch_width"])
+
+function content_sized(model) {
+  return model.height == null && model.height_policy !== "max" && CONTENT_HEIGHT_MODES.has(model.sizing_mode)
+}
+
+// Tabulator reports it has finished before it has built and laid out its
+// rows; it exposes `is_drawing` until then.
+function drawing(view) {
+  return view.is_drawing === true || [...(view.child_views ?? [])].some(drawing)
+}
+
+/**
+ * Keeps a layout at its current height while new children render.
+ *
+ * Panel builds the views of new children asynchronously and the old
+ * children are unmounted in the same commit that mounts the new ones, so
+ * a layout whose height follows its content can collapse for a few frames
+ * before the new children have rendered, making the page below jump. When
+ * a children property changes the host's current height is pinned as
+ * min-height (the change signal fires before the old views are touched)
+ * and released once the new child views the layout mounts have finished
+ * rendering and their height has settled, or after a timeout.
+ */
+export function use_hold_height(view) {
+  React.useEffect(() => {
+    const data = view.model.data
+    const names = (view.model.children || []).filter((name) => data.properties[name] != null)
+    if (!names.length || typeof view.on_child_render !== "function") {
+      return
+    }
+    let held = null
+
+    const release = () => {
+      if (held == null) {
+        return
+      }
+      clearTimeout(held.timer)
+      cancelAnimationFrame(held.frame)
+      if (view.el.style.minHeight === held.value) {
+        view.el.style.minHeight = held.previous
+      }
+      held = null
+    }
+
+    const pin = () => {
+      if (held != null) {
+        // A further change while holding keeps the original height.
+        clearTimeout(held.timer)
+        held.timer = setTimeout(release, HOLD_HEIGHT_TIMEOUT)
+        return
+      }
+      const el = view.el
+      if (el == null || !el.isConnected || !content_sized(view.model)) {
+        return
+      }
+      const style = getComputedStyle(el)
+      let height = el.getBoundingClientRect().height
+      if (style.boxSizing !== "border-box") {
+        height -= ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"]
+          .reduce((total, prop) => total + (parseFloat(style[prop]) || 0), 0)
+      }
+      if (!(height > 0)) {
+        return
+      }
+      held = {
+        previous: el.style.minHeight,
+        value: null,
+        timer: setTimeout(release, HOLD_HEIGHT_TIMEOUT),
+        frame: 0,
+        views: new Set(),
+      }
+      el.style.minHeight = `${height}px`
+      held.value = el.style.minHeight
+    }
+
+    // Called once per children property in each update pass; release once
+    // the views created for any of them have rendered and been painted.
+    const settle = (new_views) => {
+      if (held == null) {
+        return
+      }
+      for (const child_view of new_views) {
+        held.views.add(child_view)
+      }
+      cancelAnimationFrame(held.frame)
+      let frames = 0
+      const check = () => {
+        if (held == null) {
+          return
+        }
+        // Views the layout does not mount, e.g. inactive tabs, never finish,
+        // so only mounted views are waited for, once React has mounted any.
+        const views = [...held.views].filter((v) => !v.is_destroyed)
+        const mounted = views.filter((v) => v.el.isConnected || view._child_rendered?.has(v))
+        const pending = (views.length > 0 && mounted.length === 0) || mounted.some((v) => !v.has_finished() || drawing(v))
+        frames = pending ? 0 : frames + 1
+        if (frames >= 2) {
+          release()
+        } else {
+          held.frame = requestAnimationFrame(check)
+        }
+      }
+      held.frame = requestAnimationFrame(check)
+    }
+
+    const signals = names.map((name) => data.properties[name].change)
+    for (const signal of signals) {
+      signal.connect(pin)
+    }
+    for (const name of names) {
+      view.on_child_render(name, settle)
+    }
+    return () => {
+      for (const signal of signals) {
+        signal.disconnect(pin)
+      }
+      for (const name of names) {
+        view.remove_on_child_render(name, settle)
+      }
+      release()
+    }
+  }, [])
+}
+
 export function child_model(models, child, index) {
   const model = models[index]
   if (model == null || child?.props?.id == null || model.id === child.props.id) {
