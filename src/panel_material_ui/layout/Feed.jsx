@@ -208,18 +208,24 @@ export function render({model, view, el}) {
   React.useEffect(() => {
     const handler = () => {
       layoutUpdatedRef.current = true
-      updateScrollbarWidth()
       objects.map((object, index) => {
         apply_flex(view.get_child_view(childModelOf(object, index)), flexDirection)
       })
-      if (view_latest && !initialLatestDoneRef.current) {
-        startScrollLatestSettlement(() => {
-          initialLatestDoneRef.current = true
-          syncLatestVisibleChild()
-        })
-      } else if (pendingScrollLatestRef.current) {
-        scrollToLatest()
-      }
+      // Bokeh calls this in the middle of a layout pass over the whole document, while the
+      // styles of the feed's ancestors are cleared. Measuring or scrolling now lays out that
+      // collapsed page, which clamps the feed's scroll position to the top and makes every
+      // pass slow, so it waits until the pass has finished.
+      queueMicrotask(() => {
+        updateScrollbarWidth()
+        if (view_latest && !initialLatestDoneRef.current) {
+          startScrollLatestSettlement(() => {
+            initialLatestDoneRef.current = true
+            syncLatestVisibleChild()
+          })
+        } else if (pendingScrollLatestRef.current) {
+          scrollToLatest()
+        }
+      })
     }
     model.on("lifecycle:update_layout", handler)
     // Children mounting clear parent_style before this passive effect registers

@@ -1,3 +1,4 @@
+import panel as pn
 import pytest
 
 pytest.importorskip("playwright")
@@ -6,7 +7,7 @@ from panel.io.state import state
 from panel.layout.spacer import Spacer
 from panel.tests.util import serve_component, wait_until
 from panel_material_ui.chat import ChatFeed, ChatMessage
-from panel_material_ui.layout import Column, Feed
+from panel_material_ui.layout import Column, Dialog, Feed
 from panel_material_ui.widgets import Button
 from playwright.sync_api import expect
 
@@ -282,3 +283,30 @@ def test_feed_window_shift_keeps_children_rendered(page):
         assert log.evaluate("(el) => el.scrollHeight - el.scrollTop - el.clientHeight") <= 1
 
     wait_until(assert_at_bottom, page)
+
+
+def test_feed_keeps_its_scroll_position_when_a_dialog_opens(page):
+    # Opening a dialog lays out the whole document again, clearing the styles that size the feed until the pass ends.
+    feed = ChatFeed(
+        *(ChatMessage(f"message {i}", user="Bot") for i in range(30)),
+        view_latest=False,
+        sizing_mode="stretch_both",
+        css_classes=["test-feed-dialog"],
+    )
+    dialog = Dialog("Dialog content", title="A dialog")
+    button = Button(label="Open dialog", on_click=lambda _: dialog.param.update(open=True))
+    # Bokeh layouts, whose sizing styles a layout pass clears before it updates their children.
+    app = pn.Column(
+        button, pn.Row(pn.Column(feed, sizing_mode="stretch_both"), sizing_mode="stretch_both"), dialog,
+        height=600, width=600,
+    )
+    serve_component(page, app)
+
+    log = _feed(page, "test-feed-dialog").locator(".chat-feed-log")
+    expect(log.get_by_text("message 0", exact=True)).to_be_visible(timeout=20000)
+    log.evaluate("(el) => { el.scrollTop = 300 }")
+    wait_until(lambda: feed._chat_log.scroll_position == 300, page)
+
+    page.get_by_role("button", name="Open dialog").click()
+    expect(page.locator(".MuiDialog-container")).to_have_css("opacity", "1")
+    assert log.evaluate("(el) => el.scrollTop") == 300
