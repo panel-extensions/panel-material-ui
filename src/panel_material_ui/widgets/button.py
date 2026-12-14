@@ -174,7 +174,19 @@ class _ButtonBase(_AriaMixin, _ButtonLike, _PnButtonBase):
         return props
 
 
-class Button(_BadgeMixin, _ButtonBase, _ClickButton):
+class _CompactButtonMixin(param.Parameterized):
+
+    compact_below = param.Integer(default=None, bounds=(1, None), doc="""
+        Hide the label of a button with an icon when its nearest CSS size
+        container is narrower than this many pixels. Set
+        ``styles={'container-type': 'inline-size'}`` on the parent layout.
+        The label remains accessible and supplies the tooltip unless a
+        description is set.""")
+
+    __abstract = True
+
+
+class Button(_CompactButtonMixin, _BadgeMixin, _ButtonBase, _ClickButton):
     """
     The `Button` widget allows triggering events when the button is clicked.
 
@@ -280,7 +292,7 @@ class Fab(Button):
     _esm_base = "Fab.jsx"
 
 
-class Toggle(_ButtonBase):
+class Toggle(_CompactButtonMixin, _ButtonBase):
     """
     The `Toggle` widget allows toggling a single condition between True/False states.
 

@@ -16,7 +16,7 @@ from typing_extensions import Self
 
 from .._utils import ICON_TOKEN_PATTERN, edit_readonly_params
 from ..base import COLORS, ColorType, LoadingTransform, ThemedTransform
-from .base import MaterialWidget
+from .base import MaterialWidget, _NotchedLabelMixin
 from .button import _ButtonLike, _ButtonVariant
 
 
@@ -66,7 +66,7 @@ class MaterialMultiSelectBase(MaterialWidget, _PnMultiSelectBase):
         super().__init__(**params)
 
 
-class AutocompleteInput(MaterialSingleSelectBase):
+class AutocompleteInput(_NotchedLabelMixin, MaterialSingleSelectBase):
     """
     The `AutocompleteInput` widget allows searching and selecting a single value
     from a list of `options`.
@@ -272,7 +272,7 @@ class AutocompleteInput(MaterialSingleSelectBase):
         return type(self)(**dict(inherited, **params))
 
 
-class _SelectDropdownBase(MaterialWidget):
+class _SelectDropdownBase(_NotchedLabelMixin, MaterialWidget):
     """
     Base class for Material UI dropdown based select widgets.
 

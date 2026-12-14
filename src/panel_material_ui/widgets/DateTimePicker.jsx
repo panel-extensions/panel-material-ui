@@ -4,7 +4,7 @@ import {DatePicker} from "@mui/x-date-pickers/DatePicker"
 import {DateTimePicker} from "@mui/x-date-pickers/DateTimePicker"
 import dayjs from "dayjs"
 import {render_description} from "./description"
-import {MUI_SIZE, denseSx, render_icon_text, overlay_container} from "./utils"
+import {MUI_SIZE, denseSx, render_icon_text, overlay_container, useInputLabel} from "./utils"
 
 const DATE_TIME_PICKER_BASE_SX = {width: "100%"}
 
@@ -26,6 +26,7 @@ export function render({model, view, el}) {
   const [size] = model.useState("size")
   const [sx] = model.useState("sx")
   const [variant] = model.useState("variant")
+  const inputLabel = useInputLabel(model, variant)
   const [modelValue] = model.useState("value")
   const [views] = model.useState("views")
   const pickerSx = React.useMemo(
@@ -286,6 +287,7 @@ export function render({model, view, el}) {
             onBlur: handleBlur,
             onKeyDown: handleKeyDown,
             slotProps: {
+              inputLabel,
               input: {
                 onBlur: handleBlur
               }

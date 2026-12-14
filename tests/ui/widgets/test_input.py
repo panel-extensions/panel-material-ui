@@ -11,13 +11,19 @@ from playwright.sync_api import expect
 
 from panel_material_ui.widgets import (
     ArrayInput,
+    AutocompleteInput,
+    DatePicker,
+    DateRangePicker,
     DatetimeRangeInput,
     FloatInput,
     IntInput,
+    MultiChoice,
     NumberInput,
     PasswordInput,
+    Select,
     TextAreaInput,
     TextInput,
+    TimePicker,
 )
 
 pytestmark = pytest.mark.ui
@@ -32,6 +38,39 @@ def test_text_input_variant(page, variant):
         expect(page.locator('.MuiInput-root')).to_have_count(1)
     else:
         expect(page.locator(f'.Mui{variant.capitalize()}Input-root')).to_have_count(1)
+
+@pytest.mark.parametrize('widget_type', [
+    TextInput, PasswordInput, TextAreaInput, AutocompleteInput, Select, MultiChoice, DatePicker, DateRangePicker, TimePicker,
+])
+def test_empty_input_always_notched(page, widget_type):
+    widget = widget_type(label='Filter', always_notched=True)
+    serve_component(page, widget)
+    label = page.locator('label').filter(has_text='Filter')
+    expect(label).to_have_attribute('data-shrink', 'true')
+    legend = page.locator('fieldset legend')
+    expect(legend).to_have_css('max-width', '100%')
+    assert legend.bounding_box()['width'] > 10
+    widget.always_notched = False
+    expect(label).to_have_attribute('data-shrink', 'false')
+
+
+def test_notched_multichoice_placeholder(page):
+    widget = MultiChoice(label='City', options=['Oslo'], placeholder='All cities', always_notched=True)
+    serve_component(page, widget)
+    expect(page.get_by_role('combobox')).to_have_text('All cities')
+    widget.value = ['Oslo']
+    expect(page.get_by_role('combobox')).to_have_text('Oslo')
+
+
+def test_notched_placeholder_and_variant(page):
+    widget = TextInput(label='City', placeholder='Any city', always_notched=True)
+    serve_component(page, widget)
+    field = page.get_by_role('textbox', name='City')
+    expect(field).to_have_attribute('placeholder', 'Any city')
+    wait_until(lambda: float(field.evaluate("el => getComputedStyle(el, '::placeholder').opacity")) > 0, page)
+    widget.variant = 'filled'
+    expect(page.locator('label')).to_have_attribute('data-shrink', 'false')
+
 
 def test_text_input_focus(page):
     widget = TextInput(label='Test', placeholder='Type something...')

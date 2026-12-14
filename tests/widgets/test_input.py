@@ -9,6 +9,14 @@ from panel_material_ui.chat import ChatAreaInput
 from panel_material_ui.widgets import ArrayInput, DatePicker, DatetimeInput, DatetimeRangeInput, FloatInput, IntInput, StaticText, Switch, TimePicker
 
 
+def test_input_always_notched(document, comm):
+    widget = DatetimeInput(label='Start')
+    model = widget.get_root(document, comm=comm)
+    assert not model.data.always_notched
+    widget.always_notched = True
+    assert model.data.always_notched
+
+
 @pytest.mark.from_panel
 @pytest.mark.xfail(reason='')
 def test_int_input(document, comm):

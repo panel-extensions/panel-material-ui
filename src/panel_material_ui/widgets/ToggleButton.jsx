@@ -1,8 +1,8 @@
 import ToggleButton from "@mui/material/ToggleButton"
-import {render_icon, render_icon_text, useAria} from "./utils"
+import {render_button_label, render_icon, useAria} from "./utils"
 
 export function render(props, ref) {
-  const {data, el, model, view, ...other} = props
+  const {compactLabel, data, el, model, view, ...other} = props
   const aria = useAria(model)
   const [color] = model.useState("color")
   const [disabled] = model.useState("disabled")
@@ -26,6 +26,7 @@ export function render(props, ref) {
 
   return (
     <ToggleButton
+      aria-label={compactLabel}
       color={color}
       disabled={disabled}
       fullWidth
@@ -39,7 +40,7 @@ export function render(props, ref) {
       {...other}
     >
       {icon && render_icon(icon, null, null, icon_size)}
-      {render_icon_text(label)}
+      {render_button_label(label, compactLabel)}
       {end_icon && render_icon(end_icon, null, null, icon_size)}
     </ToggleButton>
   )

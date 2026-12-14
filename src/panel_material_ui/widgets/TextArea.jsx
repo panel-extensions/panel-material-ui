@@ -1,6 +1,6 @@
 import TextField from "@mui/material/TextField"
 import {render_description} from "./description"
-import {render_icon_text, render_icon_text_as_string} from "./utils"
+import {render_icon_text, render_icon_text_as_string, useInputLabel} from "./utils"
 import {MUI_SIZE, denseSx, useDraftInput} from "./utils"
 
 export function render({model, el}) {
@@ -17,6 +17,7 @@ export function render({model, el}) {
   const [rows] = model.useState("rows")
   const [size] = model.useState("size")
   const [variant] = model.useState("variant")
+  const inputLabel = useInputLabel(model, variant)
   const [sx] = model.useState("sx")
   const {draft, commit, inputProps} = useDraftInput(model)
 
@@ -63,7 +64,7 @@ export function render({model, el}) {
       error={error_state}
       fullWidth
       helperText={helper_text ? render_icon_text(helper_text) : undefined}
-      slotProps={{htmlInput: {maxLength: max_length}}}
+      slotProps={{inputLabel, htmlInput: {maxLength: max_length}}}
       inputRef={ref}
       label={model.description ? <>{render_icon_text(label)}{render_description({model, el})}</> : render_icon_text(label)}
       multiline

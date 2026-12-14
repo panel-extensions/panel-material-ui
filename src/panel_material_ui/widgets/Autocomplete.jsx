@@ -5,7 +5,7 @@ import Popper from "@mui/material/Popper"
 import TextField from "@mui/material/TextField"
 import Typography from "@mui/material/Typography"
 import {render_description} from "./description"
-import {parse_icon_text, render_icon_segment, render_icon_text, render_icon_text_as_string, overlay_container} from "./utils"
+import {parse_icon_text, render_icon_segment, render_icon_text, render_icon_text_as_string, overlay_container, useInputLabel} from "./utils"
 
 // Rendering an <li> per match makes broad queries against large option lists
 // slow, so only this many matches are rendered and the rest are summarized.
@@ -26,6 +26,7 @@ export function render({model, el, view}) {
   const [restrict] = model.useState("restrict")
   const [size] = model.useState("size")
   const [variant] = model.useState("variant")
+  const inputLabel = useInputLabel(model, variant)
   const [sx] = model.useState("sx")
   const [lazy_search] = model.useState("lazy_search")
 
@@ -196,12 +197,16 @@ export function render({model, el, view}) {
           helperText={helper_text ? render_icon_text(helper_text) : undefined}
           label={model.description ? <>{render_icon_text(label)}{render_description({model, el, view})}</> : render_icon_text(label)}
           inputRef={ref}
-          slotProps={{...params.slotProps, input: {
-            ...params.slotProps.input,
-            startAdornment: selectedIcon ? (
-              <InputAdornment position="start">{render_icon_segment(selectedIcon)}</InputAdornment>
-            ) : params.slotProps.input.startAdornment,
-          }}}
+          slotProps={{
+            ...params.slotProps,
+            inputLabel: {...params.slotProps.inputLabel, ...inputLabel},
+            input: {
+              ...params.slotProps.input,
+              startAdornment: selectedIcon ? (
+                <InputAdornment position="start">{render_icon_segment(selectedIcon)}</InputAdornment>
+              ) : params.slotProps.input.startAdornment,
+            },
+          }}
           placeholder={render_icon_text_as_string(placeholder)}
           onChange={(event) => {
             setValueInput(event.target.value)

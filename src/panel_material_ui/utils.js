@@ -1,6 +1,8 @@
 import * as React from "react"
 import Badge from "@mui/material/Badge"
+import Box from "@mui/material/Box"
 import Icon from "@mui/material/Icon"
+import Tooltip from "@mui/material/Tooltip"
 import {blue, grey} from "@mui/material/colors"
 import {createTheme} from "@mui/material/styles"
 import {deepmerge} from "@mui/utils"
@@ -2739,6 +2741,53 @@ export function render_icon_text_as_string(text) {
     .filter((segment) => segment.type === "icon")
     .map((segment) => parseIconName(segment.icon).iconName.replace(/_/g, " "))
     .join(" ")
+}
+
+export function render_button_label(label, compactLabel) {
+  const content = render_icon_text(label)
+  return compactLabel ? <span className="pmui-button-label">{content}</span> : content
+}
+
+export function CompactButton({component: Component, below, description, delay, ...props}) {
+  const {model, el} = props
+  const [label] = model.useState("label")
+  const [icon] = model.useState("icon")
+  const [endIcon] = model.useState("end_icon")
+  const name = (icon || endIcon) && label ? render_icon_text_as_string(label) : undefined
+  const query = `@container (width < ${below}px)`
+  const sx = name ? {
+    [query]: {
+      "& .MuiButton-root, & .MuiToggleButton-root, & .MuiFab-root": {minWidth: 0},
+      "& .MuiButton-root .MuiButton-icon": {m: 0},
+      "& .MuiFab-root .MuiIcon-root": {px: 0},
+      // Keep the text's line height so the toolbar doesn't jump at the breakpoint.
+      "& .pmui-button-label": {width: 0, overflow: "hidden", visibility: "hidden", whiteSpace: "nowrap"},
+    },
+  } : undefined
+  // A disabled button has no pointer events. Anchor the tooltip to its wrapper.
+  return (
+    <Tooltip
+      arrow
+      disableInteractive
+      enterDelay={delay}
+      enterNextDelay={delay}
+      placement="right"
+      title={render_icon_text(description || name || "")}
+      slotProps={{popper: {
+        container: el,
+        sx: description ? undefined : {display: "none", [query]: {display: "block"}},
+      }}}
+    >
+      <Box component="span" sx={{display: "grid", width: "100%", height: "100%", ...sx}}>
+        <Component {...props} compactLabel={name} />
+      </Box>
+    </Tooltip>
+  )
+}
+
+export function useInputLabel(model, variant) {
+  const [alwaysNotched] = model.useState("always_notched")
+  return alwaysNotched && variant === "outlined" ? {shrink: true} : undefined
 }
 
 export const MUI_SIZE = (size) => size

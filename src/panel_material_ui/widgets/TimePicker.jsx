@@ -3,7 +3,7 @@ import {AdapterDayjs} from "@mui/x-date-pickers/AdapterDayjs"
 import {TimePicker} from "@mui/x-date-pickers/TimePicker"
 import dayjs from "dayjs"
 import {render_description} from "./description"
-import {MUI_SIZE, denseSx, render_icon_text, overlay_container} from "./utils"
+import {MUI_SIZE, denseSx, render_icon_text, overlay_container, useInputLabel} from "./utils"
 
 const TIME_PICKER_BASE_SX = {width: "100%"}
 
@@ -23,6 +23,7 @@ export function render({model, el, view}) {
   const [sx] = model.useState("sx")
   const [modelValue, setModelValue] = model.useState("value")
   const [variant] = model.useState("variant")
+  const inputLabel = useInputLabel(model, variant)
   const pickerSx = React.useMemo(() => (sx ? [TIME_PICKER_BASE_SX, sx] : TIME_PICKER_BASE_SX), [sx])
 
   const ref = React.useRef(null)
@@ -97,6 +98,7 @@ export function render({model, el, view}) {
         maxTime={max_time ? parseTime(max_time) : undefined}
         slotProps={{
           textField: {
+            slotProps: {inputLabel},
             variant,
             color,
             size: MUI_SIZE(size),

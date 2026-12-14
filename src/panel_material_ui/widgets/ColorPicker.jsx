@@ -1,6 +1,6 @@
 import {MuiColorInput} from "mui-color-input"
 import {render_description} from "./description"
-import {render_icon_text, overlay_container, useThrottledModelState} from "./utils"
+import {render_icon_text, overlay_container, useThrottledModelState, useInputLabel} from "./utils"
 
 export function render({model, el, view}) {
   const [alpha] = model.useState("alpha")
@@ -13,6 +13,7 @@ export function render({model, el, view}) {
   const [size] = model.useState("size")
   const [sx] = model.useState("sx")
   const [variant] = model.useState("variant")
+  const inputLabel = useInputLabel(model, variant)
   const [value, setValue] = useThrottledModelState(model, "value")
 
   return (
@@ -27,6 +28,7 @@ export function render({model, el, view}) {
       label={model.description ? <>{render_icon_text(label)}{render_description({model, el, view})}</> : render_icon_text(label)}
       onChange={setValue}
       size={size}
+      slotProps={{inputLabel}}
       sx={sx}
       value={value || ""}
       variant={variant}

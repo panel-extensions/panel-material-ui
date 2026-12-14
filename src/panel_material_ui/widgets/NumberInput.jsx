@@ -3,7 +3,7 @@ import InputAdornment from "@mui/material/InputAdornment"
 import IconButton from "@mui/material/IconButton"
 import AddIcon from "@mui/icons-material/Add"
 import RemoveIcon from "@mui/icons-material/Remove"
-import {float_regex, int_regex, render_icon_text, render_icon_text_as_string} from "./utils"
+import {float_regex, int_regex, render_icon_text, render_icon_text_as_string, useInputLabel} from "./utils"
 import {render_description} from "./description"
 
 export function render({model, el, view}) {
@@ -19,6 +19,7 @@ export function render({model, el, view}) {
   const [max] = model.useState("end")
   const [size] = model.useState("size")
   const [variant] = model.useState("variant")
+  const inputLabel = useInputLabel(model, variant)
   const [sx] = model.useState("sx")
   const [value, setValue] = model.useState("value")
   const [, setValueThrottled] = model.useState("value_throttled")
@@ -173,6 +174,7 @@ export function render({model, el, view}) {
       value={valueLabel}
       variant={variant}
       slotProps={{
+        inputLabel,
         input: {
           inputMode: "decimal",
           sx: {padding: 0},
