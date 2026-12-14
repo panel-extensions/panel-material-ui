@@ -187,8 +187,11 @@ def painted_heights(samples):
 
 
 def pinned_duration(samples):
+    """How long the pin was visible while the page was responsive: a gap
+    between frames longer than 250 ms is the main thread being blocked,
+    e.g. by Tabulator building its rows, when nothing can paint or release."""
     pinned = [t for _, p, t, _ in samples["frames"] if p]
-    return pinned[-1] - pinned[0] if pinned else 0
+    return sum(min(b - a, 250) for a, b in zip(pinned[:-1], pinned[1:], strict=True))
 
 
 def assert_same_height_swap(old, new, samples):
