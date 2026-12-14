@@ -92,3 +92,13 @@ def test_drawer_inline_keeps_explicit_zero_size():
     drawer = Drawer('Content', variant='persistent', inline=True, height=0)
     drawer.anchor = 'right'
     assert drawer.height == 0
+
+
+@pytest.mark.parametrize('anchor', ['left', 'right', 'top', 'bottom'])
+def test_drawer_inline_temporary_takes_no_space_and_restores_stretch(anchor):
+    drawer = Drawer('Content', variant='temporary', inline=True, anchor=anchor)
+    assert (drawer.width, drawer.height, drawer.sizing_mode) == (0, 0, 'fixed')
+    drawer.variant = 'persistent'
+    assert drawer.width is None
+    assert drawer.height is None
+    assert drawer.sizing_mode == ('stretch_height' if anchor in ('left', 'right') else 'stretch_width')
