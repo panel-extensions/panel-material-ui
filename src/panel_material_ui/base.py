@@ -307,6 +307,24 @@ function {output}(props) {{
 }}"""
 
 
+class HoldHeightTransform(ESMTransform):
+    """
+    HoldHeightTransform keeps a layout at its current height while the
+    views of new children render, so replacing the children does not
+    collapse the layout for a few frames.
+    """
+
+    _transform = """\
+import {{use_hold_height}} from "./utils"
+
+{esm}
+
+function {output}(props) {{
+  use_hold_height(props.view)
+  return <{input} {{...props}}/>
+}}"""
+
+
 class TooltipTransform(ESMTransform):
     """
     TooltipTransform wraps a Material UI widget with a tooltip that displays a description.
