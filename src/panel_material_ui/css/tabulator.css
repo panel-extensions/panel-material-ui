@@ -569,6 +569,7 @@
   font-size: 0;
   display: inline-block;
   position: relative;
+  flex: none;
   opacity: 1;
 }
 /* The glyph is laid over the button: the hidden label is still a box in the
@@ -602,6 +603,7 @@
 }
 :host(:not(#_)) .pnx-tabulator.tabulator.pmui-numbered-pages .tabulator-footer .tabulator-pages {
   display: inline-flex;
+  flex: none;
   gap: 4px;
   margin: 0 4px;
 }

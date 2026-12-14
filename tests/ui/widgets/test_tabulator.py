@@ -229,10 +229,8 @@ def ink_offset(page, locator, scale=2):
 
 
 @pytest.fixture
-def hidpi_page(browser):
-    context = browser.new_context(device_scale_factor=2, viewport={'width': 1200, 'height': 900})
-    yield context.new_page()
-    context.close()
+def hidpi_page(new_context):
+    return new_context(device_scale_factor=2, viewport={'width': 1200, 'height': 900}).new_page()
 
 
 @pytest.mark.parametrize('pagination', ['local', 'remote'])
@@ -289,14 +287,13 @@ def test_tabulator_numbered_pages_are_centred(page):
     pages = tab.locator('.tabulator-pages .tabulator-page')
     expect(pages.first).to_have_text('1')
     active = tab.locator('.tabulator-pages .tabulator-page.active')
-    assert css(active, 'display') == 'grid'
     bb = active.bounding_box()
     text = active.evaluate(
         'el => { const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); '
         'return {x: b.x, y: b.y, width: b.width, height: b.height} }'
     )
-    assert abs(text['y'] + text['height'] / 2 - (bb['y'] + bb['height'] / 2)) <= 1
-    assert abs(text['x'] + text['width'] / 2 - (bb['x'] + bb['width'] / 2)) <= 1
+    assert abs(text['y'] + text['height'] / 2 - (bb['y'] + bb['height'] / 2)) <= 0.5
+    assert abs(text['x'] + text['width'] / 2 - (bb['x'] + bb['width'] / 2)) <= 0.5
 
 
 def test_tabulator_example_filters(page, dark):
@@ -568,3 +565,10 @@ def test_tabulator_theme_survives_theme_change(page):
     table.theme = 'default'
     page.wait_for_timeout(500)
     assert_themed(page)
+
+
+def test_tabulator_pager_buttons_keep_their_size_in_a_narrow_table(page):
+    tab = serve(page, table(pagination='local', page_size=5, page_size_options=[5, 10], show_index=False, width=220, sizing_mode='fixed'))
+    for name in ('prev', 'next'):
+        bb = tab.locator(f'.tabulator-page[data-page="{name}"]').bounding_box()
+        assert (bb['width'], bb['height']) == (40, 40), name
