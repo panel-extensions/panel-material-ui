@@ -17,7 +17,7 @@ export function render({model, el, view}) {
   const [size] = model.useState("size")
   const [sx] = model.useState("sx")
   const [variant] = model.useState("variant")
-  const {draft, commit, inputProps} = useDraftInput(model)
+  const {draft, inputProps} = useDraftInput(model)
   const [showPassword, setShowPassword] = React.useState(false)
 
   const ref = React.useRef(null)
@@ -37,12 +37,6 @@ export function render({model, el, view}) {
       inputRef={ref}
       label={model.description ? <>{render_icon_text(label)}{render_description({model, el, view})}</> : render_icon_text(label)}
       {...inputProps}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          model.send_event("enter", event)
-          commit()
-        }
-      }}
       maxLength={max_length}
       size={size}
       slotProps={{

@@ -13,7 +13,7 @@ export function render({model, el, view}) {
   const [size] = model.useState("size")
   const [sx] = model.useState("sx")
   const [variant] = model.useState("variant")
-  const {draft, commit, inputProps} = useDraftInput(model)
+  const {draft, inputProps} = useDraftInput(model)
 
   const ref = React.useRef(null)
   React.useEffect(() => {
@@ -35,12 +35,6 @@ export function render({model, el, view}) {
       multiline={model.esm_constants.multiline}
       placeholder={render_icon_text_as_string(placeholder)}
       {...inputProps}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          model.send_event("enter", event)
-          commit()
-        }
-      }}
       rows={4}
       size={size}
       // MUI's OutlinedInput/InputBase has no native size="large" variant

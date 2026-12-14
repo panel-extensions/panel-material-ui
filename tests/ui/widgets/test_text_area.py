@@ -126,10 +126,10 @@ def test_text_area_focus(page):
 
 def test_text_area_enter_pressed(page):
     widget = TextAreaInput()
-    clicks = [0]
+    submitted = []
 
     def on_enter(event):
-        clicks[0] += 1
+        submitted.append((widget.value, widget.value_input))
 
     widget.param.watch(on_enter, "enter_pressed")
     serve_component(page, widget)
@@ -142,17 +142,16 @@ def test_text_area_enter_pressed(page):
     # Press Enter (without Shift) - should insert newline, not trigger enter_pressed
     textarea.press('Enter')
     wait_until(lambda: widget.value_input == 'Hello\n', page)
-    # clicks should still be 0, value should not be updated yet
-    assert clicks[0] == 0
+    assert submitted == []
     assert widget.value == ''
 
     # Press Shift+Enter - should trigger enter_pressed and update value
     textarea.press('Shift+Enter')
-    wait_until(lambda: clicks[0] == 1, page)
-    wait_until(lambda: widget.value == 'Hello\n', page)
+    wait_until(lambda: len(submitted) == 1, page)
+    assert submitted == [('Hello\n', 'Hello\n')]
 
     # Type more and press Shift+Enter again
     textarea.type(' World', delay=50)
     textarea.press('Shift+Enter')
-    wait_until(lambda: clicks[0] == 2, page)
-    wait_until(lambda: widget.value == 'Hello\n World', page)
+    wait_until(lambda: len(submitted) == 2, page)
+    assert submitted[1] == ('Hello\n World', 'Hello\n World')
