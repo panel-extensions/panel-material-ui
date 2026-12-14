@@ -1855,7 +1855,6 @@ const CONTENT_HEIGHT_MODES = new Set([null, undefined, "fixed", "stretch_width"]
 // Frames to wait for the layout to mount new child views before treating
 // the ones it has not mounted, e.g. those of inactive tabs, as not shown.
 const MOUNT_FRAMES = 3
-const SCROLL_INPUT_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"]
 
 function content_sized(model) {
   return model.height == null && model.height_policy !== "max" && CONTENT_HEIGHT_MODES.has(model.sizing_mode)
@@ -1872,7 +1871,7 @@ function scrolled_elements(el, child_els) {
   const found = []
   const walk = (node) => {
     if (node.scrollTop > 0) {
-      found.push({el: node, top: node.scrollTop, last: node.scrollTop, abandoned: false})
+      found.push(node)
     }
     for (const child of node.children) {
       if (!child_els.has(child)) {
@@ -1895,13 +1894,13 @@ function scrolled_elements(el, child_els) {
  * children are unmounted in the same commit that mounts the new ones, so
  * a layout whose height follows its content can collapse for a few frames
  * before the new children have rendered, making the page below jump, and a
- * scrolled layout loses its scroll position when its content is briefly
- * shorter than the viewport. When a children property changes (the change
- * signal fires before the old views are touched) the host's current CSS
- * height is pinned as min-height and the scroll offsets are recorded. The
- * scroll offsets are restored while the content grows back and the pin is
- * released once the new child views the layout mounts have finished
- * rendering and their height has settled, or after a timeout.
+ * scrolled layout is clamped to the shorter content and loses its scroll
+ * offset. When a children property changes (the change signal fires before
+ * the old views are touched) the host's current CSS height is pinned as
+ * min-height and the scrollable extent of the scrolled elements is kept
+ * with a spacer. Both are released once the new child views the layout
+ * mounts have finished rendering and their height has settled, or after a
+ * timeout.
  */
 export function use_hold_height(view) {
   React.useEffect(() => {
@@ -1912,33 +1911,20 @@ export function use_hold_height(view) {
     }
     let held = null
 
-    const abandon_scroll = (event) => {
-      for (const entry of held?.scroll ?? []) {
-        if (entry.el === event.currentTarget || entry.el.contains(event.target)) {
-          entry.abandoned = true
-        }
+    // Keeps the scrollable extent of an element at what it was, so the
+    // browser does not clamp its offset while the old children are gone.
+    // Whatever then scrolls it, e.g. an explicit scroll position, applies
+    // to the full range.
+    const hold_extent = (node) => {
+      const spacer = document.createElement("div")
+      spacer.style.cssText = `position:absolute;left:0;top:${node.scrollHeight - 1}px;width:1px;height:1px;visibility:hidden;pointer-events:none`
+      const previous = node.style.position
+      if (getComputedStyle(node).position === "static") {
+        node.style.position = "relative"
       }
-    }
-
-    // Puts back an offset the browser clipped while the content was shorter.
-    // An offset that moved since the last frame without being clipped to the
-    // end of the range was set by something else, which takes precedence.
-    const restore_scroll = () => {
-      for (const entry of held.scroll) {
-        const {el} = entry
-        if (entry.abandoned) {
-          continue
-        }
-        const max = el.scrollHeight - el.clientHeight
-        if (Math.abs(el.scrollTop - entry.last) > 1 && el.scrollTop < max - 1) {
-          entry.abandoned = true
-          continue
-        }
-        if (el.scrollTop < entry.top - 1 && max > el.scrollTop) {
-          el.scrollTop = Math.min(entry.top, max)
-        }
-        entry.last = el.scrollTop
-      }
+      // A shadow host only renders what is in its shadow root.
+      (node.shadowRoot ?? node).appendChild(spacer)
+      return {node, spacer, previous, position: node.style.position}
     }
 
     const release = () => {
@@ -1950,9 +1936,10 @@ export function use_hold_height(view) {
       if (held.pin != null && held.el.style.minHeight === held.pin.value) {
         held.el.style.minHeight = held.pin.previous
       }
-      for (const entry of held.scroll) {
-        for (const event of SCROLL_INPUT_EVENTS) {
-          entry.el.removeEventListener(event, abandon_scroll, true)
+      for (const {node, spacer, previous, position} of held.extents) {
+        spacer.remove()
+        if (node.style.position === position) {
+          node.style.position = previous
         }
       }
       held = null
@@ -1981,19 +1968,17 @@ export function use_hold_height(view) {
         }
       }
       const child_els = new Set([...(view.child_views ?? [])].map((v) => v.el))
-      const scroll = scrolled_elements(el, child_els)
-      if (pinned == null && !scroll.length) {
+      // A view that anchors its own scroll offset to the children it keeps,
+      // like the Feed, opts out of the held extent, which would distort it.
+      const scrolled = view.manages_scroll_anchor ? [] : scrolled_elements(el, child_els)
+      if (pinned == null && !scrolled.length) {
         return
       }
-      for (const entry of scroll) {
-        for (const event of SCROLL_INPUT_EVENTS) {
-          entry.el.addEventListener(event, abandon_scroll, {capture: true, passive: true})
-        }
-      }
+      const extents = scrolled.map(hold_extent)
       held = {
         el,
         pin: pinned,
-        scroll,
+        extents,
         timer: setTimeout(release, HOLD_HEIGHT_TIMEOUT),
         frame: 0,
         views: new Set(),
@@ -2017,7 +2002,6 @@ export function use_hold_height(view) {
           return
         }
         waited++
-        restore_scroll()
         // React registers each child view it renders with the parent, so a
         // new view that is neither registered nor attached after a few
         // frames is one the layout does not show.

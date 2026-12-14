@@ -14,6 +14,7 @@ const FEED_BASE_SX = {
 }
 
 export function render({model, view, el}) {
+  view.manages_scroll_anchor = true
   const [sx] = model.useState("sx")
   const [scroll_button_threshold] = model.useState("scroll_button_threshold")
   const [scroll_index] = model.useState("scroll_index")

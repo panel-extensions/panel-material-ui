@@ -3,7 +3,7 @@ import pytest
 pytest.importorskip("playwright")
 
 import panel as pn
-from panel.tests.util import serve_component
+from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
 from panel_material_ui.layout import (
@@ -151,11 +151,11 @@ def serve_and_settle(page, layout, swap, ready, wrapper=None):
     return el, old
 
 
-def sample_swap(page, el, ready, text=None):
+def sample_swap(page, el, ready, text=None, rate=6):
     """Clicks Swap with the CPU throttled, waits for the new children to be
     visible and the height to settle, and returns the samples and height."""
     cdp = page.context.new_cdp_session(page)
-    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 6})
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": rate})
     try:
         el.evaluate(js(START_SAMPLER), text)
         page.get_by_role("button", name="Swap").click()
@@ -169,9 +169,9 @@ def sample_swap(page, el, ready, text=None):
     return new, samples
 
 
-def swap_and_sample(page, layout, swap, ready_old, ready_new, wrapper=None, text=None):
+def swap_and_sample(page, layout, swap, ready_old, ready_new, wrapper=None, text=None, rate=6):
     el, old = serve_and_settle(page, layout, swap, ready_old, wrapper)
-    new, samples = sample_swap(page, el, ready_new, text)
+    new, samples = sample_swap(page, el, ready_new, text, rate)
     return old, new, samples
 
 
@@ -302,33 +302,69 @@ def test_tabs_replacing_inactive_tab_does_not_hold(page):
     assert shrunk < 1500
 
 
-@pytest.mark.parametrize("size", [{"height": 300}, {"max_height": 300}], ids=["height", "max_height"])
-def test_scrolled_column_keeps_scroll_position(page, size):
-    col = Column(nested("A", n=20), scroll=True, css_classes=["hold"], **size)
-    el, old = serve_and_settle(
-        page, col, lambda: setattr(col, "objects", [nested("B", n=20)]), page.get_by_text("A-0 line 0"),
-    )
-    assert old == pytest.approx(300, abs=1)
-    scroller = el.evaluate_handle("""(el) => {
-      const find = (node) => {
-        if (node.scrollHeight > node.clientHeight + 100 && getComputedStyle(node).overflowY !== "visible") {
-          return node
-        }
-        for (const child of [...(node.shadowRoot?.children ?? []), ...node.children]) {
-          const found = find(child)
-          if (found) {
-            return found
-          }
-        }
-        return null
+SCROLLER = """(el) => {
+  const find = (node) => {
+    if (node.scrollHeight > node.clientHeight + 100 && getComputedStyle(node).overflowY !== "visible") {
+      return node
+    }
+    for (const child of [...(node.shadowRoot?.children ?? []), ...node.children]) {
+      const found = find(child)
+      if (found) {
+        return found
       }
-      return find(el)
-    }""")
+    }
+    return null
+  }
+  return find(el)
+}"""
+
+
+def scrolled_column(page, size, swap, **kwargs):
+    col = Column(nested("A", n=20), scroll=True, css_classes=["hold"], **size, **kwargs)
+    el, old = serve_and_settle(page, col, lambda: swap(col), page.get_by_text("A-0 line 0"))
+    assert old == pytest.approx(300, abs=1)
+    scroller = el.evaluate_handle(SCROLLER)
     scroller.evaluate("(s) => { s.scrollTop = 500 }")
     page.wait_for_function("(s) => s.scrollTop === 500", arg=scroller)
-    new, samples = sample_swap(page, el, nested_ready(page, "B", n=20))
+    return col, el, scroller
+
+
+@pytest.mark.parametrize("rate", [1, 6])
+@pytest.mark.parametrize("size", [{"height": 300}, {"max_height": 300}], ids=["height", "max_height"])
+def test_scrolled_column_keeps_scroll_position(page, size, rate):
+    _, el, scroller = scrolled_column(page, size, lambda col: setattr(col, "objects", [nested("B", n=20)]))
+    new, samples = sample_swap(page, el, nested_ready(page, "B", n=20), rate=rate)
     assert new == pytest.approx(300, abs=1)
     assert scroller.evaluate("(s) => s.scrollTop") == pytest.approx(500, abs=1)
     if "height" in size:
         assert not any(frame[1] for frame in samples["frames"])
         assert {round(frame[0]) for frame in samples["frames"]} == {300}
+
+
+@pytest.mark.parametrize("rate", [1, 6])
+def test_managed_scrolled_column_keeps_scroll_position(page, rate):
+    col, el, scroller = scrolled_column(
+        page, {"height": 300}, lambda col: setattr(col, "objects", [nested("B", n=20)]), scroll_button_threshold=1,
+    )
+    wait_until(lambda: col.scroll_position == 500, page)
+    sample_swap(page, el, nested_ready(page, "B", n=20), rate=rate)
+    assert scroller.evaluate("(s) => s.scrollTop") == pytest.approx(500, abs=1)
+    assert col.scroll_position == pytest.approx(500, abs=1)
+
+
+def swap_with_scroll(target):
+    def swap(col):
+        col.objects = [nested("B", n=20)]
+        col.scroll_position = target
+    return swap
+
+
+@pytest.mark.parametrize("rate", [1, 6])
+@pytest.mark.parametrize("target", [0, 100])
+def test_explicit_scroll_position_wins_over_the_hold(page, target, rate):
+    col, el, scroller = scrolled_column(
+        page, {"height": 300}, swap_with_scroll(target), scroll_button_threshold=1,
+    )
+    wait_until(lambda: col.scroll_position == 500, page)
+    sample_swap(page, el, nested_ready(page, "B", n=20), rate=rate)
+    assert scroller.evaluate("(s) => s.scrollTop") == pytest.approx(target, abs=1)
