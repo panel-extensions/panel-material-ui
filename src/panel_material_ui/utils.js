@@ -1892,8 +1892,8 @@ export function use_hold_height(view) {
       }
       clearTimeout(held.timer)
       cancelAnimationFrame(held.frame)
-      if (view.el.style.minHeight === held.value) {
-        view.el.style.minHeight = held.previous
+      if (held.el.style.minHeight === held.value) {
+        held.el.style.minHeight = held.previous
       }
       held = null
     }
@@ -1919,6 +1919,7 @@ export function use_hold_height(view) {
         return
       }
       held = {
+        el,
         previous: el.style.minHeight,
         value: null,
         timer: setTimeout(release, HOLD_HEIGHT_TIMEOUT),
