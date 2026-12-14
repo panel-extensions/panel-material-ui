@@ -1,6 +1,6 @@
 import Drawer from "@mui/material/Drawer"
 import Paper from "@mui/material/Paper"
-import {apply_flex, child_model, render_icon} from "./utils"
+import {apply_flex, child_model, deepActiveElement, deepContains, deepFocusable, render_icon, useModalFocus} from "./utils"
 
 const TAB_SIZE = 24
 const TAB_LENGTH = 48
@@ -28,33 +28,11 @@ const SCOPED_DRAWER_SX = {
   "& .MuiDrawer-paper": {position: "absolute"},
 }
 
-const FOCUSABLE = [
-  "a[href]", "button", "input", "select", "textarea", "summary", "[contenteditable]:not([contenteditable=false])", "[tabindex]",
-].map((selector) => `${selector}:not([tabindex="-1"]):not([disabled])`).join(",")
-
 const anchorToChevron = {
   left: {open: "chevron_left", closed: "chevron_right"},
   right: {open: "chevron_right", closed: "chevron_left"},
   top: {open: "expand_less", closed: "expand_more"},
   bottom: {open: "expand_more", closed: "expand_less"},
-}
-
-function deepActiveElement() {
-  let active = document.activeElement
-  while (active?.shadowRoot?.activeElement) {
-    active = active.shadowRoot.activeElement
-  }
-  return active
-}
-
-// Panel components render inside their own shadow roots, so a plain
-// querySelectorAll on the paper would miss their inputs and buttons.
-function deepFocusable(root, found = []) {
-  for (const el of root.querySelectorAll("*")) {
-    if (el.matches(FOCUSABLE) && el.getClientRects().length > 0) { found.push(el) }
-    if (el.shadowRoot) { deepFocusable(el.shadowRoot, found) }
-  }
-  return found
 }
 
 // Browsers make a radio group a single tab stop: the checked radio, or the
@@ -73,14 +51,6 @@ function tabStops(items) {
     if (el.type !== "radio" || !el.name) { return true }
     return groups.get(el.getRootNode()).get(`${el.form ? "f" : ""}${el.name}`) === el
   })
-}
-
-function deepContains(container, node) {
-  while (node) {
-    if (node === container) { return true }
-    node = node.parentNode || node.host
-  }
-  return false
 }
 
 function getPositionStyle(anchor, dockPosition) {
@@ -161,7 +131,9 @@ export function render({model, view}) {
   const [anchor] = model.useState("anchor")
   const [dockIcon] = model.useState("dock_icon")
   const [dockPosition] = model.useState("dock_position")
+  const [initialFocus] = model.useState("initial_focus")
   const [inline] = model.useState("inline")
+  const [label] = model.useState("label")
   const [open, setOpen] = model.useState("open")
   const [size] = model.useState("size")
   const [sx] = model.useState("sx")
@@ -170,7 +142,10 @@ export function render({model, view}) {
 
   const isDocked = variant === "docked"
   const isHorizontal = anchor === "left" || anchor === "right"
-  const scoped = inline && variant === "temporary"
+  const temporary = variant === "temporary"
+  const scoped = inline && temporary
+  const paperRef = useModalFocus(temporary && open, initialFocus)
+  const paperProps = {"aria-label": label, ...(label && !temporary ? {role: "region"} : {})}
   const [wrapper, setWrapper] = React.useState(null)
 
   let dims
@@ -220,25 +195,6 @@ export function render({model, view}) {
       }
     }
   }, [scoped])
-
-  // MUI records the element to restore focus to from the focus event, whose
-  // relatedTarget is retargeted to a shadow host that can't take focus, so the
-  // scoped drawer restores focus itself. Layout effects run before the focus
-  // trap moves focus into the drawer.
-  const restoreFocus = React.useRef(null)
-  React.useLayoutEffect(() => {
-    if (!scoped) { return }
-    if (open) {
-      restoreFocus.current = deepActiveElement()
-      return
-    }
-    const node = restoreFocus.current
-    restoreFocus.current = null
-    const active = deepActiveElement()
-    if (node?.isConnected && (active == null || active === document.body || deepContains(wrapper, active))) {
-      node.focus()
-    }
-  }, [scoped, open, wrapper])
 
   // Update view.el dimensions so Panel's layout system tracks our size when inline.
   React.useEffect(() => {
@@ -313,7 +269,7 @@ export function render({model, view}) {
               anchor={anchor}
               open={open}
               onClose={() => setOpen(false)}
-              slotProps={{paper: {sx: [dims, {overflow: "visible"}, sx || {}]}}}
+              slotProps={{paper: {...paperProps, sx: [dims, {overflow: "visible"}, sx || {}]}}}
               variant="persistent"
               sx={{"& .MuiDrawer-root": {position: "absolute"}, "& .MuiPaper-root": {position: "absolute"}}}
             >
@@ -358,7 +314,7 @@ export function render({model, view}) {
             anchor={anchor}
             open={open}
             onClose={() => setOpen(false)}
-            slotProps={{paper: {sx: [dims, {overflow: "visible"}, sx || {}]}}}
+            slotProps={{paper: {...paperProps, sx: [dims, {overflow: "visible"}, sx || {}]}}}
             variant="persistent"
           >
             {objects.map((object, index) => {
@@ -378,7 +334,7 @@ export function render({model, view}) {
   // For temporary / persistent / permanent: use MUI Drawer directly.
   // When inline, persistent and permanent drawers render inside the parent's flow
   // (position: relative container) so siblings are pushed rather than overlaid.
-  const slotProps = {paper: {sx: [dims, sx || {}]}}
+  const slotProps = {paper: {...paperProps, ref: paperRef, sx: [dims, sx || {}]}}
   if (scoped) {
     // The modal is mounted into the wrapper rather than the page, so it must not
     // lock the page's scroll or keep focus from the rest of the page (a second
@@ -388,9 +344,9 @@ export function render({model, view}) {
     // Without enforced focus MUI no longer loops Tab, so Tab is wrapped inside the
     // paper here to keep keyboard focus off the content behind the backdrop.
     const trapTab = (event) => {
-      const paper = wrapper?.querySelector(".MuiDrawer-paper")
+      const paper = paperRef.current
       if (!paper) { return }
-      const items = tabStops(deepFocusable(paper))
+      const items = tabStops([...deepFocusable(paper)])
       const active = deepActiveElement()
       const first = items[0]
       const last = items[items.length - 1]
@@ -465,7 +421,14 @@ export function render({model, view}) {
   }
 
   return (
-    <Drawer anchor={anchor} open={open} onClose={() => setOpen(false)} slotProps={slotProps} variant={variant}>
+    <Drawer
+      anchor={anchor}
+      open={open}
+      onClose={() => setOpen(false)}
+      slotProps={slotProps}
+      variant={variant}
+      ModalProps={{disableRestoreFocus: true}}
+    >
       {objects.map((object, index) => {
         apply_flex(view.get_child_view(child_model(model.objects, object, index)), "column")
         return object
