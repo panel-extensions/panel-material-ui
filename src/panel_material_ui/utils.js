@@ -2076,7 +2076,7 @@ export function isTextField(el) {
 
 function initialTarget(el, target, paper) {
   if (target === "auto") {
-    return isTextField(el) || (el instanceof HTMLTextAreaElement && !el.readOnly)
+    return isTextField(el) || el.matches("textarea:not([readonly]):not(.ace_text-input)")
   }
   for (let node = el; node && node !== paper; node = node.parentNode || node.host) {
     if (node.classList?.contains(target)) { return true }
@@ -2091,32 +2091,46 @@ export function useModalFocus(open, initialFocus) {
   React.useLayoutEffect(() => {
     if (!open) { return }
     const opener = deepActiveElement()
-    let retry
+    let frame, retry
     let delay = 16
+    const stop = () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(retry)
+      window.removeEventListener("keydown", stop, true)
+      window.removeEventListener("pointerdown", stop, true)
+    }
     const focus = () => {
       const paper = paperRef.current
       const active = deepActiveElement()
       if (paper && active !== opener && active !== document.body && active !== paper && !active?.contains(paper)) {
+        stop()
         return
       }
       if (paper) {
         for (const el of deepFocusable(paper)) {
           if (initialTarget(el, initialFocus, paper)) {
+            stop()
             el.focus()
             return
           }
         }
       }
-      if (delay < 1000) {
-        // Panel mounts child views asynchronously. Back off for large dialogs without fields.
+      // Panel mounts child views asynchronously. Back off for about two seconds.
+      if (delay <= 1024) {
         retry = setTimeout(focus, delay)
         delay *= 2
+      } else {
+        stop()
       }
     }
-    const frame = initialFocus === "paper" ? null : requestAnimationFrame(focus)
+    if (initialFocus !== "paper") {
+      // A click on text or padding can leave focus on the paper.
+      window.addEventListener("keydown", stop, true)
+      window.addEventListener("pointerdown", stop, true)
+      frame = requestAnimationFrame(focus)
+    }
     return () => {
-      cancelAnimationFrame(frame)
-      clearTimeout(retry)
+      stop()
       const paper = paperRef.current
       const active = deepActiveElement()
       if (opener?.isConnected && (active == null || active === document.body || deepContains(paper, active) || active.contains(paper))) {

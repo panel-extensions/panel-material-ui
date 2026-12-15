@@ -5,14 +5,14 @@ import pytest
 pytest.importorskip('playwright')
 
 from panel.layout import Column
-from panel.pane import Markdown
+from panel.pane import HTML, Markdown
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
 from panel_material_ui.layout import Backdrop, Dialog, Popup, Row
 from panel_material_ui.layout import Column as MuiColumn
 from panel_material_ui.template import Page
-from panel_material_ui.widgets import Button, TextAreaInput, TextInput
+from panel_material_ui.widgets import AutocompleteInput, Button, TextAreaInput, TextInput
 
 pytestmark = pytest.mark.ui
 
@@ -168,6 +168,36 @@ def test_dialog_focus_on_each_open(page):
         expect(button).to_be_focused()
 
 
+@pytest.mark.parametrize("interaction", ["click", "keydown", None])
+def test_dialog_late_field_focus(page, interaction):
+    """Only move focus to a late field if the user hasn't interacted yet."""
+    page.clock.install()
+    dialog = Dialog("Loading", title="Edit")
+    serve_component(page, dialog)
+    dialog.open = True
+    paper = page.get_by_role("dialog", name="Edit")
+    expect(paper).to_be_focused()
+    if interaction == "click":
+        page.get_by_text("Loading").click()
+    elif interaction == "keydown":
+        page.keyboard.press("ArrowDown")
+    else:
+        page.clock.run_for(1100)
+
+    dialog.append(TextInput(label="Name"))
+    field = paper.get_by_role("textbox", name="Name")
+    expect(field).to_be_visible()
+    page.clock.run_for(2100)
+    expect(paper if interaction else field).to_be_focused()
+
+
+def test_dialog_skips_ace_input(page):
+    """Ace's internal textarea isn't a form field."""
+    content = HTML('<textarea class="ace_text-input"></textarea><textarea aria-label="Notes"></textarea>')
+    serve_component(page, Dialog(content, open=True))
+    expect(page.get_by_role("textbox", name="Notes")).to_be_focused()
+
+
 def test_dialog_initial_focus_on_action(page):
     cancel = Button(label="Cancel", css_classes=["cancel"])
     dialog = Dialog(TextInput(), actions=[cancel], label="Rename", initial_focus="cancel", open=True)
@@ -233,6 +263,40 @@ def test_dialog_primary_action(page):
     wait_until(lambda: bool(saved), page)
     assert saved == ["New name"]
     assert cancel.clicks == 0
+
+
+def test_dialog_enter_selects_autocomplete_option(page):
+    city = AutocompleteInput(label="City", options=["London", "Paris"])
+    save = Button(label="Save")
+    serve_component(page, Dialog(city, primary_action=save, open=True))
+
+    field = page.get_by_role("combobox")
+    # With the menu closed, the combobox doesn't prevent the Enter event.
+    field.press("Enter")
+    field.fill("Lon")
+    expect(page.get_by_role("option", name="London")).to_be_visible()
+    field.press("Enter")
+    wait_until(lambda: city.value == "London", page)
+    expect(field).to_have_value("London")
+    assert save.clicks == 0
+
+
+def test_dialog_enter_only_activates_innermost_action(page):
+    confirm = Button(label="Confirm", disabled=True)
+    inner = Dialog(TextInput(label="Name"), title="Rename", primary_action=confirm)
+    opener = Button(label="Rename", on_click=lambda _: inner.param.update(open=True))
+    save = Button(label="Save")
+    outer = Dialog(opener, inner, title="Edit", primary_action=save, open=True)
+    serve_component(page, outer)
+
+    page.get_by_role("button", name="Rename").click()
+    field = page.get_by_role("dialog", name="Rename").get_by_role("textbox")
+    field.press("Enter")
+    confirm.disabled = False
+    expect(page.get_by_role("button", name="Confirm")).to_be_enabled()
+    field.press("Enter")
+    wait_until(lambda: confirm.clicks == 1, page)
+    assert save.clicks == 0
 
 
 def test_dialog_actions_footer(page):

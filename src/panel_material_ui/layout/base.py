@@ -1343,10 +1343,10 @@ class Dialog(MaterialOverlay):
     - https://mui.com/material-ui/react-dialog/
 
     :Example:
-    >>> close = Button(on_click=lambda _: dialog.param.update(open=False), label='Close', variant='text')  # type: ignore
-    >>> dialog = Dialog("This is a modal", title="Dialog", actions=[close])
-    >>> button = Button(on_click=lambda _: dialog.param.update(open=True), label=f'Open {Dialog.name}')
-    >>> pn.Column(button, dialog).servable()
+    >>> close = pn.ui.Button(on_click=lambda _: dialog.param.update(open=False), label='Close', variant='text')
+    >>> dialog = pn.ui.Dialog("This is a modal", title="Dialog", actions=[close])
+    >>> button = pn.ui.Button(on_click=lambda _: dialog.param.update(open=True), label='Open Dialog')
+    >>> pn.ui.Column(button, dialog).servable()
     """
 
     actions = Children(default=[], doc="""
@@ -1364,8 +1364,9 @@ class Dialog(MaterialOverlay):
 
     initial_focus = param.String(default="auto", doc="""
         Focus the first editable field on open ('auto'), a widget with the
-        given CSS class, or the dialog itself ('paper'). Closing the dialog
-        returns focus to the opener.""")
+        given CSS class, or the dialog itself ('paper'). The names 'auto'
+        and 'paper' are reserved and cannot target CSS classes. Closing the
+        dialog returns focus to the opener.""")
 
     label = param.String(default=None, doc="""
         Accessible name for a dialog without a title.""")
@@ -1408,9 +1409,9 @@ class Drawer(MaterialListLike):
     - https://mui.com/material-ui/react-drawer/
 
     :Example:
-    >>> drawer = Drawer("This is a drawer")
-    >>> button = Button(on_click=lambda _: drawer.param.update(open=True), label='Open Drawer')
-    >>> pn.Column(button, drawer).servable()
+    >>> drawer = pn.ui.Drawer("This is a drawer")
+    >>> button = pn.ui.Button(on_click=lambda _: drawer.param.update(open=True), label='Open Drawer')
+    >>> pn.ui.Column(button, drawer).servable()
     """
 
     anchor: t.Literal["left", "right", "top", "bottom"] = param.Selector(
@@ -1428,7 +1429,8 @@ class Drawer(MaterialListLike):
     initial_focus = param.String(default="auto", doc="""
         Focus the first editable field ('auto'), a widget with the given
         CSS class, or the drawer itself ('paper') when a temporary drawer
-        opens. Closing it returns focus to the opener.""")
+        opens. The names 'auto' and 'paper' are reserved and cannot target
+        CSS classes. Closing the drawer returns focus to the opener.""")
 
     inline = param.Boolean(default=False, doc="""
         Whether the drawer is positioned inline within its parent container rather than
@@ -1440,7 +1442,8 @@ class Drawer(MaterialListLike):
         parent container itself, so in a scrolling container it scrolls with the content.""")
 
     label = param.String(default=None, doc="""
-        Accessible name of the drawer.""")
+        Accessible name of the drawer. A labeled persistent, permanent or
+        docked drawer is a region landmark.""")
 
     size = param.Integer(default=250, doc="""
         The width (for left/right anchors) or height (for top/bottom anchors) of the drawer.""")
