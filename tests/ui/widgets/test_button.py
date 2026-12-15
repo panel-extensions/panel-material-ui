@@ -63,10 +63,13 @@ def test_compact_button_follows_container(page, widget_type):
 
 
 def test_compact_button_description_and_click(page):
-    widget = Button(label='Export', end_icon='download', compact_below=400, description='Download CSV')
+    widget = Button(label='Export', end_icon='download', description='Download CSV')
     serve_component(page, Row(widget, width=300, styles={'container-type': 'inline-size'}))
     button = page.get_by_role('button', name='Export')
-    expect(button.get_by_text('Export')).to_be_hidden()
+    expect(page.get_by_text('Export')).to_be_visible()
+    widget.compact_below = 400
+    expect(button).to_have_accessible_name('Export')
+    expect(page.get_by_text('Export')).to_be_hidden()
     button.hover()
     expect(page.get_by_role('tooltip')).to_have_text('Download CSV')
     button.click()

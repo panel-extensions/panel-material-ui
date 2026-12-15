@@ -126,11 +126,13 @@ def test_button_badge_params_sync(widget_type, document, comm):
     assert model.data.badge == '!'
 
 
-def test_menu_button_item_presentation(document, comm):
-    item = {'label': 'Delete', 'color': 'error', 'hint': 'Del', 'id': 42}
+@pytest.mark.parametrize(('color', 'expected'), [('error', 'error'), ('danger', 'error'), ('#cc0000', '#cc0000')])
+def test_menu_button_item_presentation(color, expected, document, comm):
+    item = {'label': 'Delete', 'color': color, 'hint': 'Del', 'id': 42}
     widget = MenuButton(items=[item])
     model = widget.get_root(document, comm=comm)
-    assert model.data.items == [{'label': 'Delete', 'color': 'error', 'hint': 'Del'}]
+    assert model.data.items == [{'label': 'Delete', 'color': expected, 'hint': 'Del'}]
+    assert item['color'] == color
     widget.update_item(item, hint='Ctrl+D')
     assert model.data.items[0]['hint'] == 'Ctrl+D'
     widget._handle_msg({'type': 'click', 'item': 0})

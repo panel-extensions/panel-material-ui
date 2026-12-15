@@ -12,9 +12,12 @@ from playwright.sync_api import expect
 from panel_material_ui.widgets import (
     ArrayInput,
     AutocompleteInput,
+    ColorPicker,
     DatePicker,
     DateRangePicker,
+    DatetimePicker,
     DatetimeRangeInput,
+    DatetimeRangePicker,
     FloatInput,
     IntInput,
     MultiChoice,
@@ -40,9 +43,10 @@ def test_text_input_variant(page, variant):
         expect(page.locator(f'.Mui{variant.capitalize()}Input-root')).to_have_count(1)
 
 @pytest.mark.parametrize('widget_type', [
-    TextInput, PasswordInput, TextAreaInput, AutocompleteInput, Select, MultiChoice, DatePicker, DateRangePicker, TimePicker,
+    TextInput, PasswordInput, TextAreaInput, AutocompleteInput, Select, MultiChoice, IntInput, FloatInput,
+    ColorPicker, DatePicker, DateRangePicker, DatetimePicker, DatetimeRangePicker, TimePicker,
 ])
-def test_empty_input_always_notched(page, widget_type):
+def test_input_always_notched(page, widget_type):
     widget = widget_type(label='Filter', always_notched=True)
     serve_component(page, widget)
     label = page.locator('label').filter(has_text='Filter')
@@ -50,8 +54,10 @@ def test_empty_input_always_notched(page, widget_type):
     legend = page.locator('fieldset legend')
     expect(legend).to_have_css('max-width', '100%')
     assert legend.bounding_box()['width'] > 10
-    widget.always_notched = False
-    expect(label).to_have_attribute('data-shrink', 'false')
+    # MUI keeps the label above the stepper buttons and color swatch even by default.
+    if widget_type not in (IntInput, FloatInput, ColorPicker):
+        widget.always_notched = False
+        expect(label).to_have_attribute('data-shrink', 'false')
 
 
 def test_notched_multichoice_placeholder(page):

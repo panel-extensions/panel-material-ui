@@ -95,7 +95,7 @@ def test_menu_button_aligned_rows_and_hints(page):
     items = [
         {'label': 'Open', 'hint': 'Ctrl+O', 'href': '/open'},
         None,
-        {'label': 'Delete', 'icon': 'delete', 'color': 'error', 'hint': 'Del'},
+        {'label': 'Delete', 'icon': 'delete', 'color': 'danger', 'hint': 'Del'},
         'Cancel',
     ]
     widget = MenuButton(label='Actions', items=items)

@@ -13,7 +13,7 @@ from panel.layout.base import ListLike
 from panel.models.reactive_html import DOMEvent
 from param.parameterized import _syncing
 
-from ..base import COLORS, ColorType, ThemedTransform, TooltipTransform
+from ..base import COLOR_ALIASES, COLORS, ColorType, ThemedTransform, TooltipTransform
 from .base import MaterialWidget
 from .button import _ButtonBase, _CompactButtonMixin
 
@@ -1204,6 +1204,13 @@ class MenuButton(_CompactButtonMixin, MenuBase, _ButtonBase):
         "button_style": None
     }
     _item_keys = ['label', 'icon', 'color', 'hint', 'href', 'target', 'icon_size', 'tooltip']
+
+    def _process_param_change(self, params):
+        params = super()._process_param_change(params)
+        for item in params.get('items', []):
+            if isinstance(item, dict) and 'color' in item:
+                item['color'] = COLOR_ALIASES.get(item['color'], item['color'])
+        return params
 
 
 class SplitButton(MenuBase, _ButtonBase):
