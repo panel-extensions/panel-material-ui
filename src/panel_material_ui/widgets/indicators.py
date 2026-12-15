@@ -42,6 +42,7 @@ class _ValueVariant(MaterialWidget):
     def _value_or_variant_changed(self, *events):
         if self._syncing_variant:
             return
+        events = [event for event in events if event.type != "triggered"]
         for event in events:
             if event.name == "variant":
                 self._variant_explicit = self._variant_bound or event.new in self._explicit_variants
@@ -64,6 +65,10 @@ class _ValueVariant(MaterialWidget):
             inherited["variant"] = self._param__private.refs["variant"]
         elif self._variant_explicit:
             inherited["variant"] = self.variant
+        elif self.variant == "determinate":
+            # A value equal to the default is not inherited but must still be
+            # passed for the clone to derive the same variant.
+            inherited.setdefault("value", self.value)
         return type(self)(**dict(inherited, **params))
 
 
@@ -109,10 +114,22 @@ class CircularProgress(_ValueVariant):
     with_label = param.Boolean(default=False, doc="""
         Whether to show a label indicating the progress.""")
 
+    # Bokeh treats True == 1 and False == 0 as unchanged, so the type of the
+    # value is synced separately.
+    _boolean_value = param.Boolean(default=False)
+
     _esm_base = "CircularProgress.jsx"
     _esm_transforms = [ThemedTransform]
 
     _explicit_variants = ("determinate", "indeterminate")
+
+    def __init__(self, **params):
+        super().__init__(**params)
+        self._sync_value_type()
+        self.param.watch(self._sync_value_type, "value", onlychanged=False)
+
+    def _sync_value_type(self, *events):
+        self._boolean_value = isinstance(self.value, bool)
 
     def _derive_on_init(self, params) -> bool:
         return "value" in params

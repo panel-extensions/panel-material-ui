@@ -9,6 +9,7 @@ const CIRCULAR_PROGRESS_CONTAINER_SX = {position: "relative", overflow: "hidden"
 const CIRCULAR_PROGRESS_BASE_SX = {position: "absolute", left: 0}
 
 export function render({model, el}) {
+  const [booleanValue] = model.useState("_boolean_value")
   const [bgcolor] = model.useState("bgcolor")
   const [color] = model.useState("color")
   const [label] = model.useState("label")
@@ -46,7 +47,7 @@ export function render({model, el}) {
           size={size}
           sx={progressSx}
           thickness={thickness}
-          value={idle ? 100 : Number(value)}
+          value={idle ? 100 : (booleanValue ? 0 : Number(value))}
           variant={idle ? "determinate" : variant}
         />
         {with_label && variant == "determinate" && (

@@ -5,7 +5,7 @@ pytest.importorskip("playwright")
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
-from panel_material_ui.widgets import LinearProgress
+from panel_material_ui.widgets import CircularProgress, LinearProgress
 
 pytestmark = pytest.mark.ui
 
@@ -39,3 +39,19 @@ def test_linear_progress_inactive_indeterminate_is_static(page):
 
     widget.active = True
     expect(page.locator(".MuiLinearProgress-indeterminate")).to_have_count(1)
+
+
+def test_circular_progress_bool_and_number_rendering(page):
+    widget = CircularProgress(value=True, variant="determinate", with_label=True)
+    serve_component(page, widget)
+    ring = page.locator(".MuiCircularProgress-root")
+    expect(ring).to_have_attribute("aria-valuenow", "0")
+
+    widget.value = 1
+    expect(ring).to_have_attribute("aria-valuenow", "1")
+    widget.value = True
+    expect(ring).to_have_attribute("aria-valuenow", "0")
+    widget.value = False
+    expect(page.get_by_text("0%")).to_have_count(1)
+    widget.value = 0
+    expect(ring).to_have_attribute("aria-valuenow", "0")

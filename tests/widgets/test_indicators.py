@@ -127,6 +127,7 @@ def test_circular_progress_bool_and_number_switch_variant(document, comm, old, n
     assert progress.variant == variant
     assert model.data.variant == variant
     assert model.data.value == new
+    assert model.data._boolean_value is isinstance(new, bool)
 
 
 def test_circular_progress_default_to_zero_is_determinate():
@@ -155,3 +156,34 @@ def test_clone_keeps_derived_variant_automatic():
     clone = LinearProgress(value=20).clone()
     clone.value = -1
     assert clone.variant == "indeterminate"
+
+
+@pytest.mark.parametrize("widget", [LinearProgress, CircularProgress])
+def test_triggered_variant_does_not_pin_it(widget):
+    progress = widget()
+    progress.param.trigger("variant")
+    progress.value = 50
+    assert progress.variant == "determinate"
+
+
+def test_triggered_value_keeps_idle_circular_progress():
+    progress = CircularProgress()
+    progress.param.trigger("value")
+    assert progress.variant == "indeterminate"
+
+
+@pytest.mark.parametrize("widget", [LinearProgress, CircularProgress])
+def test_clone_keeps_zero_value_determinate(widget):
+    clone = widget(value=0).clone()
+    assert (clone.value, clone.variant) == (0, "determinate")
+
+
+def test_clone_of_zero_value_circular_progress_stays_automatic():
+    clone = CircularProgress(value=0).clone()
+    clone.value = True
+    assert clone.variant == "indeterminate"
+    assert CircularProgress(value=0).clone(value=True).variant == "indeterminate"
+
+
+def test_clone_of_idle_circular_progress_stays_idle():
+    assert CircularProgress().clone().variant == "indeterminate"
