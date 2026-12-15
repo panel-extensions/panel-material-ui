@@ -24,7 +24,7 @@ from .._param import Date, DateList, Datetime
 from .._utils import edit_readonly_params
 from ..base import COLORS, ColorType, LoadingTransform, ThemedTransform, TooltipTransform
 from ._mime import MIME_TYPES, NoConverter
-from .base import MaterialWidget
+from .base import MaterialWidget, _NotchedLabelMixin
 from .button import _ButtonBase
 
 if t.TYPE_CHECKING:
@@ -33,7 +33,7 @@ if t.TYPE_CHECKING:
 logger = getLogger(__name__)
 
 
-class MaterialInputWidget(MaterialWidget):
+class MaterialInputWidget(_NotchedLabelMixin, MaterialWidget):
 
     color: ColorType = param.Selector(
         objects=COLORS, default="primary", doc="The color variant of the input."
@@ -1350,7 +1350,7 @@ class _TimeCommon(MaterialWidget):
     __abstract = True
 
 
-class TimePicker(_TimeCommon):
+class TimePicker(_NotchedLabelMixin, _TimeCommon):
     """
     The `TimePicker` allows selecting a `time` value using a text box
     and a time-picking utility.
@@ -1579,7 +1579,7 @@ class Switch(MaterialWidget):
     _esm_transforms = [LoadingTransform, ThemedTransform]
 
 
-class ColorPicker(MaterialWidget):
+class ColorPicker(_NotchedLabelMixin, MaterialWidget):
     """
     The `ColorPicker` allows selecting a color value using a color picker utility.
 

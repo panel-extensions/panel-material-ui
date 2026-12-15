@@ -13,9 +13,9 @@ from panel.layout.base import ListLike
 from panel.models.reactive_html import DOMEvent
 from param.parameterized import _syncing
 
-from ..base import COLORS, ColorType, ThemedTransform, TooltipTransform
+from ..base import COLOR_ALIASES, COLORS, ColorType, ThemedTransform, TooltipTransform
 from .base import MaterialWidget
-from .button import _ButtonBase
+from .button import _ButtonBase, _CompactButtonMixin
 
 #: Default MIME type of dragged MenuList items.
 DRAG_TYPE = "application/x-pmui-menu-item"
@@ -1161,14 +1161,15 @@ class Tree(TreeLikeBase):
         return props
 
 
-class MenuButton(MenuBase, _ButtonBase):
+class MenuButton(_CompactButtonMixin, MenuBase, _ButtonBase):
     """
     The `MenuButton` component is a button component that allows selecting from a list of items.
 
     MenuButton items can be strings or objects with properties:
       - `label`: The label of the menu button item (required)
       - `icon`: The icon of the menu button item (optional)
-      - `color`: The color of the menu button item (optional)
+      - `color`: Palette color such as `'error'`, or a CSS color, for the label and icon
+      - `hint`: Shortcut text on the right, e.g. `'Ctrl+S'`. Does not bind a key.
       - `href`: The URL to navigate to when the menu button item is clicked (optional)
       - `target`: The target to open the URL in (optional)
       - `tooltip`: The tooltip text shown on hover (optional)
@@ -1180,10 +1181,10 @@ class MenuButton(MenuBase, _ButtonBase):
 
     :Example:
 
-    >>> pmui.MenuButton(items=[
+    >>> pn.ui.MenuButton(items=[
     ...     {'label': 'Open', 'icon': 'description'},
-    ...     {'label': 'Save', 'icon': 'save'},
-    ...     {'label': 'Exit', 'icon': 'close'},
+    ...     {'label': 'Save', 'hint': 'Ctrl+S'},
+    ...     {'label': 'Delete', 'icon': 'delete', 'color': 'error'},
     ... ], label='File', icon='storage')
     """
 
@@ -1202,7 +1203,14 @@ class MenuButton(MenuBase, _ButtonBase):
         "button_type": None,
         "button_style": None
     }
-    _item_keys = ['label', 'icon', 'color', 'href', 'target', 'icon_size', 'tooltip']
+    _item_keys = ['label', 'icon', 'color', 'hint', 'href', 'target', 'icon_size', 'tooltip']
+
+    def _process_param_change(self, params):
+        params = super()._process_param_change(params)
+        for item in params.get('items', []):
+            if isinstance(item, dict) and 'color' in item:
+                item['color'] = COLOR_ALIASES.get(item['color'], item['color'])
+        return params
 
 
 class SplitButton(MenuBase, _ButtonBase):

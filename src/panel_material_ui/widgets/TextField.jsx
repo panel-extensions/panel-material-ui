@@ -1,6 +1,6 @@
 import TextField from "@mui/material/TextField"
 import {render_description} from "./description"
-import {render_icon_text, render_icon_text_as_string, denseSx, useDraftInput} from "./utils"
+import {render_icon_text, render_icon_text_as_string, denseSx, useDraftInput, useInputLabel} from "./utils"
 
 export function render({model, el, view}) {
   const [color] = model.useState("color")
@@ -13,7 +13,8 @@ export function render({model, el, view}) {
   const [size] = model.useState("size")
   const [sx] = model.useState("sx")
   const [variant] = model.useState("variant")
-  const {draft, inputProps} = useDraftInput(model)
+  const inputLabel = useInputLabel(model, variant)
+  const {draft, commit, inputProps} = useDraftInput(model)
 
   const ref = React.useRef(null)
   React.useEffect(() => {
@@ -30,7 +31,7 @@ export function render({model, el, view}) {
       helperText={helper_text ? render_icon_text(helper_text) : undefined}
       inputRef={ref}
       fullWidth
-      slotProps={{htmlInput: {maxLength: max_length}}}
+      slotProps={{inputLabel, htmlInput: {maxLength: max_length}}}
       label={model.description ? <>{render_icon_text(label)}{render_description({model, el, view})}</> : render_icon_text(label)}
       multiline={model.esm_constants.multiline}
       placeholder={render_icon_text_as_string(placeholder)}

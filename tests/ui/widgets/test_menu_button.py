@@ -91,6 +91,39 @@ def test_menu_button_item_selection(page):
     expect(page.locator('.MuiMenu-root')).not_to_be_visible()
     wait_until(lambda: widget.value == {'label': 'Item 1'}, page)
 
+def test_menu_button_aligned_rows_and_hints(page):
+    items = [
+        {'label': 'Open', 'hint': 'Ctrl+O', 'href': '/open'},
+        None,
+        {'label': 'Delete', 'icon': 'delete', 'color': 'danger', 'hint': 'Del'},
+        'Cancel',
+    ]
+    widget = MenuButton(label='Actions', items=items)
+    serve_component(page, widget)
+    page.get_by_role('button', name='Actions').click()
+    rows = page.get_by_role('menuitem')
+    expect(rows).to_have_count(3)
+    expect(rows.first).to_have_attribute('href', '/open')
+    expect(page.get_by_text('Ctrl+O')).to_be_visible()
+    expect(page.get_by_text('Del', exact=True)).to_be_visible()
+    expect(page.locator('.MuiMenu-paper')).to_have_css('transform', 'none')
+    labels = [page.get_by_text(label, exact=True).bounding_box() for label in ('Open', 'Delete', 'Cancel')]
+    assert labels[0]['x'] == labels[1]['x'] == labels[2]['x']
+    hints = [page.get_by_text(hint, exact=True).bounding_box() for hint in ('Ctrl+O', 'Del')]
+    assert hints[0]['x'] > labels[0]['x'] + labels[0]['width']
+    assert hints[0]['x'] + hints[0]['width'] == pytest.approx(hints[1]['x'] + hints[1]['width'], abs=1)
+    delete = rows.nth(1)
+    error = 'rgb(211, 47, 47)'
+    expect(delete).to_have_css('color', error)
+    expect(delete.locator('.material-icons')).to_have_css('color', error)
+    delete.click()
+    wait_until(lambda: widget.value == items[2], page)
+    widget.items = ['Cancel']
+    page.get_by_role('button', name='Actions').click()
+    expect(rows).to_have_text('Cancel')
+    expect(rows.locator('.MuiListItemIcon-root')).to_have_count(0)
+
+
 def test_menu_button_with_icons(page):
     widget = MenuButton(
         label='Menu Button',

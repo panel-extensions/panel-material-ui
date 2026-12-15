@@ -1,5 +1,5 @@
 import Button from "@mui/material/Button"
-import {render_badge, render_icon, render_icon_text, useAria} from "./utils"
+import {render_badge, render_button_label, render_icon, useAria} from "./utils"
 
 const BADGE_SX = {width: "100%", height: "100%"}
 
@@ -10,7 +10,7 @@ const BUTTON_BASE_SX = {
 }
 
 export function render(props, ref) {
-  const {model, ...other} = props
+  const {compactLabel, model, ...other} = props
   const [badge] = model.useState("badge")
   const [badge_color] = model.useState("badge_color")
   const [badge_max] = model.useState("badge_max")
@@ -44,6 +44,7 @@ export function render(props, ref) {
 
   const button = (
     <Button
+      aria-label={compactLabel}
       color={color}
       disableElevation={disable_elevation}
       disabled={disabled}
@@ -63,7 +64,7 @@ export function render(props, ref) {
       {...aria}
       {...other}
     >
-      {render_icon_text(label)}
+      {render_button_label(label, compactLabel)}
     </Button>
   )
   // The badge sits on the button's top-right corner rather than over its icon.

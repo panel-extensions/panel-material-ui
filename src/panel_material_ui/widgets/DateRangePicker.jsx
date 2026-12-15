@@ -13,7 +13,7 @@ import Typography from "@mui/material/Typography"
 import {useTheme} from "@mui/material/styles"
 import useMediaQuery from "@mui/material/useMediaQuery"
 import dayjs from "dayjs"
-import {MUI_SIZE, denseSx, render_icon_text, overlay_container} from "./utils"
+import {MUI_SIZE, denseSx, render_icon_text, overlay_container, useInputLabel} from "./utils"
 
 function formatDate(date, format) {
   if (!date) { return "" }
@@ -64,6 +64,7 @@ export function render({model, el, view}) {
   const [color] = model.useState("color")
   const [size] = model.useState("size")
   const [variant] = model.useState("variant")
+  const inputLabel = useInputLabel(model, variant)
   const [disabled_dates] = model.useState("disabled_dates")
   const [enabled_dates] = model.useState("enabled_dates")
   const [sx] = model.useState("sx")
@@ -338,6 +339,7 @@ export function render({model, el, view}) {
         sx={size === "large" ? denseSx(size) : undefined}
         helperText={helper_text ? render_icon_text(helper_text) : undefined}
         slotProps={{
+          inputLabel,
           input: {
             readOnly: true,
             endAdornment: (

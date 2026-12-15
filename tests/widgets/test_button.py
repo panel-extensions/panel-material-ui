@@ -126,6 +126,30 @@ def test_button_badge_params_sync(widget_type, document, comm):
     assert model.data.badge == '!'
 
 
+@pytest.mark.parametrize(('color', 'expected'), [('error', 'error'), ('danger', 'error'), ('#cc0000', '#cc0000')])
+def test_menu_button_item_presentation(color, expected, document, comm):
+    item = {'label': 'Delete', 'color': color, 'hint': 'Del', 'id': 42}
+    widget = MenuButton(items=[item])
+    model = widget.get_root(document, comm=comm)
+    assert model.data.items == [{'label': 'Delete', 'color': expected, 'hint': 'Del'}]
+    assert item['color'] == color
+    widget.update_item(item, hint='Ctrl+D')
+    assert model.data.items[0]['hint'] == 'Ctrl+D'
+    widget._handle_msg({'type': 'click', 'item': 0})
+    assert widget.value == dict(item, hint='Ctrl+D')
+
+
+@pytest.mark.parametrize('widget_type', [Button, Toggle, MenuButton])
+def test_button_compact_below(widget_type, document, comm):
+    widget = widget_type(icon='save', label='Save')
+    model = widget.get_root(document, comm=comm)
+    assert model.data.compact_below is None
+    widget.compact_below = 400
+    assert model.data.compact_below == 400
+    with pytest.raises(ValueError):
+        widget.compact_below = -1
+
+
 def test_button_badge_rejects_other_types():
     with pytest.raises(ValueError):
         Button(badge=[1])

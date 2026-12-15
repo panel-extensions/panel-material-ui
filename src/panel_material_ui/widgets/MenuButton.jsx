@@ -1,16 +1,17 @@
 import Button from "@mui/material/Button"
 import Divider from "@mui/material/Divider"
+import ListItemIcon from "@mui/material/ListItemIcon"
 import MenuItem from "@mui/material/MenuItem"
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown"
-import {CustomMenu} from "./menu"
-import {render_icon, render_icon_text, useAria} from "./utils"
+import {CustomMenu, MenuItemLabel} from "./menu"
+import {render_button_label, render_icon, render_icon_text, useAria} from "./utils"
 
 const MENU_BUTTON_BASE_SX = {
   "&.MuiButton-sizeSmall": {py: "6px"}
 }
 
 export function render(props, ref) {
-  const {data, el, model, view, ...other} = props
+  const {compactLabel, data, el, model, view, ...other} = props
   const [color] = model.useState("color")
   const [disabled] = model.useState("disabled")
   const [icon] = model.useState("icon")
@@ -28,6 +29,7 @@ export function render(props, ref) {
   )
   const anchorEl = React.useRef(null)
   const menuId = React.useId()
+  const hasIcons = items.some(item => item?.icon && item.label !== "---")
   const aria = useAria(model)
 
   if (ref == null || (Object.entries(ref).length === 0 && ref.constructor === Object)) {
@@ -45,6 +47,7 @@ export function render(props, ref) {
         aria-controls={open ? menuId : undefined}
         aria-expanded={String(open)}
         aria-haspopup="menu"
+        aria-label={compactLabel}
         color={color}
         disabled={disabled}
         endIcon={<ArrowDropDownIcon />}
@@ -59,7 +62,7 @@ export function render(props, ref) {
         {...aria}
         {...other}
       >
-        {render_icon_text(label)}
+        {render_button_label(label, compactLabel)}
       </Button>
       <CustomMenu
         anchorEl={() => anchorEl.current}
@@ -70,7 +73,7 @@ export function render(props, ref) {
       >
         {items.map((item, index) => {
           if (item === null || item.label === "---") {
-            return <Divider/>
+            return <Divider key={`divider-${index}`} />
           }
           const menuItem = (
             <MenuItem
@@ -81,10 +84,15 @@ export function render(props, ref) {
                 setOpen(false)
                 model.send_msg({type: "click", item: index})
               }}
+              sx={item.color ? theme => ({color: theme.palette[item.color]?.main ?? item.color}) : undefined}
               target={item.href ? (item.target ?? "_blank") : null}
             >
-              {item.icon && render_icon(item.icon, null, null, item.icon_size, null, {paddingRight: "1.5em"})}
-              {render_icon_text(item.label)}
+              {hasIcons && (
+                <ListItemIcon sx={item.color ? {color: "inherit"} : undefined}>
+                  {item.icon && render_icon(item.icon, null, "small", item.icon_size)}
+                </ListItemIcon>
+              )}
+              <MenuItemLabel label={typeof item === "string" ? item : item.label} hint={item.hint} />
             </MenuItem>
           )
           if (item.tooltip) {

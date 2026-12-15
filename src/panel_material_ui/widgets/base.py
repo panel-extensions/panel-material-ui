@@ -13,6 +13,15 @@ if t.TYPE_CHECKING:
     T = t.TypeVar('T')
 
 
+class _NotchedLabelMixin(param.Parameterized):
+
+    always_notched = param.Boolean(default=False, doc="""
+        Keep the label in the outline and show the placeholder even when
+        the field is empty and unfocused. Only applies to outlined inputs.""")
+
+    __abstract = True
+
+
 class MaterialWidget(MaterialComponent, WidgetBase):
     """
     MaterialWidget is a base class for all Material UI widgets.

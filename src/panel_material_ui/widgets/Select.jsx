@@ -20,7 +20,7 @@ import Typography from "@mui/material/Typography"
 import ListSubheader from "@mui/material/ListSubheader"
 import {DESCRIPTION_LABEL_SPACER, render_description} from "./description"
 import {CustomMenu, detect_nb} from "./menu"
-import {render_icon_text, render_icon_text_as_string, MUI_SIZE, denseSx, denseInputLabelSx, overlay_container} from "./utils"
+import {render_icon_text, render_icon_text_as_string, MUI_SIZE, denseSx, denseInputLabelSx, overlay_container, useInputLabel} from "./utils"
 
 const SELECT_BASE_SX = {padding: 0, margin: 0, "& .MuiMenu-list": {padding: 0}}
 
@@ -50,6 +50,7 @@ export function render({model, el, view}) {
   const [rows] = model.useState("size")
   const [value, setValue] = model.useState("value")
   const [variant] = model.useState("variant")
+  const inputLabel = useInputLabel(model, variant)
   const selectSx = React.useMemo(() => (sx ? [SELECT_BASE_SX, sx] : SELECT_BASE_SX), [sx])
 
   const ref = React.useRef(null)
@@ -235,6 +236,8 @@ export function render({model, el, view}) {
     ? Array.isArray(value) && value.length > 0
     : value !== "" && value != null;
 
+  const shrink = inputLabel?.shrink || hasValue || open
+
   const getInput = () => {
     const inputProps = {
       id: "select-input",
@@ -244,7 +247,7 @@ export function render({model, el, view}) {
     }
     switch (variant) {
       case "outlined":
-        return <OutlinedInput notched={hasValue || open} {...inputProps} />
+        return <OutlinedInput notched={shrink} {...inputProps} />
       case "filled":
         return <FilledInput {...inputProps} />
       default:
@@ -653,7 +656,7 @@ export function render({model, el, view}) {
        <InputLabel
          color={color}
          id={`select-label-${model.id}`}
-         shrink={hasValue || open}
+         shrink={shrink}
          sx={denseInputLabelSx(size, multi && chip && variant === "outlined" ? {backgroundColor: "background.paper", px: 0.5, zIndex: 1} : undefined)}
        >
          {render_icon_text(label)}
@@ -663,6 +666,7 @@ export function render({model, el, view}) {
       <Select
         color={color}
         disabled={disabled}
+        displayEmpty={Boolean(inputLabel && multi && placeholder)}
         input={getInput()}
         label={label_text}
         labelId={`select-label-${model.id}`}

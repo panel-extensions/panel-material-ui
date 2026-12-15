@@ -335,7 +335,7 @@ class TooltipTransform(ESMTransform):
     _transform = """\
 import Icon from "@mui/material/Icon";
 import Tooltip from "@mui/material/Tooltip";
-import {{render_icon_text as render_tooltip_icon_text}} from "./utils";
+import {{CompactButton, render_icon_text as render_tooltip_icon_text}} from "./utils";
 
 {esm}
 
@@ -346,7 +346,20 @@ const Wrapped{input} = React.forwardRef({input})
 function {output}(props, ref) {{
   const [description] = props.model.useState("description")
   const [description_delay] = props.model.useState("description_delay")
+  const compact = "compact_below" in props.view.model.data.properties
+    ? props.model.useState("compact_below")[0] : null
 
+  if (compact != null) {{
+    return (
+      <CompactButton
+        {{...props}}
+        component={{{input}}}
+        below={{compact}}
+        description={{description}}
+        delay={{description_delay}}
+      />
+    )
+  }}
   return (description ? (
     <Tooltip
       title={{render_tooltip_icon_text(description)}}

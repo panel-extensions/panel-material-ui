@@ -2,15 +2,13 @@ import Button from "@mui/material/Button"
 import Checkbox from "@mui/material/Checkbox"
 import Divider from "@mui/material/Divider"
 import ListItemIcon from "@mui/material/ListItemIcon"
-import ListItemText from "@mui/material/ListItemText"
 import ListSubheader from "@mui/material/ListSubheader"
 import MenuItem from "@mui/material/MenuItem"
 import Paper from "@mui/material/Paper"
 import Radio from "@mui/material/Radio"
 import Toolbar from "@mui/material/Toolbar"
-import Typography from "@mui/material/Typography"
 import ChevronRightIcon from "@mui/icons-material/ChevronRight"
-import {CustomMenu} from "./menu"
+import {CustomMenu, MenuItemLabel} from "./menu"
 import {render_icon, render_icon_text} from "./utils"
 
 function useSubMenus() {
@@ -56,12 +54,7 @@ function SubMenu({item, index, model, view, onCloseAll, path, subs}) {
             {render_icon(item.icon, null, "small")}
           </ListItemIcon>
         )}
-        <ListItemText>{render_icon_text(item.label)}</ListItemText>
-        {item.hint && (
-          <Typography variant="body2" sx={{ml: 2, color: "text.secondary"}}>
-            {render_icon_text(item.hint)}
-          </Typography>
-        )}
+        <MenuItemLabel label={item.label} hint={item.hint} />
         <ChevronRightIcon fontSize="small" sx={{ml: 1, color: "text.secondary"}} />
       </MenuItem>
       <CustomMenu
@@ -163,12 +156,7 @@ function MenuItemContent({item, index, model, view, onCloseAll, path, subs}) {
           tabIndex={-1}
           disableRipple
         />
-        <ListItemText>{render_icon_text(item.label)}</ListItemText>
-        {item.hint && (
-          <Typography variant="body2" sx={{ml: 2, color: "text.secondary"}}>
-            {render_icon_text(item.hint)}
-          </Typography>
-        )}
+        <MenuItemLabel label={item.label} hint={item.hint} />
       </MenuItem>
     )
   }
@@ -191,12 +179,7 @@ function MenuItemContent({item, index, model, view, onCloseAll, path, subs}) {
           tabIndex={-1}
           disableRipple
         />
-        <ListItemText>{render_icon_text(item.label)}</ListItemText>
-        {item.hint && (
-          <Typography variant="body2" sx={{ml: 2, color: "text.secondary"}}>
-            {render_icon_text(item.hint)}
-          </Typography>
-        )}
+        <MenuItemLabel label={item.label} hint={item.hint} />
       </MenuItem>
     )
   }
@@ -217,12 +200,7 @@ function MenuItemContent({item, index, model, view, onCloseAll, path, subs}) {
           {render_icon(item.icon, null, "small")}
         </ListItemIcon>
       )}
-      <ListItemText>{render_icon_text(item.label)}</ListItemText>
-      {item.hint && (
-        <Typography variant="body2" sx={{ml: 2, color: "text.secondary"}}>
-          {render_icon_text(item.hint)}
-        </Typography>
-      )}
+      <MenuItemLabel label={item.label} hint={item.hint} />
     </MenuItem>
   )
 }

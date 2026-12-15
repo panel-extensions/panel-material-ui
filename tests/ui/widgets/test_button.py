@@ -8,7 +8,7 @@ from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
 from panel_material_ui.layout import Row
-from panel_material_ui.widgets import Button, Fab, IconButton, Toggle, ToggleIcon
+from panel_material_ui.widgets import Button, Fab, IconButton, MenuButton, Toggle, ToggleIcon
 
 pytestmark = pytest.mark.ui
 
@@ -27,6 +27,62 @@ def test_button_type(page, button_type):
     serve_component(page, widget)
     button_format = page.locator(f'.MuiButton-color{button_type.capitalize()}')
     expect(button_format).to_have_count(1)
+
+@pytest.mark.parametrize('widget_type', [Button, Toggle, MenuButton, Fab])
+def test_compact_button_follows_container(page, widget_type):
+    kwargs = {'variant': 'extended'} if widget_type is Fab else {}
+    widget = widget_type(label='Save changes', icon='save', compact_below=400, description_delay=0, **kwargs)
+    row = Row(widget, width=400, styles={'container-type': 'inline-size'})
+    serve_component(page, row)
+    button = page.get_by_role('button', name='Save changes', exact=True)
+    label = button.get_by_text('Save changes', exact=True)
+    expect(label).to_be_visible()
+    wide = button.bounding_box()
+    row.width = 399
+    expect(label).to_be_hidden()
+    expect(button.locator('.material-icons')).to_be_visible()
+    assert button.bounding_box()['width'] < wide['width']
+    page.keyboard.press('Tab')
+    expect(button).to_be_focused()
+    expect(page.get_by_role('tooltip')).to_have_text('Save changes')
+    button.press('Tab')
+    expect(page.get_by_role('tooltip')).not_to_be_visible()
+    button.hover()
+    expect(page.get_by_role('tooltip')).to_have_text('Save changes')
+    page.mouse.move(800, 200)
+    expect(page.get_by_role('tooltip')).not_to_be_visible()
+    widget.param.update(disabled=True, aria_label='Save document')
+    button = page.get_by_role('button', name='Save document')
+    expect(button).to_be_disabled()
+    box = button.bounding_box()
+    page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+    expect(page.get_by_role('tooltip')).to_have_text('Save changes')
+    row.width = 500
+    expect(button.get_by_text('Save changes')).to_be_visible()
+    expect(page.get_by_role('tooltip')).not_to_be_visible()
+
+
+def test_compact_button_description_and_click(page):
+    widget = Button(label='Export', end_icon='download', description='Download CSV')
+    serve_component(page, Row(widget, width=300, styles={'container-type': 'inline-size'}))
+    button = page.get_by_role('button', name='Export')
+    expect(page.get_by_text('Export')).to_be_visible()
+    widget.compact_below = 400
+    expect(button).to_have_accessible_name('Export')
+    expect(page.get_by_text('Export')).to_be_hidden()
+    button.hover()
+    expect(page.get_by_role('tooltip')).to_have_text('Download CSV')
+    button.click()
+    wait_until(lambda: widget.clicks == 1, page)
+    widget.compact_below = 200
+    expect(button.get_by_text('Export')).to_be_visible()
+
+
+def test_compact_button_requires_icon(page):
+    widget = Button(label='Save', compact_below=400)
+    serve_component(page, Row(widget, width=300, styles={'container-type': 'inline-size'}))
+    expect(page.get_by_text('Save')).to_be_visible()
+
 
 def test_button_focus(page):
     widget = Button(label='Click')

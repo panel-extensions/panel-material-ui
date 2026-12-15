@@ -4,7 +4,7 @@ import TextField from "@mui/material/TextField"
 import Visibility from "@mui/icons-material/Visibility"
 import VisibilityOff from "@mui/icons-material/VisibilityOff"
 import {render_description} from "./description"
-import {render_icon_text, useDraftInput} from "./utils"
+import {render_icon_text, useDraftInput, useInputLabel} from "./utils"
 
 export function render({model, el, view}) {
   const [color] = model.useState("color")
@@ -17,7 +17,8 @@ export function render({model, el, view}) {
   const [size] = model.useState("size")
   const [sx] = model.useState("sx")
   const [variant] = model.useState("variant")
-  const {draft, inputProps} = useDraftInput(model)
+  const inputLabel = useInputLabel(model, variant)
+  const {draft, commit, inputProps} = useDraftInput(model)
   const [showPassword, setShowPassword] = React.useState(false)
 
   const ref = React.useRef(null)
@@ -40,6 +41,7 @@ export function render({model, el, view}) {
       maxLength={max_length}
       size={size}
       slotProps={{
+        inputLabel,
         htmlInput: {maxLength: max_length},
         input: {
           endAdornment: (

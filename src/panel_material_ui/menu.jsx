@@ -1,10 +1,26 @@
 import React from "react"
 import ClickAwayListener from "@mui/material/ClickAwayListener"
 import Grow from "@mui/material/Grow"
+import ListItemText from "@mui/material/ListItemText"
 import Menu from "@mui/material/Menu"
 import MenuList from "@mui/material/MenuList"
 import Paper from "@mui/material/Paper"
 import Popper from "@mui/material/Popper"
+import Typography from "@mui/material/Typography"
+import {render_icon_text} from "./utils"
+
+export function MenuItemLabel({label, hint}) {
+  return (
+    <>
+      <ListItemText>{render_icon_text(label)}</ListItemText>
+      {hint && (
+        <Typography variant="body2" sx={{ml: 2, color: "text.secondary"}}>
+          {render_icon_text(hint)}
+        </Typography>
+      )}
+    </>
+  )
+}
 
 export function detect_nb(view) {
   let nb = document.querySelector(".jp-NotebookPanel");

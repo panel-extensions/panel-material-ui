@@ -1,8 +1,8 @@
 import Fab from "@mui/material/Fab"
-import {render_badge, render_icon, render_icon_text, render_icon_text_as_string, useAria} from "./utils"
+import {render_badge, render_button_label, render_icon, render_icon_text_as_string, useAria} from "./utils"
 
 export function render(props, ref) {
-  const {data, el, model, view, ...other} = props
+  const {compactLabel, data, el, model, view, ...other} = props
   const [badge] = model.useState("badge")
   const [badge_color] = model.useState("badge_color")
   const [badge_max] = model.useState("badge_max")
@@ -48,7 +48,7 @@ export function render(props, ref) {
       {...other}
     >
       {icon && render_icon(icon, null, null, icon_size, null, {pr: padding})}
-      {variant === "extended" && render_icon_text(label)}
+      {variant === "extended" && render_button_label(label, compactLabel)}
       {end_icon && render_icon(end_icon, null, null, icon_size, null, {pl: padding})}
     </Fab>
   )
