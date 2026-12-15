@@ -449,18 +449,85 @@ def test_a_typed_tag_is_added_when_the_field_loses_focus(page):
     expect(field).to_have_value("")
 
 
-def test_an_ime_enter_adds_the_typed_tag_once(page):
-    field, edits = _serve_tags(page)
-
-    field.click()
+def _compose_and_enter(page, text):
     cdp = page.context.new_cdp_session(page)
-    cdp.send("Input.imeSetComposition", {"text": "hydro", "selectionStart": 5, "selectionEnd": 5})
+    cdp.send("Input.imeSetComposition", {"text": text, "selectionStart": len(text), "selectionEnd": len(text)})
     cdp.send("Input.dispatchKeyEvent", {
         "type": "rawKeyDown", "windowsVirtualKeyCode": 229, "key": "Enter", "code": "Enter",
     })
-    wait_until(lambda: edits == [["hydro"]], page)
-    expect(page.locator(".pmui-cell-tags .MuiChip-root")).to_have_text(["hydro"])
+    return cdp
+
+
+@pytest.mark.parametrize("final", ["日本", "にほん"])
+def test_an_ime_enter_adds_the_finished_composition_once(page, final):
+    field, edits = _serve_tags(page)
+
+    field.click()
+    cdp = _compose_and_enter(page, "にほん")
+    page.wait_for_timeout(200)
+    assert edits == []
+    cdp.send("Input.insertText", {"text": final})
+    wait_until(lambda: edits == [[final]], page)
+    expect(page.locator(".pmui-cell-tags .MuiChip-root")).to_have_text([final])
     field.blur()
+    page.wait_for_timeout(300)
+    assert edits == [[final]]
+
+
+def test_an_ime_enter_commits_the_composition_on_blur(page):
+    field, edits = _serve_tags(page)
+
+    field.click()
+    _compose_and_enter(page, "hydro")
+    field.blur()
+    wait_until(lambda: edits == [["hydro"]], page)
     page.wait_for_timeout(300)
     assert edits == [["hydro"]]
     expect(page.locator(".pmui-cell-tags .MuiChip-root")).to_have_count(1)
+
+
+def test_a_keycode_229_enter_outside_a_composition_is_ignored(page):
+    field, edits = _serve_tags(page)
+
+    field.fill("wind")
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.dispatchKeyEvent", {
+        "type": "rawKeyDown", "windowsVirtualKeyCode": 229, "key": "Enter", "code": "Enter",
+    })
+    page.wait_for_timeout(300)
+    assert edits == []
+    expect(field).to_have_value("wind")
+
+
+@pytest.mark.parametrize("input_type", ["insertLineBreak", "insertParagraph"])
+def test_a_line_break_followed_by_blur_adds_the_tag_once(page, input_type):
+    field, edits = _serve_tags(page)
+
+    field.fill("wind")
+    field.evaluate("""(el, inputType) => {
+        el.dispatchEvent(new InputEvent("beforeinput", {inputType, bubbles: true, cancelable: true}))
+        el.blur()
+    }""", input_type)
+    wait_until(lambda: edits == [["wind"]], page)
+    page.wait_for_timeout(300)
+    assert edits == [["wind"]]
+    expect(page.locator(".pmui-cell-tags .MuiChip-root")).to_have_text(["wind"])
+
+
+@pytest.mark.parametrize("enter_first", [True, False])
+def test_enter_and_blur_trim_and_skip_duplicates(page, enter_first):
+    field, edits = _serve_tags(page)
+
+    field.fill("   ")
+    field.press("Enter")
+    page.wait_for_timeout(200)
+    assert edits == []
+
+    field.fill("wind ")
+    field.press("Enter") if enter_first else field.blur()
+    wait_until(lambda: edits == [["wind"]], page)
+    field.fill("wind")
+    field.blur() if enter_first else field.press("Enter")
+    page.wait_for_timeout(300)
+    assert edits == [["wind"]]
+    expect(page.locator(".pmui-cell-tags .MuiChip-root")).to_have_text(["wind"])

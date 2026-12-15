@@ -1,3 +1,4 @@
+import re
 import time
 import pytest
 
@@ -441,3 +442,13 @@ def test_chat_area_history_survives_rerender(page):
     expect(textarea).to_have_value("b")
     textarea.press("ArrowUp")
     expect(textarea).to_have_value("a")
+
+
+def test_chat_area_enter_key_hint(page):
+    widget = ChatAreaInput(enter_key_hint="send")
+    serve_component(page, widget)
+
+    textarea = page.locator("textarea:not([aria-hidden=true])").first
+    expect(textarea).to_have_attribute("enterkeyhint", "send")
+    widget.enter_key_hint = None
+    expect(textarea).not_to_have_attribute("enterkeyhint", re.compile(".*"))

@@ -57,13 +57,13 @@ class MaterialInputWidget(_NotchedLabelMixin, MaterialWidget):
 
 class _EnterKeyHintMixin(param.Parameterized):
 
-    enter_key_hint = param.Selector(
+    enter_key_hint: t.Literal['enter', 'done', 'go', 'next', 'previous', 'search', 'send'] | None = param.Selector(
         default=None,
         objects=[None, "enter", "done", "go", "next", "previous", "search", "send"],
         doc="""
         Label or icon of the Enter key on on-screen keyboards (the HTML
         `enterkeyhint` attribute). None leaves the choice to the browser.""",
-    )
+    )  # type: ignore[assignment]
 
     __abstract = True
 

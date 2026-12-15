@@ -5,7 +5,7 @@ import ClickAwayListener from "@mui/material/ClickAwayListener"
 import Divider from "@mui/material/Divider"
 import ListItemIcon from "@mui/material/ListItemIcon"
 import MenuItem from "@mui/material/MenuItem"
-import {CustomMenu, MenuItemLabel} from "./menu"
+import {CustomMenu, MenuItemLabel, asMenuItem} from "./menu"
 import {render_icon, render_icon_text, useAria} from "./utils"
 
 const SPLIT_PRIMARY_BUTTON_SX = {
@@ -26,7 +26,8 @@ export function render(props, ref) {
   const [disabled] = model.useState("disabled")
   const [icon] = model.useState("icon")
   const [icon_size] = model.useState("icon_size")
-  const [items] = model.useState("items")
+  const [raw_items] = model.useState("items")
+  const items = React.useMemo(() => raw_items.map(asMenuItem), [raw_items])
   const [label] = model.useState("label")
   const [loading] = model.useState("loading")
   const [mode] = model.useState("mode")

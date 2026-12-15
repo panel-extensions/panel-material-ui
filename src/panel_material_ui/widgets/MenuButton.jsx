@@ -3,7 +3,7 @@ import Divider from "@mui/material/Divider"
 import ListItemIcon from "@mui/material/ListItemIcon"
 import MenuItem from "@mui/material/MenuItem"
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown"
-import {CustomMenu, MenuItemLabel} from "./menu"
+import {CustomMenu, MenuItemLabel, asMenuItem} from "./menu"
 import {render_button_label, render_icon, render_icon_text, useAria} from "./utils"
 
 const MENU_BUTTON_BASE_SX = {
@@ -92,7 +92,7 @@ export function render(props, ref) {
                   {item.icon && render_icon(item.icon, null, "small", item.icon_size)}
                 </ListItemIcon>
               )}
-              <MenuItemLabel label={typeof item === "string" ? item : item.label} hint={item.hint} />
+              <MenuItemLabel label={asMenuItem(item).label} hint={item.hint} />
             </MenuItem>
           )
           if (item.tooltip) {

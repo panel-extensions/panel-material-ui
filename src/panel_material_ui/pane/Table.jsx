@@ -311,17 +311,31 @@ function ActionMenu({items, label, onAction, ctx}) {
  * with its own keyCode. Phone keyboards may send Enter as keyCode 229 while
  * the typed word is still an open composition, or as an insertLineBreak
  * beforeinput, and many users leave the field without pressing Enter at all,
- * so those also commit the text. A keyCode 229 Enter outside a composition is
- * Safari confirming an IME candidate and is left alone.
+ * so those also commit the text. A composing Enter only marks a commit as
+ * pending: the IME may still replace the pre-edit text with a converted
+ * candidate, so the tag is taken from the field once the composition ends.
+ * A keyCode 229 Enter outside a composition is Safari confirming an IME
+ * candidate and is left alone.
+ *
+ * Every path goes through commit, which trims the text, skips blanks and
+ * duplicates and updates valueRef synchronously, so two paths firing in the
+ * same turn (a line break followed by blur) publish a tag only once.
  */
 function TagsInput({value, options, disabled, size, placeholder, onChange}) {
   const [typed, setTyped] = React.useState("")
   const inputRef = React.useRef(null)
+  const valueRef = React.useRef(value)
+  const pendingRef = React.useRef(false)
+  valueRef.current = value
+
   const commit = (text) => {
-    const tag = text.trim()
+    pendingRef.current = false
+    const tag = (text ?? "").trim()
     setTyped("")
-    if (tag && !value.includes(tag)) {
-      onChange([...value, tag])
+    if (tag && !valueRef.current.includes(tag)) {
+      const next = [...valueRef.current, tag]
+      valueRef.current = next
+      onChange(next)
     }
   }
   const commitRef = React.useRef(commit)
@@ -336,8 +350,17 @@ function TagsInput({value, options, disabled, size, placeholder, onChange}) {
         commitRef.current(input.value)
       }
     }
+    const onCompositionEnd = () => {
+      if (pendingRef.current) {
+        commitRef.current(input.value)
+      }
+    }
     input.addEventListener("beforeinput", onBeforeInput)
-    return () => input.removeEventListener("beforeinput", onBeforeInput)
+    input.addEventListener("compositionend", onCompositionEnd)
+    return () => {
+      input.removeEventListener("beforeinput", onBeforeInput)
+      input.removeEventListener("compositionend", onCompositionEnd)
+    }
   }, [])
 
   return (
@@ -351,7 +374,14 @@ function TagsInput({value, options, disabled, size, placeholder, onChange}) {
       disabled={disabled}
       inputValue={typed}
       onInputChange={(_event, next) => setTyped(next)}
-      onChange={(_event, next) => onChange(next)}
+      onChange={(_event, next, reason, details) => {
+        if (reason === "createOption") {
+          commit(details?.option)
+        } else {
+          valueRef.current = next
+          onChange(next)
+        }
+      }}
       renderValue={(tags, getItemProps) => tags.map((tag, index) => {
         const {key, ...props} = getItemProps({index})
         return <Chip key={key} label={tag} size={size} {...props} sx={size === "small" ? {height: 22, fontSize: "0.75rem"} : {}}/>
@@ -367,7 +397,7 @@ function TagsInput({value, options, disabled, size, placeholder, onChange}) {
             const native = event.nativeEvent
             if (event.key === "Enter" && native.keyCode === 229 && native.isComposing) {
               event.preventDefault()
-              commit(event.target.value)
+              pendingRef.current = true
             }
           }}
         />
