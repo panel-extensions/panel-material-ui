@@ -19,7 +19,7 @@ export function render({model, el}) {
   const [variant] = model.useState("variant")
   const inputLabel = useInputLabel(model, variant)
   const [sx] = model.useState("sx")
-  const {draft, commit, inputProps} = useDraftInput(model)
+  const {draft, inputProps} = useDraftInput(model, {multiline: true})
 
   const ref = React.useRef(null)
   React.useEffect(() => {
@@ -69,13 +69,6 @@ export function render({model, el}) {
       label={model.description ? <>{render_icon_text(label)}{render_description({model, el})}</> : render_icon_text(label)}
       multiline
       maxRows={max_rows}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && e.shiftKey) {
-          e.preventDefault()
-          model.send_event("enter", e)
-          commit()
-        }
-      }}
       {...inputProps}
       placeholder={render_icon_text_as_string(placeholder)}
       sx={denseSx(size, textAreaSx)}

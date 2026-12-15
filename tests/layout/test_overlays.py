@@ -2,7 +2,30 @@ import asyncio
 
 import pytest
 
-from panel_material_ui.layout import Drawer, Popup
+from panel_material_ui.layout import Dialog, Drawer, Popup
+from panel_material_ui.widgets import Button, TextInput
+
+
+@pytest.mark.parametrize('overlay', [Dialog, Drawer])
+def test_modal_focus_and_label_sync(overlay, document, comm):
+    widget = overlay(TextInput())
+    model = widget.get_root(document, comm=comm)
+    assert model.data.initial_focus == 'auto'
+    assert model.data.label is None
+    widget.param.update(initial_focus='paper', label='Details')
+    assert model.data.initial_focus == 'paper'
+    assert model.data.label == 'Details'
+
+
+def test_dialog_primary_action(document, comm):
+    save = Button(label='Save')
+    dialog = Dialog(primary_action=save)
+    model = dialog.get_root(document, comm=comm)
+    assert model.data.primary_action.data.label == 'Save'
+    dialog.primary_action = None
+    assert model.data.primary_action is None
+    with pytest.raises(ValueError, match='Button'):
+        dialog.primary_action = TextInput()
 
 
 def test_popup_is_modal_by_default(document, comm):

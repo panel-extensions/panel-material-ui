@@ -38,12 +38,6 @@ export function render({model, el, view}) {
       inputRef={ref}
       label={model.description ? <>{render_icon_text(label)}{render_description({model, el, view})}</> : render_icon_text(label)}
       {...inputProps}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          model.send_event("enter", event)
-          commit()
-        }
-      }}
       maxLength={max_length}
       size={size}
       slotProps={{

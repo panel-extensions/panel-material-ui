@@ -80,6 +80,15 @@ function update_head_icon(rel, href) {
   }
 }
 const PAGE_BUSY_TOOLBAR_SX = {m: "4px"}
+const MAIN_REGION_SX = {
+  display: "grid",
+  position: "relative",
+  height: "100%",
+  gridTemplateColumns: "auto minmax(0, 1fr)",
+  gridTemplateRows: "auto minmax(0, 1fr)",
+  // Panes can set their own visibility inside a shadow root. Opacity hides the entire subtree.
+  "& > [inert]": {visibility: "hidden", opacity: 0},
+}
 const PAGE_HEADER_ICON_SX = {
   mr: 2,
   animation: "var(--pmui-header-menu-animation, none)",
@@ -173,6 +182,60 @@ const Main = styled("main", {shouldForwardProp: (prop) => !["open", "variant", "
   }
 )
 
+function applyPendingFlex(child) {
+  apply_flex(child, "column")
+  if (child && child.box_sizing().width_policy !== "max") {
+    child.parent_style.append(":host", {align_self: "center"})
+  }
+}
+
+function PendingContent({header, scope, delay, slowDelay, children}) {
+  const overlay = React.useRef(null)
+  const [waiting, setWaiting] = React.useState(false)
+  const [slow, setSlow] = React.useState(false)
+  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)", {noSsr: true})
+
+  // The spacer toolbar need not match the app bar's border, progress bar or custom height.
+  React.useLayoutEffect(() => {
+    const resize = new ResizeObserver(([entry]) => {
+      overlay.current.style.top = `${entry.borderBoxSize[0].blockSize}px`
+    })
+    resize.observe(header.current, {box: "border-box"})
+    return () => resize.disconnect()
+  }, [header])
+
+  React.useEffect(() => {
+    const spinner = setTimeout(() => setWaiting(true), delay)
+    const message = setTimeout(() => setSlow(true), slowDelay)
+    return () => {
+      clearTimeout(spinner)
+      clearTimeout(message)
+    }
+  }, [delay, slowDelay])
+
+  return (
+    <Box ref={overlay} className="main-pending" sx={{
+      position: "absolute", inset: 0, gridColumn: scope === "main" ? "2 / -1" : "1 / -1",
+      display: "flex", flexDirection: "column", color: "text.secondary",
+    }}>
+      <LinearProgress aria-label="Loading content" sx={{
+        flexShrink: 0,
+        "@media (prefers-reduced-motion: reduce)": {
+          "& .MuiLinearProgress-bar": {animation: "none", left: 0, right: 0},
+        },
+      }} />
+      <Box sx={{display: "flex", flex: 1, overflow: "auto"}}>
+        <Box sx={{display: "flex", flexDirection: "column", alignItems: "center", width: "100%", m: "auto", gap: 2}}>
+          {waiting && <CircularProgress aria-hidden="true" size={32} variant={reduced ? "determinate" : "indeterminate"} value={75} />}
+          {slow && children.length ? children : (
+            <Typography role="status" variant="body2">{waiting && "Loading…"}</Typography>
+          )}
+        </Box>
+      </Box>
+    </Box>
+  )
+}
+
 export function render({model, view}) {
   const theme = useTheme()
   const [apple_touch_icon] = model.useState("apple_touch_icon")
@@ -189,6 +252,10 @@ export function render({model, view}) {
   const [dark_theme, setDarkTheme] = model.useState("dark_theme")
   const [leave_confirmation] = model.useState("leave_confirmation")
   const [logo] = model.useState("logo")
+  const [pending, setPending] = React.useState(model.pending)
+  const [pendingDelay] = model.useState("pending_delay")
+  const [slowDelay] = model.useState("pending_slow_delay")
+  const appBar = React.useRef(null)
   const [open, setOpen] = model.useState("sidebar_open")
   const [rail_open, setRailOpen] = model.useState("rail_open")
   const [rail_collapse_button] = model.useState("rail_collapse_button")
@@ -219,6 +286,8 @@ export function render({model, view}) {
   const contextbar = model.get_child("contextbar")
   const header = model.get_child("header")
   const main = model.get_child("main")
+  const mainSidebar = model.get_child("main_sidebar")
+  const pendingSlow = model.get_child("pending_slow")
   // noSsr resolves each query on the first render so breakpoint and mobile
   // layout see the real width rather than the server-side default of false.
   const isXl = useMediaQuery(theme.breakpoints.up("xl"), {noSsr: true})
@@ -244,6 +313,24 @@ export function render({model, view}) {
     setFullscreen(is_fullscreen(view))
     setMounted(true)
   }, [])
+
+  // A browser override lasts until the router cancels it or Python changes pending.
+  React.useEffect(() => {
+    if (!root) { return }
+    const syncPending = () => setPending(model.pending)
+    const onPending = (event) => {
+      if (![null, "main", "section"].includes(event.detail)) { return }
+      event.stopPropagation()
+      setPending(event.detail ?? model.pending)
+    }
+    syncPending()
+    model.on("pending", syncPending)
+    root.addEventListener("pmui-pending", onPending)
+    return () => {
+      model.off("pending", syncPending)
+      root.removeEventListener("pmui-pending", onPending)
+    }
+  }, [root, model])
 
   const prevTitle = React.useRef(title)
   React.useEffect(() => {
@@ -446,8 +533,14 @@ export function render({model, view}) {
       header.map((object, index) => {
         apply_flex(view.get_child_view(model.header[index]), "row")
       })
+      mainSidebar.map((object, index) => {
+        apply_flex(view.get_child_view(model.main_sidebar[index]), "column")
+      })
       main.map((object, index) => {
         apply_flex(view.get_child_view(model.main[index]), "column")
+      })
+      pendingSlow.map((object, index) => {
+        applyPendingFlex(view.get_child_view(model.pending_slow[index]))
       })
     }
     model.on("lifecycle:update_layout", handler)
@@ -460,7 +553,7 @@ export function render({model, view}) {
   const [idle, setIdle] = React.useState(true);
   const timerRef = React.useRef(undefined)
   React.useEffect(() => {
-    if (busy) {
+    if (busy && !pending) {
       timerRef.current = setTimeout(() => {
         setIdle(false)
       }, 1000)
@@ -468,7 +561,7 @@ export function render({model, view}) {
       setIdle(true)
       clearTimeout(timerRef.current)
     }
-  }, [busy])
+  }, [busy, pending])
   React.useEffect(() => () => clearTimeout(timerRef.current), [])
 
   const toggleTheme = () => {
@@ -694,7 +787,7 @@ export function render({model, view}) {
   // edge of the main area and wheel events in the gutters around a clamped
   // main_width still scroll the content.
   const mainScrollSx = React.useMemo(() => ({
-    flexGrow: 1,
+    gridColumn: 2, gridRow: 2,
     display: "flex",
     minHeight: 0,
     flexDirection: "column",
@@ -716,7 +809,7 @@ export function render({model, view}) {
 
   return (
     <Box ref={setRoot} className={`mui-${color_scheme}`} sx={pageRootSx}>
-      <AppBar position={fullscreen ? "fixed" : "absolute"} color={paper_header ? "inherit" : "primary"} className="header" sx={appBarSx}>
+      <AppBar ref={appBar} position={fullscreen ? "fixed" : "absolute"} color={paper_header ? "inherit" : "primary"} className="header" sx={appBarSx}>
         <Toolbar sx={appBarToolbarSx}>
           {(rail_docked && !rail_open) &&
             <Tooltip enterDelay={500} title={`Show navigation (${RAIL_SHORTCUT})`}>
@@ -880,11 +973,20 @@ export function render({model, view}) {
         contextbar_width={contextbar_width}
         context_variant={context_drawer ? context_drawer_variant : null}
       >
-        <Box sx={{display: "flex", flexDirection: "column", height: "100%"}}>
-          <Toolbar sx={toolbarSx}>
+        <Box sx={MAIN_REGION_SX}>
+          <Toolbar sx={{...toolbarSx, gridColumn: "1 / -1"}}>
             <Typography variant="h5">&nbsp;</Typography>
           </Toolbar>
-          <Box className="main-scroll" sx={mainScrollSx}>
+          {mainSidebar.length > 0 && (
+            <Box className="main-sidebar" inert={pending === "section" ? "" : undefined}
+              sx={{gridColumn: 1, gridRow: 2, display: "flex", flexDirection: "column", overflowY: "auto"}}>
+              {mainSidebar.map((object, index) => {
+                apply_flex(view.get_child_view(model.main_sidebar[index]), "column")
+                return object
+              })}
+            </Box>
+          )}
+          <Box className="main-scroll" sx={mainScrollSx} aria-busy={!!pending} inert={pending ? "" : undefined}>
             <Box className="main-content" sx={mainContentSx}>
               {main.map((object, index) => {
                 apply_flex(view.get_child_view(model.main[index]), "column")
@@ -892,6 +994,14 @@ export function render({model, view}) {
               })}
             </Box>
           </Box>
+          {pending && (
+            <PendingContent header={appBar} scope={pending} delay={pendingDelay} slowDelay={slowDelay}>
+              {pendingSlow.map((object, index) => {
+                applyPendingFlex(view.get_child_view(model.pending_slow[index]))
+                return object
+              })}
+            </PendingContent>
+          )}
         </Box>
       </Main>
       {context_drawer &&

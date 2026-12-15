@@ -5,14 +5,14 @@ import pytest
 pytest.importorskip('playwright')
 
 from panel.layout import Column
-from panel.pane import Markdown
+from panel.pane import HTML, Markdown
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
 from panel_material_ui.layout import Backdrop, Dialog, Popup, Row
 from panel_material_ui.layout import Column as MuiColumn
 from panel_material_ui.template import Page
-from panel_material_ui.widgets import Button
+from panel_material_ui.widgets import AutocompleteInput, Button, TextAreaInput, TextInput
 
 pytestmark = pytest.mark.ui
 
@@ -146,6 +146,158 @@ def test_dialog_custom_styling(page):
 
     dialog = page.locator('.MuiDialog-root')
     expect(dialog).to_have_css('background-color', 'rgb(0, 0, 255)')
+
+def test_dialog_focus_on_each_open(page):
+    first = TextInput(label="First")
+    second = TextInput(label="Second")
+    dialog = Dialog(Column(TextInput(disabled=True), first, second), title="Edit", show_close_button=True)
+    opener = Button(label="Edit", on_click=lambda _: dialog.param.update(open=True))
+    serve_component(page, MuiColumn(opener, dialog))
+
+    button = page.get_by_role("button", name="Edit")
+    for close in ("Escape", "Close"):
+        button.click()
+        paper = page.get_by_role("dialog", name="Edit")
+        expect(paper.get_by_role("textbox", name="First")).to_be_focused()
+        paper.get_by_role("textbox", name="Second").focus()
+        if close == "Escape":
+            page.keyboard.press(close)
+        else:
+            paper.get_by_role("button", name="close").click()
+        expect(paper).to_have_count(0)
+        expect(button).to_be_focused()
+
+
+@pytest.mark.parametrize("interaction", ["click", "keydown", None])
+def test_dialog_late_field_focus(page, interaction):
+    """Only move focus to a late field if the user hasn't interacted yet."""
+    page.clock.install()
+    dialog = Dialog("Loading", title="Edit")
+    serve_component(page, dialog)
+    dialog.open = True
+    paper = page.get_by_role("dialog", name="Edit")
+    expect(paper).to_be_focused()
+    if interaction == "click":
+        page.get_by_text("Loading").click()
+    elif interaction == "keydown":
+        page.keyboard.press("ArrowDown")
+    else:
+        page.clock.run_for(1100)
+
+    dialog.append(TextInput(label="Name"))
+    field = paper.get_by_role("textbox", name="Name")
+    expect(field).to_be_visible()
+    page.clock.run_for(2100)
+    expect(paper if interaction else field).to_be_focused()
+
+
+def test_dialog_skips_ace_input(page):
+    """Ace's internal textarea isn't a form field."""
+    content = HTML('<textarea class="ace_text-input"></textarea><textarea aria-label="Notes"></textarea>')
+    serve_component(page, Dialog(content, open=True))
+    expect(page.get_by_role("textbox", name="Notes")).to_be_focused()
+
+
+def test_dialog_initial_focus_on_action(page):
+    cancel = Button(label="Cancel", css_classes=["cancel"])
+    dialog = Dialog(TextInput(), actions=[cancel], label="Rename", initial_focus="cancel", open=True)
+    serve_component(page, dialog)
+
+    paper = page.get_by_role("dialog", name="Rename")
+    expect(paper.get_by_role("button", name="Cancel")).to_be_focused()
+
+
+def test_dialog_initial_focus_paper(page):
+    dialog = Dialog(TextInput(), initial_focus="paper", open=True)
+    serve_component(page, dialog)
+
+    expect(page.get_by_role("textbox")).to_be_visible()
+    expect(page.get_by_role("dialog")).to_be_focused()
+    page.keyboard.press("Escape")
+    wait_until(lambda: not dialog.open, page)
+
+
+def test_dialog_change_primary_action(page):
+    dialog = Dialog(TextInput(), open=True)
+    serve_component(page, dialog)
+
+    field = page.get_by_role("textbox")
+    expect(field).to_be_focused()
+    save = Button(label="Save")
+    dialog.primary_action = save
+    expect(page.get_by_role("button", name="Save")).to_be_visible()
+    field.press("Enter")
+    wait_until(lambda: save.clicks == 1, page)
+    dialog.primary_action = None
+    expect(page.locator(".MuiDialogActions-root")).to_have_count(0)
+
+
+def test_dialog_primary_action(page):
+    name = TextInput(label="Name")
+    save = Button(label="Save", disabled=True)
+    cancel = Button(label="Cancel")
+    dialog = Dialog(Column(name, TextAreaInput(label="Notes")), actions=[cancel], primary_action=save, open=True)
+    saved = []
+    save.on_click(lambda _: saved.append(name.value))
+    serve_component(page, dialog)
+
+    field = page.get_by_role("textbox", name="Name")
+    button = page.get_by_role("button", name="Save")
+    expect(button).to_be_disabled()
+    field.press("Enter")
+    save.param.update(disabled=False, visible=False)
+    expect(button).to_be_hidden()
+    field.press("Enter")
+    save.visible = True
+    expect(button).to_be_visible()
+    expect(button).to_be_enabled()
+    notes = page.get_by_role("textbox", name="Notes")
+    notes.press("Enter")
+    expect(notes).to_have_value("\n")
+    field.focus()
+    field.evaluate("""el => el.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', isComposing: true, bubbles: true, composed: true
+    }))""")
+    field.fill("New name")
+    field.press("Enter")
+    wait_until(lambda: bool(saved), page)
+    assert saved == ["New name"]
+    assert cancel.clicks == 0
+
+
+def test_dialog_enter_selects_autocomplete_option(page):
+    city = AutocompleteInput(label="City", options=["London", "Paris"])
+    save = Button(label="Save")
+    serve_component(page, Dialog(city, primary_action=save, open=True))
+
+    field = page.get_by_role("combobox")
+    # With the menu closed, the combobox doesn't prevent the Enter event.
+    field.press("Enter")
+    field.fill("Lon")
+    expect(page.get_by_role("option", name="London")).to_be_visible()
+    field.press("Enter")
+    wait_until(lambda: city.value == "London", page)
+    expect(field).to_have_value("London")
+    assert save.clicks == 0
+
+
+def test_dialog_enter_only_activates_innermost_action(page):
+    confirm = Button(label="Confirm", disabled=True)
+    inner = Dialog(TextInput(label="Name"), title="Rename", primary_action=confirm)
+    opener = Button(label="Rename", on_click=lambda _: inner.param.update(open=True))
+    save = Button(label="Save")
+    outer = Dialog(opener, inner, title="Edit", primary_action=save, open=True)
+    serve_component(page, outer)
+
+    page.get_by_role("button", name="Rename").click()
+    field = page.get_by_role("dialog", name="Rename").get_by_role("textbox")
+    field.press("Enter")
+    confirm.disabled = False
+    expect(page.get_by_role("button", name="Confirm")).to_be_enabled()
+    field.press("Enter")
+    wait_until(lambda: confirm.clicks == 1, page)
+    assert save.clicks == 0
+
 
 def test_dialog_actions_footer(page):
     cancel = Button(label="Cancel", variant="text")

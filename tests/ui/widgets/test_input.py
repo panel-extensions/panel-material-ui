@@ -119,23 +119,55 @@ def test_text_input_typing(page):
     wait_until(lambda: widget.value == 'Hello World Again', page)
 
 @pytest.mark.from_panel
-def test_textinput_enter_pressed(page):
-    text_input = TextInput()
-    clicks = [0]
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput])
+def test_textinput_enter_pressed(page, widget_type):
+    widget = widget_type(value='old')
+    submitted = []
 
     def on_enter(event):
-        clicks[0] += 1
+        submitted.append((widget.value, widget.value_input))
 
-    text_input.param.watch(on_enter, "enter_pressed")
-    serve_component(page, text_input)
+    widget.param.watch(on_enter, 'enter_pressed')
+    serve_component(page, widget)
 
-    # Find the input field and type into it
-    input_area = page.locator('input').nth(0)
-    input_area.click()
-    input_area.press('Enter')
-    wait_until(lambda: clicks[0] == 1)
-    input_area.press("Enter")
-    wait_until(lambda: clicks[0] == 2)
+    field = page.locator('input')
+    field.fill('new')
+    field.press('Enter')
+    wait_until(lambda: len(submitted) == 1, page)
+    assert submitted == [('new', 'new')]
+
+    field.press('Enter')
+    wait_until(lambda: len(submitted) == 2, page)
+    assert submitted[1] == ('new', 'new')
+
+
+@pytest.mark.parametrize('widget_type,submit_key', [
+    (TextInput, 'Enter'), (TextAreaInput, 'Shift+Enter')
+])
+def test_textinput_enter_during_composition(page, widget_type, submit_key):
+    """Confirming an IME candidate must not commit the draft or submit the field."""
+    widget = widget_type()
+    submitted = []
+    widget.param.watch(lambda event: submitted.append(widget.value), 'enter_pressed')
+    serve_component(page, widget)
+
+    field = page.get_by_role('textbox')
+    field.fill('draft')
+    field.dispatch_event('compositionstart')
+    field.press(submit_key)
+    field.dispatch_event('compositionend')
+    key = {'key': 'Enter', 'shiftKey': submit_key == 'Shift+Enter'}
+    field.dispatch_event('keydown', {**key, 'isComposing': True})
+    field.dispatch_event('keydown', {**key, 'keyCode': 229})
+
+    field.fill('final')
+    wait_until(lambda: widget.value_input == 'final', page)
+    assert widget.value == ''
+    assert submitted == []
+
+    field.press(submit_key)
+    wait_until(lambda: submitted == ['final'], page)
+
 
 def test_textinput_max_length(page):
     widget = TextInput(max_length=2)

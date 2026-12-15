@@ -164,6 +164,11 @@ class Page(MaterialComponent, ResourceComponent):
 
     main = Children(doc="Items rendered in the main area.")
 
+    main_sidebar = Children(doc="""
+        Items beside the main area, below the header. Unlike the page sidebar,
+        this column belongs to the current section. It stays interactive while
+        ``pending='main'`` and is hidden with the content for ``'section'``.""")
+
     main_width = param.ClassSelector(default=None, class_=(int, str, dict), doc="""
         Maximum width of the main content area. When set, the main content is
         clamped to this width and centered to improve readability. Accepts a
@@ -182,6 +187,23 @@ class Page(MaterialComponent, ResourceComponent):
         Logo to render in the header. Can be a string, a pathlib.Path, or a dictionary with
         breakpoints as keys, e.g. {'sm': 'logo_mobile.png', 'md': 'logo.png'} or themes as keys, e.g.
         {'dark': 'logo_dark.png', 'light': 'logo.png'}.""")
+
+    pending: t.Literal["main", "section"] | None = param.Selector(
+        default=None, objects=["main", "section"], allow_None=True, doc="""
+        Show navigation progress in place of the main content ('main') or
+        both the main content and main_sidebar ('section'). Set to None to
+        reveal the content. While pending, the header busy indicator is
+        suppressed. The whole-page loading overlay is independent.""")  # type: ignore[assignment]
+
+    pending_delay = param.Integer(default=300, bounds=(0, None), doc="""
+        Milliseconds from the start of navigation until the spinner appears.""")
+
+    pending_slow = Children(doc="""
+        Items to show instead of the loading label after pending_slow_delay,
+        for example a message and a Retry button with an app-defined callback.""")
+
+    pending_slow_delay = param.Integer(default=15000, bounds=(0, None), doc="""
+        Milliseconds from the start of navigation until pending_slow appears.""")
 
     rail = Children(doc="""
         Items rendered in a navigation rail, a narrow column docked to the
@@ -249,6 +271,8 @@ class Page(MaterialComponent, ResourceComponent):
         "contextbar": None,
         "sidebar": None,
         "main": None,
+        "main_sidebar": None,
+        "pending_slow": None,
         "rail": None,
     }
 
