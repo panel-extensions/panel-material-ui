@@ -96,26 +96,31 @@ def test_textinput_enter_pressed(page, widget_type):
     assert submitted[1] == ('new', 'new')
 
 
-def test_textinput_enter_during_composition(page):
-    widget = TextInput()
+@pytest.mark.parametrize('widget_type,submit_key', [
+    (TextInput, 'Enter'), (TextAreaInput, 'Shift+Enter')
+])
+def test_textinput_enter_during_composition(page, widget_type, submit_key):
+    """Confirming an IME candidate must not commit the draft or submit the field."""
+    widget = widget_type()
     submitted = []
     widget.param.watch(lambda event: submitted.append(widget.value), 'enter_pressed')
     serve_component(page, widget)
 
-    field = page.locator('input')
+    field = page.get_by_role('textbox')
     field.fill('draft')
     field.dispatch_event('compositionstart')
-    field.press('Enter')
+    field.press(submit_key)
     field.dispatch_event('compositionend')
-    field.dispatch_event('keydown', {'key': 'Enter', 'isComposing': True})
-    field.dispatch_event('keydown', {'key': 'Enter', 'keyCode': 229})
+    key = {'key': 'Enter', 'shiftKey': submit_key == 'Shift+Enter'}
+    field.dispatch_event('keydown', {**key, 'isComposing': True})
+    field.dispatch_event('keydown', {**key, 'keyCode': 229})
 
     field.fill('final')
     wait_until(lambda: widget.value_input == 'final', page)
     assert widget.value == ''
     assert submitted == []
 
-    field.press('Enter')
+    field.press(submit_key)
     wait_until(lambda: submitted == ['final'], page)
 
 
