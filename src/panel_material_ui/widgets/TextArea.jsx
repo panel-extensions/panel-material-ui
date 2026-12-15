@@ -7,6 +7,7 @@ export function render({model, el}) {
   const [autogrow] = model.useState("auto_grow")
   const [color] = model.useState("color")
   const [disabled] = model.useState("disabled")
+  const [enter_key_hint] = model.useState("enter_key_hint")
   const [error_state] = model.useState("error_state")
   const [helper_text] = model.useState("helper_text")
   const [max_length] = model.useState("max_length")
@@ -64,7 +65,7 @@ export function render({model, el}) {
       error={error_state}
       fullWidth
       helperText={helper_text ? render_icon_text(helper_text) : undefined}
-      slotProps={{inputLabel, htmlInput: {maxLength: max_length}}}
+      slotProps={{inputLabel, htmlInput: {maxLength: max_length, enterKeyHint: enter_key_hint ?? undefined}}}
       inputRef={ref}
       label={model.description ? <>{render_icon_text(label)}{render_description({model, el})}</> : render_icon_text(label)}
       multiline

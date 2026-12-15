@@ -9,6 +9,10 @@ import Popper from "@mui/material/Popper"
 import Typography from "@mui/material/Typography"
 import {render_icon_text} from "./utils"
 
+export function asMenuItem(item) {
+  return typeof item === "string" ? {label: item} : item
+}
+
 export function MenuItemLabel({label, hint}) {
   return (
     <>

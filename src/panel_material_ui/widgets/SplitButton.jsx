@@ -3,8 +3,9 @@ import ButtonGroup from "@mui/material/ButtonGroup"
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown"
 import ClickAwayListener from "@mui/material/ClickAwayListener"
 import Divider from "@mui/material/Divider"
+import ListItemIcon from "@mui/material/ListItemIcon"
 import MenuItem from "@mui/material/MenuItem"
-import {CustomMenu} from "./menu"
+import {CustomMenu, MenuItemLabel, asMenuItem} from "./menu"
 import {render_icon, render_icon_text, useAria} from "./utils"
 
 const SPLIT_PRIMARY_BUTTON_SX = {
@@ -25,7 +26,8 @@ export function render(props, ref) {
   const [disabled] = model.useState("disabled")
   const [icon] = model.useState("icon")
   const [icon_size] = model.useState("icon_size")
-  const [items] = model.useState("items")
+  const [raw_items] = model.useState("items")
+  const items = React.useMemo(() => raw_items.map(asMenuItem), [raw_items])
   const [label] = model.useState("label")
   const [loading] = model.useState("loading")
   const [mode] = model.useState("mode")
@@ -42,6 +44,7 @@ export function render(props, ref) {
   const anchorEl = React.useRef(null)
   const menuId = React.useId()
   const aria = useAria(model)
+  const hasIcons = items.some(item => item?.icon && item.label !== "---")
 
   const btnRef = React.useRef(null)
   React.useEffect(() => {
@@ -132,10 +135,15 @@ export function render(props, ref) {
               href={option.href}
               selected={mode === "select" && index === selectedIndex}
               onClick={(event) => handleMenuItemClick(event, index)}
+              sx={option.color ? theme => ({color: theme.palette[option.color]?.main ?? option.color}) : undefined}
               target={option.target}
             >
-              {option.icon && render_icon(option.icon, null, null, option.icon_size, null, {pr: "1.5em"})}
-              {render_icon_text(option.label)}
+              {hasIcons && (
+                <ListItemIcon sx={{color: "inherit"}}>
+                  {option.icon && render_icon(option.icon, null, "small", option.icon_size)}
+                </ListItemIcon>
+              )}
+              <MenuItemLabel label={option.label} hint={option.hint} />
             </MenuItem>
           )
           if (option.tooltip) {

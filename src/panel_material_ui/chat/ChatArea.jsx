@@ -221,6 +221,7 @@ export function render({model, view}) {
   const [disabled] = model.useState("disabled")
   const [disabled_enter] = model.useState("disabled_enter")
   const [enable_upload] = model.useState("enable_upload")
+  const [enter_key_hint] = model.useState("enter_key_hint")
   const [enter_sends] = model.useState("enter_sends")
   const [error_state] = model.useState("error_state")
   const [loading, setLoading] = model.useState("loading")
@@ -751,6 +752,7 @@ export function render({model, view}) {
                 apply_flex(view.get_child_view(model.footer_objects[index]), "row")
                 return object
               }),
+              enterKeyHint: enter_key_hint ?? undefined,
               maxRows: max_rows,
               onKeyDown: navigateHistory,
               placeholder: placeholder_text,

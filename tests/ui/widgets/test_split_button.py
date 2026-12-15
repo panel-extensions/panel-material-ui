@@ -171,3 +171,27 @@ def test_split_button_update_item_with_href(page):
 
     expect(page.locator('.MuiMenuItem-root').nth(1)).to_have_attribute('href', '/option2')
     expect(page.locator('.MuiMenuItem-root').nth(1)).to_have_attribute('target', '_blank')
+
+
+def test_split_button_aligned_rows_and_colored_item(page):
+    items = [
+        {'label': 'Save', 'icon': 'save', 'hint': 'Ctrl+S'},
+        'Save as',
+        None,
+        {'label': 'Discard', 'icon': 'delete', 'color': 'danger'},
+    ]
+    widget = SplitButton(items=items, label='Save')
+    serve_component(page, widget)
+    page.locator('.MuiButtonBase-root').nth(1).click()
+
+    rows = page.get_by_role('menuitem')
+    expect(rows).to_have_count(3)
+    expect(rows.nth(1)).to_have_text('Save as')
+    expect(page.get_by_text('Ctrl+S', exact=True)).to_be_visible()
+    expect(page.locator('.MuiMenu-paper')).to_have_css('transform', 'none')
+    labels = [rows.nth(i).locator('.MuiListItemText-root').bounding_box()['x'] for i in range(3)]
+    assert labels[0] == labels[1] == labels[2]
+    error = 'rgb(211, 47, 47)'
+    expect(rows.nth(2)).to_have_css('color', error)
+    expect(rows.nth(2).locator('.material-icons')).to_have_css('color', error)
+    expect(rows.nth(0).locator('.material-icons')).not_to_have_css('color', error)
