@@ -6,7 +6,46 @@ from ..base import COLORS, ColorType, ThemedTransform
 from .base import MaterialWidget
 
 
-class CircularProgress(MaterialWidget):
+class _ValueVariant(MaterialWidget):
+    """
+    Keeps the `variant` in sync with the `value` unless the user
+    explicitly chose one of the `_explicit_variants`.
+    """
+
+    _explicit_variants: t.ClassVar[tuple[str, ...]] = ()
+
+    __abstract = True
+
+    def __init__(self, **params):
+        self._syncing_variant = False
+        self._variant_explicit = params.get("variant") in self._explicit_variants
+        super().__init__(**params)
+        if self._derive_on_init(params):
+            self._sync_variant()
+        self.param.watch(self._sync_variant, "value")
+        self.param.watch(self._variant_changed, "variant")
+
+    def _derive_on_init(self, params) -> bool:
+        return True
+
+    def _derived_variant(self) -> str:
+        raise NotImplementedError
+
+    def _variant_changed(self, event):
+        if not self._syncing_variant:
+            self._variant_explicit = event.new in self._explicit_variants
+
+    def _sync_variant(self, *_):
+        if self._variant_explicit:
+            return
+        self._syncing_variant = True
+        try:
+            self.variant = self._derived_variant()
+        finally:
+            self._syncing_variant = False
+
+
+class CircularProgress(_ValueVariant):
     """
     The `CircularProgress` provides a visual representation as a spinner of the loading status.
 
@@ -15,6 +54,10 @@ class CircularProgress(MaterialWidget):
     - https://panel-material-ui.holoviz.org/reference/indicators/CircularProgress.html
     - https://panel.holoviz.org/reference/indicators/CircularProgress.html
     - https://mui.com/material-ui/react-progress/#circular
+
+    A boolean `value` spins (`True`) or idles (`False`) in the
+    indeterminate variant, a number shows determinate progress, unless
+    `variant` is set explicitly.
 
     :Example:
 
@@ -47,8 +90,16 @@ class CircularProgress(MaterialWidget):
     _esm_base = "CircularProgress.jsx"
     _esm_transforms = [ThemedTransform]
 
+    _explicit_variants = ("determinate", "indeterminate")
 
-class LinearProgress(MaterialWidget):
+    def _derive_on_init(self, params) -> bool:
+        return "value" in params
+
+    def _derived_variant(self) -> str:
+        return "indeterminate" if isinstance(self.value, bool) else "determinate"
+
+
+class LinearProgress(_ValueVariant):
     """
     The `LinearProgress` widget displays the progress towards some target
     based on the current `value` and the `max` value.
@@ -58,6 +109,12 @@ class LinearProgress(MaterialWidget):
     - https://panel-material-ui.holoviz.org/reference/indicators/Progress.html
     - https://panel.holoviz.org/reference/indicators/LinearProgress.html
     - https://mui.com/material-ui/react-progress/#linear
+
+    :Example:
+
+    A `value` of `None` or -1 shows the indeterminate variant and any
+    other value the determinate variant, unless `variant` is set
+    explicitly to "indeterminate", "buffer" or "query".
 
     :Example:
 
@@ -72,8 +129,8 @@ class LinearProgress(MaterialWidget):
 
     max = param.Number(default=100, bounds=(0, None), inclusive_bounds=(False, True), doc="Maximum progress value.")
 
-    value = param.Number(default=-1, bounds=(-1, None), doc="""
-        The value of the progress bar.""")
+    value = param.Number(default=-1, bounds=(-1, None), allow_None=True, doc="""
+        The value of the progress bar; None or -1 make it indeterminate.""")
 
     value_buffer = param.Number(default=-1, bounds=(-1, None), doc="""
         The buffer of the progress bar (if variant="buffer").""")
@@ -85,10 +142,10 @@ class LinearProgress(MaterialWidget):
     _esm_base = "LinearProgress.jsx"
     _esm_transforms = [ThemedTransform]
 
-    @param.depends("value", watch=True, on_init=True)
-    def _update_value(self, *_, **__):
-        if self.value == -1 and self.variant == "determinate":
-            self.variant = "indeterminate"
+    _explicit_variants = ("indeterminate", "buffer", "query")
+
+    def _derived_variant(self) -> str:
+        return "indeterminate" if self.value is None or self.value < 0 else "determinate"
 
 
 Progress = LinearProgress
