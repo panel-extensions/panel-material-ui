@@ -2399,11 +2399,10 @@ export const TYPING_IDLE_MS = 300
  * value_input are deferred while the user is typing or composing with an IME,
  * so stale echoes cannot overwrite newer keystrokes or break a composition.
  *
- * @returns {{draft: string, commit: Function, inputProps: Object}} the text to
- * render, a callback that commits the draft to value, and the event handlers
- * to spread onto the MUI TextField.
+ * @returns {{draft: string, inputProps: Object}} the text to render and the
+ * event handlers to spread onto the MUI TextField.
  */
-export function useDraftInput(model) {
+export function useDraftInput(model, {multiline = false} = {}) {
   const [value_input, setValueInput] = model.useState("value_input")
   const [, setValue] = model.useState("value")
   const [draft, setDraft] = React.useState(value_input ?? "")
@@ -2460,8 +2459,22 @@ export function useDraftInput(model) {
     },
     onCompositionStart: () => { composingRef.current = true },
     onFocus: () => { focusedRef.current = true },
+    onKeyDown: (event) => {
+      if (event.key !== "Enter" || (multiline && !event.shiftKey)) {
+        return
+      }
+      // Safari can end composition before the confirming keydown (keyCode 229).
+      if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+        return
+      }
+      if (multiline) {
+        event.preventDefault()
+      }
+      commit()
+      model.send_event("enter", event)
+    },
   }
-  return {draft, commit, inputProps}
+  return {draft, inputProps}
 }
 
 /**
