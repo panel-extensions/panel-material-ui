@@ -5,6 +5,7 @@ import {render_icon_text, render_icon_text_as_string, denseSx, useDraftInput, us
 export function render({model, el, view}) {
   const [color] = model.useState("color")
   const [disabled] = model.useState("disabled")
+  const [enter_key_hint] = model.useState("enter_key_hint")
   const [error_state] = model.useState("error_state")
   const [helper_text] = model.useState("helper_text")
   const [label] = model.useState("label")
@@ -31,7 +32,7 @@ export function render({model, el, view}) {
       helperText={helper_text ? render_icon_text(helper_text) : undefined}
       inputRef={ref}
       fullWidth
-      slotProps={{inputLabel, htmlInput: {maxLength: max_length}}}
+      slotProps={{inputLabel, htmlInput: {maxLength: max_length, enterKeyHint: enter_key_hint ?? undefined}}}
       label={model.description ? <>{render_icon_text(label)}{render_description({model, el, view})}</> : render_icon_text(label)}
       multiline={model.esm_constants.multiline}
       placeholder={render_icon_text_as_string(placeholder)}

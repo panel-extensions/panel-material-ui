@@ -306,6 +306,76 @@ function ActionMenu({items, label, onAction, ctx}) {
   )
 }
 
+/**
+ * MUI's free-solo Autocomplete only turns typed text into a tag on an Enter
+ * with its own keyCode. Phone keyboards may send Enter as keyCode 229 while
+ * the typed word is still an open composition, or as an insertLineBreak
+ * beforeinput, and many users leave the field without pressing Enter at all,
+ * so those also commit the text. A keyCode 229 Enter outside a composition is
+ * Safari confirming an IME candidate and is left alone.
+ */
+function TagsInput({value, options, disabled, size, placeholder, onChange}) {
+  const [typed, setTyped] = React.useState("")
+  const inputRef = React.useRef(null)
+  const commit = (text) => {
+    const tag = text.trim()
+    setTyped("")
+    if (tag && !value.includes(tag)) {
+      onChange([...value, tag])
+    }
+  }
+  const commitRef = React.useRef(commit)
+  commitRef.current = commit
+
+  React.useEffect(() => {
+    const input = inputRef.current
+    if (!input) { return }
+    const onBeforeInput = (event) => {
+      if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") {
+        event.preventDefault()
+        commitRef.current(input.value)
+      }
+    }
+    input.addEventListener("beforeinput", onBeforeInput)
+    return () => input.removeEventListener("beforeinput", onBeforeInput)
+  }, [])
+
+  return (
+    <Autocomplete
+      multiple
+      freeSolo
+      size={size}
+      disableClearable
+      options={options}
+      value={value}
+      disabled={disabled}
+      inputValue={typed}
+      onInputChange={(_event, next) => setTyped(next)}
+      onChange={(_event, next) => onChange(next)}
+      renderValue={(tags, getItemProps) => tags.map((tag, index) => {
+        const {key, ...props} = getItemProps({index})
+        return <Chip key={key} label={tag} size={size} {...props} sx={size === "small" ? {height: 22, fontSize: "0.75rem"} : {}}/>
+      })}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          inputRef={inputRef}
+          variant="standard"
+          placeholder={placeholder}
+          onBlur={(event) => commit(event.target.value)}
+          onKeyDown={(event) => {
+            const native = event.nativeEvent
+            if (event.key === "Enter" && native.keyCode === 229 && native.isComposing) {
+              event.preventDefault()
+              commit(event.target.value)
+            }
+          }}
+        />
+      )}
+    />
+  )
+}
+
 function Cell({column, value, row, emit, local, setLocal, ctx}) {
   const {cls, text, size, slots} = ctx
   const kind = column.kind || "text"
@@ -404,25 +474,16 @@ function Cell({column, value, row, emit, local, setLocal, ctx}) {
     return (
       <Box sx={{minWidth: 0, width: "100%"}} onClick={(event) => event.stopPropagation()}>
         {asList(spec.fixed).length ? <Box sx={{mb: 0.5}}><Chips items={spec.fixed} ctx={ctx}/></Box> : null}
-        <Autocomplete
-          multiple
-          freeSolo
-          size={size}
-          disableClearable
-          options={asList(spec.options)}
+        <TagsInput
           value={chosen}
+          options={asList(spec.options)}
           disabled={Boolean(spec.disabled)}
-          onChange={(_event, next) => {
+          size={size}
+          placeholder={chosen.length ? "" : (spec.placeholder || text.tags_placeholder)}
+          onChange={(next) => {
             setLocal({...local, [id]: next})
             emit({type: "edit", row: rowId, key: column.key, value: next})
           }}
-          renderValue={(tags, getItemProps) => tags.map((tag, index) => {
-            const {key, ...props} = getItemProps({index})
-            return <Chip key={key} label={tag} size={size} {...props} sx={size === "small" ? {height: 22, fontSize: "0.75rem"} : {}}/>
-          })}
-          renderInput={(params) => (
-            <TextField {...params} variant="standard" placeholder={chosen.length ? "" : (spec.placeholder || text.tags_placeholder)}/>
-          )}
         />
       </Box>
     )

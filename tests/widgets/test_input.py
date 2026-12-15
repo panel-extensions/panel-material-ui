@@ -6,7 +6,20 @@ import pytest
 from panel import config
 
 from panel_material_ui.chat import ChatAreaInput
-from panel_material_ui.widgets import ArrayInput, DatePicker, DatetimeInput, DatetimeRangeInput, FloatInput, IntInput, StaticText, Switch, TimePicker
+from panel_material_ui.widgets import (
+    ArrayInput,
+    DatePicker,
+    DatetimeInput,
+    DatetimeRangeInput,
+    FloatInput,
+    IntInput,
+    PasswordInput,
+    StaticText,
+    Switch,
+    TextAreaInput,
+    TextInput,
+    TimePicker,
+)
 
 
 def test_input_always_notched(document, comm):
@@ -15,6 +28,17 @@ def test_input_always_notched(document, comm):
     assert not model.data.always_notched
     widget.always_notched = True
     assert model.data.always_notched
+
+
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput, IntInput, FloatInput])
+def test_input_enter_key_hint(widget_type, document, comm):
+    widget = widget_type()
+    model = widget.get_root(document, comm=comm)
+    assert model.data.enter_key_hint is None
+    widget.enter_key_hint = 'search'
+    assert model.data.enter_key_hint == 'search'
+    with pytest.raises(ValueError):
+        widget.enter_key_hint = 'submit'
 
 
 @pytest.mark.from_panel

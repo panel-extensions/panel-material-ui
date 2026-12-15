@@ -411,3 +411,56 @@ def test_rows_that_are_gone_drop_out_of_the_selection(page):
 
     expect(page.locator(".pmui-table-row")).to_have_count(3)
     wait_until(lambda: table.selection == ["r0"], page)
+
+
+TAG_COLUMNS = [
+    {"key": "name", "label": "Name"},
+    {"key": "tags", "label": "Tags", "width": "2fr", "kind": "tags"},
+]
+
+
+def _serve_tags(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    table = Table([{"id": "r0", "name": "Plant", "tags": {"value": [], "options": ["solar"]}}],
+                  columns=TAG_COLUMNS, label_key="id")
+    edits = []
+    table.on_edit(lambda row, key, value: edits.append(value))
+    serve_component(page, pmui.Page(main=[table]))
+    field = page.locator(".pmui-table-row .pmui-cell-tags input")
+    expect(field).to_be_visible()
+    return field, edits
+
+
+def test_a_typed_tag_is_added_when_the_field_loses_focus(page):
+    field, edits = _serve_tags(page)
+
+    field.fill("wind ")
+    field.blur()
+    wait_until(lambda: edits == [["wind"]], page)
+    expect(page.locator(".pmui-cell-tags .MuiChip-root")).to_have_text(["wind"])
+    expect(field).to_have_value("")
+
+    field.fill("wind")
+    field.blur()
+    field.focus()
+    field.blur()
+    page.wait_for_timeout(300)
+    assert edits == [["wind"]]
+    expect(field).to_have_value("")
+
+
+def test_an_ime_enter_adds_the_typed_tag_once(page):
+    field, edits = _serve_tags(page)
+
+    field.click()
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.imeSetComposition", {"text": "hydro", "selectionStart": 5, "selectionEnd": 5})
+    cdp.send("Input.dispatchKeyEvent", {
+        "type": "rawKeyDown", "windowsVirtualKeyCode": 229, "key": "Enter", "code": "Enter",
+    })
+    wait_until(lambda: edits == [["hydro"]], page)
+    expect(page.locator(".pmui-cell-tags .MuiChip-root")).to_have_text(["hydro"])
+    field.blur()
+    page.wait_for_timeout(300)
+    assert edits == [["hydro"]]
+    expect(page.locator(".pmui-cell-tags .MuiChip-root")).to_have_count(1)

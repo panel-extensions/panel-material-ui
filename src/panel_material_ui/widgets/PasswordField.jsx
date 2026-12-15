@@ -9,6 +9,7 @@ import {render_icon_text, useDraftInput, useInputLabel} from "./utils"
 export function render({model, el, view}) {
   const [color] = model.useState("color")
   const [disabled] = model.useState("disabled")
+  const [enter_key_hint] = model.useState("enter_key_hint")
   const [error_state] = model.useState("error_state")
   const [helper_text] = model.useState("helper_text")
   const [label] = model.useState("label")
@@ -42,7 +43,7 @@ export function render({model, el, view}) {
       size={size}
       slotProps={{
         inputLabel,
-        htmlInput: {maxLength: max_length},
+        htmlInput: {maxLength: max_length, enterKeyHint: enter_key_hint ?? undefined},
         input: {
           endAdornment: (
             <InputAdornment position="end">

@@ -1,3 +1,4 @@
+import re
 import time
 from datetime import datetime
 
@@ -410,3 +411,14 @@ def test_float_input_typed_exponent(page, typed, expected):
     input_area.fill(typed)
     input_area.press('Enter')
     wait_until(lambda: widget.value == expected, page)
+
+
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput, IntInput, FloatInput])
+def test_input_enter_key_hint(page, widget_type):
+    widget = widget_type(enter_key_hint='send')
+    serve_component(page, widget)
+
+    field = page.locator('input:not([type=hidden]), textarea:not([aria-hidden=true])')
+    expect(field).to_have_attribute('enterkeyhint', 'send')
+    widget.enter_key_hint = None
+    expect(field).not_to_have_attribute('enterkeyhint', re.compile('.*'))

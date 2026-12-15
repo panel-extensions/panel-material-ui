@@ -1161,6 +1161,13 @@ class Tree(TreeLikeBase):
         return props
 
 
+def _alias_item_colors(params):
+    for item in params.get('items', []):
+        if isinstance(item, dict) and 'color' in item:
+            item['color'] = COLOR_ALIASES.get(item['color'], item['color'])
+    return params
+
+
 class MenuButton(_CompactButtonMixin, MenuBase, _ButtonBase):
     """
     The `MenuButton` component is a button component that allows selecting from a list of items.
@@ -1206,11 +1213,7 @@ class MenuButton(_CompactButtonMixin, MenuBase, _ButtonBase):
     _item_keys = ['label', 'icon', 'color', 'hint', 'href', 'target', 'icon_size', 'tooltip']
 
     def _process_param_change(self, params):
-        params = super()._process_param_change(params)
-        for item in params.get('items', []):
-            if isinstance(item, dict) and 'color' in item:
-                item['color'] = COLOR_ALIASES.get(item['color'], item['color'])
-        return params
+        return _alias_item_colors(super()._process_param_change(params))
 
 
 class SplitButton(MenuBase, _ButtonBase):
@@ -1225,6 +1228,8 @@ class SplitButton(MenuBase, _ButtonBase):
     Each menu item can be a string or a dictionary with the following keys:
       - **`label`** (`str`, required): The text displayed for the menu item.
       - **`icon`** (`str`, optional): An icon to display next to the label.
+      - **`color`** (`str`, optional): Palette color such as `'error'`, or a CSS color, for the label and icon.
+      - **`hint`** (`str`, optional): Shortcut text on the right, e.g. `'Ctrl+S'`. Does not bind a key.
       - **`href`** (`str`, optional): A URL to open when the menu item is clicked.
       - **`target`** (`str`, optional): Where to open the linked URL (e.g., `_blank`).
       - **`tooltip`** (`str`, optional): Tooltip text shown on hover.
@@ -1257,7 +1262,10 @@ class SplitButton(MenuBase, _ButtonBase):
         "button_type": None,
         "button_style": None
     }
-    _item_keys = ['label', 'icon', 'href', 'target', 'icon_size', 'tooltip']
+    _item_keys = ['label', 'icon', 'color', 'hint', 'href', 'target', 'icon_size', 'tooltip']
+
+    def _process_param_change(self, params):
+        return _alias_item_colors(super()._process_param_change(params))
 
     @staticmethod
     def _is_divider(item):

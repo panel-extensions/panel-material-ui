@@ -9,6 +9,7 @@ import {render_description} from "./description"
 export function render({model, el, view}) {
   const [color] = model.useState("color")
   const [disabled] = model.useState("disabled")
+  const [enter_key_hint] = model.useState("enter_key_hint")
   const [error_state] = model.useState("error_state")
   const [format] = model.useState("format")
   const [helper_text] = model.useState("helper_text")
@@ -175,6 +176,7 @@ export function render({model, el, view}) {
       variant={variant}
       slotProps={{
         inputLabel,
+        htmlInput: {enterKeyHint: enter_key_hint ?? undefined},
         input: {
           inputMode: "decimal",
           sx: {padding: 0},

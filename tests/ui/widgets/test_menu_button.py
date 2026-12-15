@@ -396,3 +396,24 @@ def test_menubutton_aria_params(page):
     serve_component(page, widget)
 
     expect(page.get_by_role('button', name='More actions')).to_have_count(1)
+
+
+def test_menu_button_icon_takes_the_row_color_from_css(page):
+    danger = '.MuiMenu-list .MuiMenuItem-root:last-of-type { color: rgb(211, 47, 47); }'
+    widget = MenuButton(label='Actions', items=[
+        {'label': 'Rename', 'icon': 'edit'},
+        {'label': 'Move'},
+        {'label': 'Delete', 'icon': 'delete'},
+    ], stylesheets=[danger])
+    serve_component(page, widget)
+    page.get_by_role('button', name='Actions').click()
+
+    rows = page.get_by_role('menuitem')
+    expect(rows).to_have_count(3)
+    expect(rows.nth(2)).to_have_css('color', 'rgb(211, 47, 47)')
+    expect(rows.nth(2).locator('.material-icons')).to_have_css('color', 'rgb(211, 47, 47)')
+    text = rows.nth(0).evaluate('el => getComputedStyle(el).color')
+    expect(rows.nth(0).locator('.material-icons')).to_have_css('color', text)
+    expect(page.locator('.MuiMenu-paper')).to_have_css('transform', 'none')
+    labels = [rows.nth(i).locator('.MuiListItemText-root').bounding_box()['x'] for i in range(3)]
+    assert labels[0] == labels[1] == labels[2]

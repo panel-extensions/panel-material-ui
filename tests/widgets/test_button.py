@@ -127,9 +127,10 @@ def test_button_badge_params_sync(widget_type, document, comm):
 
 
 @pytest.mark.parametrize(('color', 'expected'), [('error', 'error'), ('danger', 'error'), ('#cc0000', '#cc0000')])
-def test_menu_button_item_presentation(color, expected, document, comm):
+@pytest.mark.parametrize('widget_type', [MenuButton, SplitButton])
+def test_menu_button_item_presentation(widget_type, color, expected, document, comm):
     item = {'label': 'Delete', 'color': color, 'hint': 'Del', 'id': 42}
-    widget = MenuButton(items=[item])
+    widget = widget_type(items=[item])
     model = widget.get_root(document, comm=comm)
     assert model.data.items == [{'label': 'Delete', 'color': expected, 'hint': 'Del'}]
     assert item['color'] == color

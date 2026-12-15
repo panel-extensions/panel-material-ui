@@ -55,7 +55,20 @@ class MaterialInputWidget(_NotchedLabelMixin, MaterialWidget):
     __abstract = True
 
 
-class _TextInputBase(MaterialInputWidget):
+class _EnterKeyHintMixin(param.Parameterized):
+
+    enter_key_hint = param.Selector(
+        default=None,
+        objects=[None, "enter", "done", "go", "next", "previous", "search", "send"],
+        doc="""
+        Label or icon of the Enter key on on-screen keyboards (the HTML
+        `enterkeyhint` attribute). None leaves the choice to the browser.""",
+    )
+
+    __abstract = True
+
+
+class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
 
     max_length = param.Integer(
         default=5000,
@@ -649,7 +662,7 @@ class _FloatInputBase(_NumericInputBase):
     __abstract = True
 
 
-class _SpinnerBase(_NumericInputBase):
+class _SpinnerBase(_EnterKeyHintMixin, _NumericInputBase):
 
     page_step_multiplier = param.Integer(default=10, bounds=(0, None), doc="""
         Defines the multiplication factor applied to step when the page up

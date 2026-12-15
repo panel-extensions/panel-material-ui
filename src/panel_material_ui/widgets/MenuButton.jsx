@@ -88,7 +88,7 @@ export function render(props, ref) {
               target={item.href ? (item.target ?? "_blank") : null}
             >
               {hasIcons && (
-                <ListItemIcon sx={item.color ? {color: "inherit"} : undefined}>
+                <ListItemIcon sx={{color: "inherit"}}>
                   {item.icon && render_icon(item.icon, null, "small", item.icon_size)}
                 </ListItemIcon>
               )}
