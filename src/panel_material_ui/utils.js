@@ -2568,8 +2568,11 @@ export function useDraftInput(model, {multiline = false} = {}) {
       if (event.key !== "Enter" || (multiline && !event.shiftKey)) {
         return
       }
-      // Safari can end composition before the confirming keydown (keyCode 229).
-      if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+      // An Enter the IME consumes (confirming a candidate) arrives as keyCode 229,
+      // in Safari even after compositionend. Phone keyboards keep the word being
+      // typed open as a composition, so an Enter with its own keyCode during one
+      // is a real Enter, as in MUI's Autocomplete.
+      if (event.keyCode === 229) {
         return
       }
       if (multiline) {
