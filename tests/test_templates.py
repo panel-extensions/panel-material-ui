@@ -251,8 +251,9 @@ def test_page_pending_scope_and_slots(document, comm):
     assert model.data.pending_slow == [retry._models[model.id][0]]
 
     with page.param.update(pending="main"):
+        with page.param.update(loading=True):
+            assert model.data.pending == "main"
         assert model.data.pending == "main"
-        assert not model.data.loading
         page.pending = "section"
         assert model.data.pending == "section"
     assert model.data.pending is None

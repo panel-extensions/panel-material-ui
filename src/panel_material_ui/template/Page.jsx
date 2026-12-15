@@ -182,6 +182,13 @@ const Main = styled("main", {shouldForwardProp: (prop) => !["open", "variant", "
   }
 )
 
+function applyPendingFlex(child) {
+  apply_flex(child, "column")
+  if (child && child.box_sizing().width_policy !== "max") {
+    child.parent_style.append(":host", {align_self: "center"})
+  }
+}
+
 function PendingContent({header, scope, delay, slowDelay, children}) {
   const overlay = React.useRef(null)
   const [waiting, setWaiting] = React.useState(false)
@@ -217,10 +224,12 @@ function PendingContent({header, scope, delay, slowDelay, children}) {
           "& .MuiLinearProgress-bar": {animation: "none", left: 0, right: 0},
         },
       }} />
-      <Box role="status" sx={{display: "flex", flex: 1, overflow: "auto"}}>
-        <Box sx={{display: "flex", flexDirection: "column", alignItems: "center", m: "auto", gap: 2}}>
+      <Box sx={{display: "flex", flex: 1, overflow: "auto"}}>
+        <Box sx={{display: "flex", flexDirection: "column", alignItems: "center", width: "100%", m: "auto", gap: 2}}>
           {waiting && <CircularProgress aria-hidden="true" size={32} variant={reduced ? "determinate" : "indeterminate"} value={75} />}
-          {slow && children.length ? children : waiting && <Typography variant="body2">Loading…</Typography>}
+          {slow && children.length ? children : (
+            <Typography role="status" variant="body2">{waiting && "Loading…"}</Typography>
+          )}
         </Box>
       </Box>
     </Box>
@@ -243,11 +252,9 @@ export function render({model, view}) {
   const [dark_theme, setDarkTheme] = model.useState("dark_theme")
   const [leave_confirmation] = model.useState("leave_confirmation")
   const [logo] = model.useState("logo")
-  const [pendingScope] = model.useState("pending")
+  const [pending, setPending] = React.useState(model.pending)
   const [pendingDelay] = model.useState("pending_delay")
   const [slowDelay] = model.useState("pending_slow_delay")
-  const [localScope, setLocalScope] = React.useState(null)
-  const pending = localScope ?? pendingScope
   const appBar = React.useRef(null)
   const [open, setOpen] = model.useState("sidebar_open")
   const [rail_open, setRailOpen] = model.useState("rail_open")
@@ -307,18 +314,23 @@ export function render({model, view}) {
     setMounted(true)
   }, [])
 
-  // A router in a child can cover the content before a server round trip.
+  // A browser override lasts until the router cancels it or Python changes pending.
   React.useEffect(() => {
     if (!root) { return }
+    const syncPending = () => setPending(model.pending)
     const onPending = (event) => {
+      if (![null, "main", "section"].includes(event.detail)) { return }
       event.stopPropagation()
-      if ([null, "main", "section"].includes(event.detail)) {
-        setLocalScope(event.detail)
-      }
+      setPending(event.detail ?? model.pending)
     }
+    syncPending()
+    model.on("pending", syncPending)
     root.addEventListener("pmui-pending", onPending)
-    return () => root.removeEventListener("pmui-pending", onPending)
-  }, [root])
+    return () => {
+      model.off("pending", syncPending)
+      root.removeEventListener("pmui-pending", onPending)
+    }
+  }, [root, model])
 
   const prevTitle = React.useRef(title)
   React.useEffect(() => {
@@ -526,6 +538,9 @@ export function render({model, view}) {
       })
       main.map((object, index) => {
         apply_flex(view.get_child_view(model.main[index]), "column")
+      })
+      pendingSlow.map((object, index) => {
+        applyPendingFlex(view.get_child_view(model.pending_slow[index]))
       })
     }
     model.on("lifecycle:update_layout", handler)
@@ -980,8 +995,11 @@ export function render({model, view}) {
             </Box>
           </Box>
           {pending && (
-            <PendingContent key={pending} header={appBar} scope={pending} delay={pendingDelay} slowDelay={slowDelay}>
-              {pendingSlow}
+            <PendingContent header={appBar} scope={pending} delay={pendingDelay} slowDelay={slowDelay}>
+              {pendingSlow.map((object, index) => {
+                applyPendingFlex(view.get_child_view(model.pending_slow[index]))
+                return object
+              })}
             </PendingContent>
           )}
         </Box>

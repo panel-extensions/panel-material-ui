@@ -192,7 +192,8 @@ class Page(MaterialComponent, ResourceComponent):
         default=None, objects=["main", "section"], allow_None=True, doc="""
         Show navigation progress in place of the main content ('main') or
         both the main content and main_sidebar ('section'). Set to None to
-        reveal the content. Independent of loading and session busy state.""")  # type: ignore[assignment]
+        reveal the content. While pending, the header busy indicator is
+        suppressed. The whole-page loading overlay is independent.""")  # type: ignore[assignment]
 
     pending_delay = param.Integer(default=300, bounds=(0, None), doc="""
         Milliseconds from the start of navigation until the spinner appears.""")

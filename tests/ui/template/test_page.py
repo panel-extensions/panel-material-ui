@@ -347,7 +347,7 @@ def test_page_site_and_title_link_separately(page):
 def test_page_pending_swap(page):
     """Keep the section controls mounted and usable until the app leaves the section."""
     nav = Button(label="Tables", width=180, margin=0)
-    retry = Button(label="Retry")
+    retry = Button(label="Retry", sizing_mode="stretch_width", margin=0)
     pg = Page(
         main_sidebar=[nav], main=[Button(label="Outgoing")], pending_slow=[retry],
         rail=[Button(label="Home")], header_color="paper", main_width=450,
@@ -370,17 +370,20 @@ def test_page_pending_swap(page):
     assert bar.bounding_box()["x"] == pytest.approx(sidebar["x"] + sidebar["width"], abs=0.5)
     expect(page.get_by_text("Loading…")).to_be_hidden()
     page.clock.fast_forward(11000)
-    expect(page.get_by_text("Loading…")).to_be_visible()
+    expect(page.get_by_role("status")).to_have_text("Loading…")
     expect(page.get_by_text("Retry")).to_be_hidden()
     page.clock.fast_forward(20000)
     retry_button = page.get_by_role("button", name="Retry")
     expect(retry_button).to_be_visible()
+    assert retry_button.bounding_box()["width"] == pytest.approx(bar.bounding_box()["width"], abs=0.5)
+    expect(page.get_by_role("status")).to_have_count(0)
     page.keyboard.press("Tab")
     expect(retry_button).to_be_focused()
     page.keyboard.press("Enter")
     wait_until(lambda: retry.clicks == 1, page)
     pg.pending = "section"
     expect(tables).to_be_hidden()
+    expect(retry_button).to_be_focused()
     expect(page.get_by_role("button", name="Home")).to_be_visible()
     assert bar.bounding_box()["x"] == pytest.approx(page.locator("main").bounding_box()["x"], abs=0.5)
     pg.main = [Button(label="Incoming")]
@@ -404,7 +407,11 @@ def test_page_pending_browser_event(page):
     serve_component(page, pn.Column(pg, Page(main=[Button(label="Other")]), sizing_mode="stretch_width"))
     trigger = page.get_by_role("button", name="Navigate")
 
+    page.evaluate("document.addEventListener('pmui-pending', e => window.unhandled = e.detail)")
+    _dispatch_pending(trigger, "Main")
+    assert page.evaluate("window.unhandled") == "Main"
     _dispatch_pending(trigger, "main")
+    assert page.evaluate("window.unhandled") == "Main"
     expect(page.get_by_text("Current")).to_be_hidden()
     expect(page.get_by_text("Other")).to_be_visible()
     expect(page.get_by_text("Loading…")).to_be_visible()
@@ -414,6 +421,19 @@ def test_page_pending_browser_event(page):
     _dispatch_pending(trigger, None)
     expect(page.get_by_text("Current")).to_be_visible()
     expect(page.get_by_text("Loading…")).to_be_hidden()
+
+
+def test_page_pending_python_takes_over(page):
+    """Python can finish a navigation even if the browser never sends a reset."""
+    pg = Page(main=[Button(label="Current")])
+    serve_component(page, pg)
+    current = page.get_by_text("Current")
+    expect(current).to_be_visible()
+    _dispatch_pending(current, "main")
+    expect(current).to_be_hidden()
+    pg.pending = "main"
+    pg.pending = None
+    expect(current).to_be_visible()
 
 
 def test_page_pending_local_scope_takes_precedence(page):
@@ -456,35 +476,23 @@ def test_page_linear_progress_hidden_when_idle(page):
 
 
 def test_page_linear_progress_visible_when_busy(page):
-    """Test that linear progress bar is visible (opacity: 1) when busy."""
-    pg = Page(busy_indicator='linear')
-
-    def trigger_busy(event):
-        # Page.busy follows the global state.busy
-        state._add_busy_event('test')
-        state.add_periodic_callback(
-            lambda: state._remove_busy_event('test'), period=2000, count=1
-        )
-
-    button = Button(label='Trigger Busy', on_click=trigger_busy)
-    pg.main.append(button)
-
+    """Navigation progress replaces the header indicator while the session stays busy."""
+    pg = Page(busy_indicator="linear")
     serve_component(page, pg)
-
-    # Find the progress bar
-    progress = page.locator(".MuiLinearProgress-root")
-
-    # Initially should be hidden
+    progress = page.locator(".header .MuiLinearProgress-root")
     expect(progress).to_have_css("opacity", "0")
 
-    # Click button to trigger busy state
-    page.locator('.MuiButton-root').click()
-
-    # Wait a bit for the busy state to activate (1 second debounce)
-    page.wait_for_timeout(1100)
-
-    # Progress bar should now be visible
-    expect(progress).to_have_css("opacity", "1")
+    state._add_busy_event("test")
+    try:
+        expect(progress).to_have_css("opacity", "1")
+        pg.pending = "main"
+        expect(page.get_by_role("progressbar", name="Loading content")).to_be_visible()
+        expect(progress).to_have_css("opacity", "0")
+        assert pg.busy
+        pg.pending = None
+        expect(progress).to_have_css("opacity", "1")
+    finally:
+        state._remove_busy_event("test")
 
 
 def test_page_served_uses_fixed_header(page):
