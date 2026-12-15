@@ -46,7 +46,7 @@ export function render({model, el}) {
           size={size}
           sx={progressSx}
           thickness={thickness}
-          value={idle ? 100 : (typeof value === "boolean") ? 0 : value}
+          value={idle ? 100 : Number(value)}
           variant={idle ? "determinate" : variant}
         />
         {with_label && variant == "determinate" && (

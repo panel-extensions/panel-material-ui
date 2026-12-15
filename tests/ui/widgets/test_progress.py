@@ -3,8 +3,9 @@ import pytest
 pytest.importorskip("playwright")
 
 from panel.tests.util import serve_component, wait_until
-from panel_material_ui.widgets import LinearProgress
 from playwright.sync_api import expect
+
+from panel_material_ui.widgets import LinearProgress
 
 pytestmark = pytest.mark.ui
 

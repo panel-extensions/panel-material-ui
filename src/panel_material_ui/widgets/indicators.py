@@ -1,6 +1,8 @@
 import typing as t
 
 import param
+from panel.util.parameters import get_params_to_inherit
+from typing_extensions import Self
 
 from ..base import COLORS, ColorType, ThemedTransform
 from .base import MaterialWidget
@@ -9,7 +11,8 @@ from .base import MaterialWidget
 class _ValueVariant(MaterialWidget):
     """
     Keeps the `variant` in sync with the `value` unless the user
-    explicitly chose one of the `_explicit_variants`.
+    explicitly chose one of the `_explicit_variants` or bound `variant`
+    to a reference.
     """
 
     _explicit_variants: t.ClassVar[tuple[str, ...]] = ()
@@ -18,12 +21,17 @@ class _ValueVariant(MaterialWidget):
 
     def __init__(self, **params):
         self._syncing_variant = False
-        self._variant_explicit = params.get("variant") in self._explicit_variants
         super().__init__(**params)
+        self._variant_explicit = self._variant_bound or (
+            "variant" in params and self.variant in self._explicit_variants
+        )
         if self._derive_on_init(params):
             self._sync_variant()
-        self.param.watch(self._sync_variant, "value")
-        self.param.watch(self._variant_changed, "variant")
+        self.param.watch(self._value_or_variant_changed, ["value", "variant"], onlychanged=False)
+
+    @property
+    def _variant_bound(self) -> bool:
+        return "variant" in self._param__private.refs
 
     def _derive_on_init(self, params) -> bool:
         return True
@@ -31,18 +39,32 @@ class _ValueVariant(MaterialWidget):
     def _derived_variant(self) -> str:
         raise NotImplementedError
 
-    def _variant_changed(self, event):
-        if not self._syncing_variant:
-            self._variant_explicit = event.new in self._explicit_variants
+    def _value_or_variant_changed(self, *events):
+        if self._syncing_variant:
+            return
+        for event in events:
+            if event.name == "variant":
+                self._variant_explicit = self._variant_bound or event.new in self._explicit_variants
+        if any(event.name == "value" for event in events):
+            self._sync_variant()
 
-    def _sync_variant(self, *_):
-        if self._variant_explicit:
+    def _sync_variant(self):
+        if self._variant_explicit or self._variant_bound:
             return
         self._syncing_variant = True
         try:
             self.variant = self._derived_variant()
         finally:
             self._syncing_variant = False
+
+    def clone(self, **params) -> Self:
+        inherited = get_params_to_inherit(self)
+        inherited.pop("variant", None)
+        if self._variant_bound:
+            inherited["variant"] = self._param__private.refs["variant"]
+        elif self._variant_explicit:
+            inherited["variant"] = self.variant
+        return type(self)(**dict(inherited, **params))
 
 
 class CircularProgress(_ValueVariant):
@@ -110,8 +132,6 @@ class LinearProgress(_ValueVariant):
     - https://panel.holoviz.org/reference/indicators/LinearProgress.html
     - https://mui.com/material-ui/react-progress/#linear
 
-    :Example:
-
     A `value` of `None` or -1 shows the indeterminate variant and any
     other value the determinate variant, unless `variant` is set
     explicitly to "indeterminate", "buffer" or "query".
@@ -145,7 +165,7 @@ class LinearProgress(_ValueVariant):
     _explicit_variants = ("indeterminate", "buffer", "query")
 
     def _derived_variant(self) -> str:
-        return "indeterminate" if self.value is None or self.value < 0 else "determinate"
+        return "indeterminate" if self.value is None or self.value == -1 else "determinate"
 
 
 Progress = LinearProgress

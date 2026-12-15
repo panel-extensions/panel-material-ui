@@ -80,3 +80,78 @@ def test_circular_progress_explicit_variant_is_kept(variant):
     assert progress.variant == variant
     progress.value = 10
     assert progress.variant == variant
+
+
+@pytest.mark.parametrize("widget", [LinearProgress, CircularProgress])
+@pytest.mark.parametrize("order", ["value_first", "variant_first"])
+def test_explicit_variant_in_batch_is_kept(widget, order):
+    progress = widget(value=10)
+    variant = "buffer" if widget is LinearProgress else "indeterminate"
+    updates = [("value", 20), ("variant", variant)]
+    if order == "variant_first":
+        updates.reverse()
+    progress.param.update(dict(updates))
+    assert progress.variant == variant
+
+
+@pytest.mark.parametrize("widget", [LinearProgress, CircularProgress])
+def test_assigning_current_variant_pins_it(widget):
+    progress = widget()
+    progress.variant = "indeterminate"
+    progress.value = 50
+    assert progress.variant == "indeterminate"
+
+
+@pytest.mark.parametrize("widget", [LinearProgress, CircularProgress])
+def test_variant_bound_to_widget_follows_widget(widget):
+    options = ["buffer", "query"] if widget is LinearProgress else ["indeterminate", "determinate"]
+    select = pn.widgets.Select(options=options)
+    progress = widget(value=20, variant=select.param.value)
+    assert progress.variant == options[0]
+    select.value = options[1]
+    assert progress.variant == options[1]
+    progress.value = 30
+    assert progress.variant == options[1]
+    select.value = options[0]
+    assert progress.variant == options[0]
+
+
+@pytest.mark.parametrize("old, new, variant", [
+    (1, True, "indeterminate"), (True, 1, "determinate"),
+    (0, False, "indeterminate"), (False, 0, "determinate"),
+])
+def test_circular_progress_bool_and_number_switch_variant(document, comm, old, new, variant):
+    progress = CircularProgress(value=old)
+    model = progress.get_root(document, comm=comm)
+    progress.value = new
+    assert progress.variant == variant
+    assert model.data.variant == variant
+    assert model.data.value == new
+
+
+def test_circular_progress_default_to_zero_is_determinate():
+    progress = CircularProgress()
+    progress.value = 0
+    assert progress.variant == "determinate"
+
+
+def test_linear_progress_fraction_below_zero_is_determinate():
+    progress = LinearProgress(value=10)
+    progress.value = -0.5
+    assert progress.variant == "determinate"
+    assert LinearProgress(value=-0.5).variant == "determinate"
+
+
+def test_clone_keeps_explicit_variant():
+    progress = CircularProgress(value=60, variant="indeterminate")
+    assert progress.clone().variant == "indeterminate"
+    assert progress.clone(variant="determinate").variant == "determinate"
+
+
+def test_clone_keeps_derived_variant_automatic():
+    clone = LinearProgress().clone()
+    clone.value = 50
+    assert clone.variant == "determinate"
+    clone = LinearProgress(value=20).clone()
+    clone.value = -1
+    assert clone.variant == "indeterminate"
