@@ -154,11 +154,10 @@ def test_textinput_enter_during_composition(page, widget_type, submit_key):
     field = page.get_by_role('textbox')
     field.fill('draft')
     field.dispatch_event('compositionstart')
-    field.press(submit_key)
+    field.dispatch_event('keydown', {'key': 'Enter', 'shiftKey': submit_key == 'Shift+Enter', 'isComposing': True, 'keyCode': 229})
     field.dispatch_event('compositionend')
-    key = {'key': 'Enter', 'shiftKey': submit_key == 'Shift+Enter'}
-    field.dispatch_event('keydown', {**key, 'isComposing': True})
-    field.dispatch_event('keydown', {**key, 'keyCode': 229})
+    # Safari sends the confirming keydown after compositionend.
+    field.dispatch_event('keydown', {'key': 'Enter', 'shiftKey': submit_key == 'Shift+Enter', 'keyCode': 229})
 
     field.fill('final')
     wait_until(lambda: widget.value_input == 'final', page)
@@ -167,6 +166,27 @@ def test_textinput_enter_during_composition(page, widget_type, submit_key):
 
     field.press(submit_key)
     wait_until(lambda: submitted == ['final'], page)
+
+
+@pytest.mark.parametrize('widget_type,modifiers', [
+    (TextInput, 0), (TextAreaInput, 8)
+])
+def test_textinput_enter_with_an_open_composition_submits(page, widget_type, modifiers):
+    """Phone keyboards keep the typed word open as a composition; their Enter submits it."""
+    widget = widget_type()
+    submitted = []
+    widget.param.watch(lambda event: submitted.append(widget.value), 'enter_pressed')
+    serve_component(page, widget)
+
+    page.get_by_role('textbox').click()
+    cdp = page.context.new_cdp_session(page)
+    cdp.send('Input.imeSetComposition', {'text': 'word', 'selectionStart': 4, 'selectionEnd': 4})
+    key = {'key': 'Enter', 'code': 'Enter', 'modifiers': modifiers}
+    cdp.send('Input.dispatchKeyEvent', {'type': 'rawKeyDown', 'windowsVirtualKeyCode': 229, **key})
+    page.wait_for_timeout(300)
+    assert submitted == []
+    cdp.send('Input.dispatchKeyEvent', {'type': 'rawKeyDown', 'windowsVirtualKeyCode': 13, **key})
+    wait_until(lambda: submitted == ['word'], page)
 
 
 def test_textinput_max_length(page):
