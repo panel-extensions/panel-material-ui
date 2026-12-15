@@ -344,6 +344,95 @@ def test_page_site_and_title_link_separately(page):
     expect(title).to_have_attribute("href", "/home")
 
 
+def test_page_pending_swap(page):
+    """Keep the section controls mounted and usable until the app leaves the section."""
+    nav = Button(label="Tables", width=180, margin=0)
+    retry = Button(label="Retry")
+    pg = Page(
+        main_sidebar=[nav], main=[Button(label="Outgoing")], pending_slow=[retry],
+        rail=[Button(label="Home")], header_color="paper", main_width=450,
+        pending_delay=10000, pending_slow_delay=30000,
+    )
+    page.clock.install()
+    serve_component(page, pg)
+    outgoing = page.get_by_text("Outgoing")
+    tables = page.get_by_role("button", name="Tables")
+    expect(outgoing).to_be_visible()
+    tables.focus()
+    pg.pending = "main"
+    bar = page.get_by_role("progressbar", name="Loading content")
+    expect(bar).to_be_visible()
+    expect(outgoing).to_be_hidden()
+    expect(tables).to_be_focused()
+    header = page.locator(".header").bounding_box()
+    sidebar = page.locator(".main-sidebar").bounding_box()
+    assert bar.bounding_box()["y"] == pytest.approx(header["y"] + header["height"], abs=0.5)
+    assert bar.bounding_box()["x"] == pytest.approx(sidebar["x"] + sidebar["width"], abs=0.5)
+    expect(page.get_by_text("Loading…")).to_be_hidden()
+    page.clock.fast_forward(11000)
+    expect(page.get_by_text("Loading…")).to_be_visible()
+    expect(page.get_by_text("Retry")).to_be_hidden()
+    page.clock.fast_forward(20000)
+    retry_button = page.get_by_role("button", name="Retry")
+    expect(retry_button).to_be_visible()
+    page.keyboard.press("Tab")
+    expect(retry_button).to_be_focused()
+    page.keyboard.press("Enter")
+    wait_until(lambda: retry.clicks == 1, page)
+    pg.pending = "section"
+    expect(tables).to_be_hidden()
+    expect(page.get_by_role("button", name="Home")).to_be_visible()
+    assert bar.bounding_box()["x"] == pytest.approx(page.locator("main").bounding_box()["x"], abs=0.5)
+    pg.main = [Button(label="Incoming")]
+    pg.pending = None
+    expect(page.get_by_text("Incoming")).to_be_visible()
+    expect(tables).to_be_visible()
+    expect(bar).to_be_hidden()
+    expect(page.get_by_text("Retry")).to_be_hidden()
+
+
+def _dispatch_pending(trigger, scope):
+    trigger.evaluate("""(el, scope) => el.dispatchEvent(new CustomEvent('pmui-pending', {
+        bubbles: true, composed: true, detail: scope
+    }))""", scope)
+
+
+def test_page_pending_browser_event(page):
+    """An app can start and cancel progress locally, including from inside a shadow root."""
+    page.emulate_media(reduced_motion="reduce")
+    pg = Page(header=[Button(label="Navigate")], main=[Button(label="Current")], pending_delay=0)
+    serve_component(page, pn.Column(pg, Page(main=[Button(label="Other")]), sizing_mode="stretch_width"))
+    trigger = page.get_by_role("button", name="Navigate")
+
+    _dispatch_pending(trigger, "main")
+    expect(page.get_by_text("Current")).to_be_hidden()
+    expect(page.get_by_text("Other")).to_be_visible()
+    expect(page.get_by_text("Loading…")).to_be_visible()
+    expect(page.locator(".main-pending .MuiCircularProgress-root")).to_have_css("animation-name", "none")
+    expect(page.locator(".main-pending .MuiLinearProgress-bar").first).to_have_css("animation-name", "none")
+    assert pg.pending is None
+    _dispatch_pending(trigger, None)
+    expect(page.get_by_text("Current")).to_be_visible()
+    expect(page.get_by_text("Loading…")).to_be_hidden()
+
+
+def test_page_pending_local_scope_takes_precedence(page):
+    """A new click can hide the section before the server acknowledges the previous load."""
+    pg = Page(main_sidebar=[Button(label="Tables")], main=[Button(label="Orders")], pending="main")
+    serve_component(page, pg)
+    tables = page.get_by_text("Tables")
+    expect(tables).to_be_visible()
+    expect(page.get_by_text("Orders")).to_be_hidden()
+    region = page.locator(".main-scroll")
+    _dispatch_pending(region, "section")
+    expect(tables).to_be_hidden()
+    _dispatch_pending(region, None)
+    expect(tables).to_be_visible()
+    expect(page.get_by_text("Orders")).to_be_hidden()
+    pg.pending = None
+    expect(page.get_by_text("Orders")).to_be_visible()
+
+
 def test_page_linear_progress_hidden_when_idle(page):
     """Test that linear progress bar is hidden (opacity: 0) when not busy."""
     pg = Page(

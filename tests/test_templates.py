@@ -238,6 +238,32 @@ def test_page_header_color_rejects_unknown_value():
         pmui.Page(header_color="secondary")
 
 
+def test_page_pending_scope_and_slots(document, comm):
+    """A scoped swap is independent of the whole-page loading overlay."""
+    nav = pmui.Button(label="Tables")
+    retry = pmui.Button(label="Retry")
+    page = pmui.Page(main_sidebar=[nav], pending_slow=[retry])
+    model = page.get_root(document, comm=comm)
+    assert model.data.pending is None
+    assert model.data.pending_delay == 300
+    assert model.data.pending_slow_delay == 15000
+    assert model.data.main_sidebar == [nav._models[model.id][0]]
+    assert model.data.pending_slow == [retry._models[model.id][0]]
+
+    with page.param.update(pending="main"):
+        assert model.data.pending == "main"
+        assert not model.data.loading
+        page.pending = "section"
+        assert model.data.pending == "section"
+    assert model.data.pending is None
+
+
+@pytest.mark.parametrize("delay", ["pending_delay", "pending_slow_delay"])
+def test_page_pending_rejects_negative_delay(delay):
+    with pytest.raises(ValueError, match=delay):
+        pmui.Page(**{delay: -1})
+
+
 def test_page_rail_children_synced(document, comm):
     nav = pmui.MenuList(items=[{"label": "Home", "icon": "home"}])
     page = pmui.Page(rail=[nav], rail_width=96, header_color="paper")
