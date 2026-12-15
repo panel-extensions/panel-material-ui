@@ -2038,6 +2038,109 @@ export function use_hold_height(view) {
   }, [])
 }
 
+const FOCUSABLE = [
+  "a[href]", "button", "input", "select", "textarea", "summary", "[contenteditable]:not([contenteditable=false])", "[tabindex]",
+].map((selector) => `${selector}:not([tabindex="-1"]):not([disabled])`).join(",")
+
+export function deepActiveElement() {
+  let active = document.activeElement
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement
+  }
+  return active
+}
+
+// Panel components render inside their own shadow roots, so a plain
+// querySelectorAll on the paper would miss their inputs and buttons.
+export function* deepFocusable(root) {
+  for (const el of root.querySelectorAll("*")) {
+    if (el.matches(FOCUSABLE) && el.getClientRects().length && getComputedStyle(el).visibility === "visible") {
+      yield el
+    }
+    if (el.shadowRoot) { yield* deepFocusable(el.shadowRoot) }
+  }
+}
+
+export function deepContains(container, node) {
+  while (node) {
+    if (node === container) { return true }
+    node = node.parentNode || node.host
+  }
+  return false
+}
+
+export function isTextField(el) {
+  return el instanceof HTMLInputElement && !el.readOnly &&
+    ["text", "search", "email", "password", "tel", "url", "number"].includes(el.type)
+}
+
+function initialTarget(el, target, paper) {
+  if (target === "auto") {
+    return isTextField(el) || el.matches("textarea:not([readonly]):not(.ace_text-input)")
+  }
+  for (let node = el; node && node !== paper; node = node.parentNode || node.host) {
+    if (node.classList?.contains(target)) { return true }
+  }
+  return false
+}
+
+// MUI sees the opener's shadow host as relatedTarget. Capture the actual
+// control before the focus trap moves focus, and restore it on close.
+export function useModalFocus(open, initialFocus) {
+  const paperRef = React.useRef(null)
+  React.useLayoutEffect(() => {
+    if (!open) { return }
+    const opener = deepActiveElement()
+    let frame, retry
+    let delay = 16
+    const stop = () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(retry)
+      window.removeEventListener("keydown", stop, true)
+      window.removeEventListener("pointerdown", stop, true)
+    }
+    const focus = () => {
+      const paper = paperRef.current
+      const active = deepActiveElement()
+      if (paper && active !== opener && active !== document.body && active !== paper && !active?.contains(paper)) {
+        stop()
+        return
+      }
+      if (paper) {
+        for (const el of deepFocusable(paper)) {
+          if (initialTarget(el, initialFocus, paper)) {
+            stop()
+            el.focus()
+            return
+          }
+        }
+      }
+      // Panel mounts child views asynchronously. Back off for about two seconds.
+      if (delay <= 1024) {
+        retry = setTimeout(focus, delay)
+        delay *= 2
+      } else {
+        stop()
+      }
+    }
+    if (initialFocus !== "paper") {
+      // A click on text or padding can leave focus on the paper.
+      window.addEventListener("keydown", stop, true)
+      window.addEventListener("pointerdown", stop, true)
+      frame = requestAnimationFrame(focus)
+    }
+    return () => {
+      stop()
+      const paper = paperRef.current
+      const active = deepActiveElement()
+      if (opener?.isConnected && (active == null || active === document.body || deepContains(paper, active) || active.contains(paper))) {
+        opener.focus({preventScroll: true})
+      }
+    }
+  }, [open])
+  return paperRef
+}
+
 // Panel renders a child model listed more than once a single time, so the
 // rendered children may not line up with the list of child models.
 export function child_model(models, child, index) {

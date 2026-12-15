@@ -11,6 +11,35 @@ from panel_material_ui.widgets import AutocompleteInput, Button, RadioBoxGroup, 
 pytestmark = pytest.mark.ui
 
 
+@pytest.mark.parametrize("inline", [False, True])
+def test_temporary_drawer_focus_and_label(page, inline):
+    fields = Column(TextInput(label="Name"), TextInput(label="Email", css_classes=["email"]))
+    drawer = Drawer(fields, inline=inline, anchor="bottom", label="Contact")
+    opener = Button(label="Edit", on_click=lambda _: drawer.param.update(open=True))
+    serve_component(page, Column(opener, drawer, width=500, height=400))
+
+    button = page.get_by_role("button", name="Edit")
+    for target, name in (("auto", "Name"), ("email", "Email")):
+        drawer.initial_focus = target
+        button.click()
+        paper = page.get_by_role("dialog", name="Contact")
+        expect(paper.get_by_role("textbox", name=name)).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(paper).to_have_count(0)
+        expect(button).to_be_focused()
+
+
+def test_persistent_drawer_does_not_take_focus(page):
+    drawer = Drawer(TextInput(), variant="persistent", label="Filters")
+    opener = Button(label="Show", on_click=lambda _: drawer.param.update(open=True))
+    serve_component(page, Column(opener, drawer))
+
+    button = page.get_by_role("button", name="Show")
+    button.click()
+    expect(page.get_by_role("region", name="Filters").get_by_role("textbox")).to_be_visible()
+    expect(button).to_be_focused()
+
+
 def test_drawer_basic(page):
     content = Column("Drawer Content")
     widget = Drawer(objects=[content])

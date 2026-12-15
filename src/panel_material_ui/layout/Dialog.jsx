@@ -5,7 +5,7 @@ import DialogTitle from "@mui/material/DialogTitle"
 import IconButton from "@mui/material/IconButton"
 import CloseIcon from "@mui/icons-material/Close"
 import Box from "@mui/material/Box"
-import {apply_flex, child_model, render_icon_text, overlay_container} from "./utils"
+import {apply_flex, child_model, isTextField, overlay_container, render_icon_text, useModalFocus} from "./utils"
 
 const SMALL_SCREEN = "@media (max-width: 599.95px)"
 
@@ -51,7 +51,10 @@ export function render({model, view}) {
   const [close_on_click] = model.useState("close_on_click")
   const [close_on_escape] = model.useState("close_on_escape")
   const [full_screen] = model.useState("full_screen")
+  const [initialFocus] = model.useState("initial_focus")
+  const [label] = model.useState("label")
   const [open, setOpen] = model.useState("open")
+  const [primaryAction] = model.useState("primary_action")
   const [title] = model.useState("title")
   const [scroll] = model.useState("scroll")
   const [show_close_button] = model.useState("show_close_button")
@@ -61,6 +64,8 @@ export function render({model, view}) {
   const [width_option] = model.useState("width_option")
   const objects = model.get_child("objects")
   const actions = model.get_child("actions")
+  const primary = model.get_child("primary_action")
+  const paperRef = useModalFocus(open, initialFocus)
 
   const [content, setContent] = React.useState(null)
   // Dividers mark the edges of the content only while it scrolls inside the paper.
@@ -68,7 +73,25 @@ export function render({model, view}) {
 
   const fullWidth = sizing_mode === "stretch_width" || sizing_mode === "stretch_both"
   const has_header = Boolean(title) || show_close_button
-  const has_actions = actions.length > 0
+  const has_actions = actions.length > 0 || Boolean(primaryAction)
+  if (primaryAction) { apply_flex(view.get_child_view(primaryAction), "row") }
+
+  const onKeyDown = (event) => {
+    const native = event.nativeEvent
+    if (event.key !== "Enter" || event.defaultPrevented || event.repeat || native.isComposing || native.keyCode === 229) { return }
+    const path = native.composedPath()
+    const field = path[0]
+    if (!isTextField(field) || field.getAttribute("role") === "combobox") { return }
+    // Enter belongs to the innermost dialog, even across a React portal.
+    if (path.find((el) => el.getAttribute?.("role") === "dialog") !== paperRef.current) { return }
+    const host = view.get_child_view(primaryAction)?.el
+    if (!host) { return }
+    const button = (host.shadowRoot ?? host).querySelector("button, a[href]")
+    if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") { return }
+    if (!button.getClientRects().length || getComputedStyle(button).visibility !== "visible") { return }
+    event.preventDefault()
+    button.click()
+  }
 
   const onClose = (event, reason) => {
     if ((reason === "backdropClick" && close_on_click) || (reason === "escapeKeyDown" && close_on_escape)) {
@@ -97,7 +120,8 @@ export function render({model, view}) {
       open={open}
       onClose={onClose}
       scroll={scroll}
-      slotProps={{paper: {sx: paperSx}}}
+      disableRestoreFocus
+      slotProps={{paper: {ref: paperRef, sx: paperSx, ...(!title && {"aria-labelledby": null, "aria-label": label})}}}
       sx={sx}
     >
       {has_header && (
@@ -135,6 +159,7 @@ export function render({model, view}) {
       )}
       <DialogContent
         ref={setContent}
+        onKeyDown={primaryAction ? onKeyDown : undefined}
         sx={{
           display: "flex",
           flexDirection: "column",
@@ -161,6 +186,7 @@ export function render({model, view}) {
             apply_flex(view.get_child_view(child_model(model.actions, action, index)), "row")
             return action
           })}
+          {primaryAction && primary}
         </DialogActions>
       )}
     </Dialog>
