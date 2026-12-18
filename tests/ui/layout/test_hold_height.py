@@ -13,6 +13,7 @@ from panel_material_ui.layout import (
     Container,
     Details,
     FlexBox,
+    FloatPanel,
     Grid,
     Paper,
     Row,
@@ -444,7 +445,7 @@ def test_scrolled_column_keeps_scroll_position_with_delayed_mount(page, size):
 
 
 def test_scrolled_column_hold_cleans_up_on_removal(page):
-    """Removing a held layout while a delayed child swap is pending must clean up without errors."""
+    """Removing a held layout while a delayed child swap is pending must remove the spacer and emit no errors."""
     col = Column(nested("A", n=20), scroll=True, height=300, css_classes=["hold"])
     holder = pn.Column(col)
     swap_btn = Button(label="Swap", on_click=lambda e: setattr(col, "objects", [nested("B", n=20)]))
@@ -455,11 +456,39 @@ def test_scrolled_column_hold_cleans_up_on_removal(page):
     scroller = el.evaluate_handle(SCROLLER)
     scroller.evaluate("(s) => { s.scrollTop = 500 }")
     page.wait_for_function("(s) => s.scrollTop === 500", arg=scroller)
-    el.evaluate(DELAY_CHILD_COMMIT, [20, 4])
+    el.evaluate(DELAY_CHILD_COMMIT, [40, 4])
+
+    spacer_count = """(s) => {
+      const root = s.shadowRoot ?? s
+      return [...root.children].filter((c) =>
+        c.tagName === "DIV" &&
+        c.style.position === "absolute" &&
+        c.style.visibility === "hidden" &&
+        c.style.pointerEvents === "none"
+      ).length
+    }"""
+    assert scroller.evaluate(spacer_count) == 0
 
     page.get_by_role("button", name="Swap").click()
+    page.wait_for_function(f"(s) => ({spacer_count})(s) === 1", arg=scroller, timeout=5000)
     page.get_by_role("button", name="Remove").click()
     expect(page.get_by_text("Removed")).to_be_visible()
+    page.wait_for_function("(s) => !s.isConnected", arg=scroller, timeout=5000)
+    assert scroller.evaluate(spacer_count) == 0
     page.wait_for_timeout(300)
     errors = [m.text for m in msgs if m.type == "error" and "favicon" not in m.text.lower()]
     assert errors == []
+
+
+@pytest.mark.parametrize("status", ["minimized", "closed"])
+def test_unmounted_float_panel_does_not_delay_release(page, status):
+    """A minimized or closed FloatPanel does not mount its body, so shrinking a sibling must release promptly."""
+    floating = FloatPanel(pn.pane.Markdown("Floating body", height=100), status=status)
+    col = Column(floating, pn.pane.Markdown("Tall sibling", height=400), css_classes=["hold"])
+    old, new, samples = swap_and_sample(
+        page, col, lambda: setattr(col, "objects", [floating, pn.pane.Markdown("Short sibling", height=40)]),
+        page.get_by_text("Tall sibling"), page.get_by_text("Short sibling"), rate=1,
+    )
+    assert old >= 400
+    assert new < 100
+    assert pinned_duration(samples) < 1000, samples["frames"]

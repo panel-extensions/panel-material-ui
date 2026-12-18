@@ -7,7 +7,10 @@ import urllib.request
 from datetime import datetime
 
 import numpy as np
+import panel as pn
+import param
 import pytest
+from bokeh.resources import INLINE
 
 pytest.importorskip('playwright')
 
@@ -29,6 +32,7 @@ from panel_material_ui.widgets import (
     NumberInput,
     PasswordInput,
     Select,
+    StaticText,
     TextAreaInput,
     TextInput,
     TimePicker,
@@ -556,3 +560,147 @@ def test_text_input_enter_preserves_newer_draft_and_clears_on_watcher(page):
     page.wait_for_timeout(300)
     expect(field).to_have_value('')
     assert widget.value == ''
+
+
+def test_text_input_threaded_overlapping_enter_and_blur(page, tmp_path):
+    """Overlapping Enter+Enter and Enter+blur under --num-threads 4 must execute in arrival order."""
+    app_file = tmp_path / 'overlap_app.py'
+    app_file.write_text(
+        "import time\n"
+        "import panel_material_ui as pmui\n"
+        "field = pmui.TextInput(value='old')\n"
+        "out = pmui.Typography('Waiting')\n"
+        "seen = []\n"
+        "def update_out():\n"
+        "    out.object = f'seen={seen} | final=({field.value!r}, {field.value_input!r})'\n"
+        "def on_enter(event):\n"
+        "    pair = (field.value, field.value_input)\n"
+        "    if pair[0] in ('first', 'third'):\n"
+        "        time.sleep(0.2)\n"
+        "    seen.append(pair)\n"
+        "    update_out()\n"
+        "field.param.watch(on_enter, 'enter_pressed')\n"
+        "field.param.watch(lambda e: update_out(), 'value')\n"
+        "pmui.Page(main=[field, out]).servable()\n"
+    )
+    port = _free_port()
+    cmd = [
+        sys.executable, '-m', 'panel', 'serve', str(app_file),
+        '--port', str(port), '--address', 'localhost', '--num-threads', '4',
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        url = f'http://localhost:{port}/overlap_app'
+        _wait_server(url, proc)
+        page.goto(url)
+        box = page.locator('input').first
+        box.wait_for(timeout=10000)
+
+        # Submit two Enters back-to-back without waiting for the first callback to finish.
+        box.fill('first')
+        box.press('Enter')
+        box.fill('second')
+        box.press('Enter')
+        expect(page.get_by_text(
+            "seen=[('first', 'first'), ('second', 'second')] | final=('second', 'second')"
+        )).to_be_visible(timeout=10000)
+
+        # Submit a slow Enter followed immediately by typing + Tab blur without waiting.
+        box.fill('third')
+        box.press('Enter')
+        box.fill('fourth')
+        box.press('Tab')
+        expect(page.get_by_text(
+            "seen=[('first', 'first'), ('second', 'second'), ('third', 'third')] | final=('fourth', 'fourth')"
+        )).to_be_visible(timeout=10000)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        if proc.stdout:
+            proc.stdout.close()
+        if proc.stderr:
+            proc.stderr.close()
+
+
+def test_password_input_visibility_button_keyboard_enter(page):
+    """Pressing Enter on PasswordInput's visibility button must toggle visibility without clearing or submitting."""
+    widget = PasswordInput(value='secret')
+    enters = []
+    widget.param.watch(lambda e: enters.append(widget.value), 'enter_pressed')
+    serve_component(page, widget)
+
+    field = page.locator('input').first
+    toggle = page.get_by_role('button', name='display the password')
+    expect(field).to_have_attribute('type', 'password')
+    expect(field).to_have_value('secret')
+
+    field.focus()
+    page.keyboard.press('Tab')
+    expect(toggle).to_be_focused()
+    page.keyboard.press('Enter')
+
+    expect(field).to_have_attribute('type', 'text')
+    expect(field).to_have_value('secret')
+    page.wait_for_timeout(300)
+    assert widget.value == 'secret'
+    assert widget.value_input == 'secret'
+    assert enters == []
+
+
+def test_text_input_enter_value_watcher_clear_and_param_link(page):
+    """A value watcher clearing on Enter must clear the DOM input, and a linked param must keep following source."""
+    class Source(param.Parameterized):
+        text = param.String(default='init')
+
+    source = Source()
+    linked = TextInput(value=source.param.text, label='Linked')
+    cleared = TextInput(value='', label='Cleared')
+
+    def clear_on_value(event):
+        if event.new:
+            cleared.value = ''
+
+    cleared.param.watch(clear_on_value, 'value')
+    serve_component(page, pn.Column(linked, cleared))
+
+    linked_input = page.get_by_label('Linked')
+    cleared_input = page.get_by_label('Cleared')
+
+    linked_input.fill('user_edit')
+    linked_input.press('Enter')
+    wait_until(lambda: linked.value == 'user_edit', page)
+
+    source.text = 'from_source'
+    wait_until(lambda: linked.value == 'from_source', page)
+    expect(linked_input).to_have_value('from_source')
+
+    cleared_input.fill('transient')
+    cleared_input.press('Enter')
+    wait_until(lambda: cleared.value == '' and cleared.value_input == '', page)
+    expect(cleared_input).to_have_value('')
+
+
+def test_text_input_standalone_html_enter_and_tab_jslink(page, tmp_path):
+    """In a saved standalone HTML export, Enter and Tab must update client value and fire jslink."""
+    src = TextInput(value='old', label='Source')
+    dst = StaticText(value='old', label='Target')
+    src.jslink(dst, value='value')
+
+    out = tmp_path / 'standalone_jslink.html'
+    pn.Row(src, dst).save(out, resources=INLINE)
+
+    page.goto(out.as_uri())
+    src_input = page.get_by_label('Source')
+    expect(src_input).to_have_value('old')
+    expect(page.get_by_text('old')).to_be_visible()
+
+    src_input.fill('via_enter')
+    src_input.press('Enter')
+    expect(page.get_by_text('via_enter')).to_be_visible()
+
+    src_input.fill('via_tab')
+    src_input.press('Tab')
+    expect(page.get_by_text('via_tab')).to_be_visible()

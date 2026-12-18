@@ -4,19 +4,23 @@ import html
 import inspect
 import threading
 import typing as t
+from collections import deque
 from collections.abc import Iterable
+from contextlib import nullcontext
 from datetime import date, datetime, timezone
 from datetime import time as dt_time
 from logging import getLogger
-from weakref import WeakKeyDictionary
+from weakref import WeakSet
 
 import numpy as np
 import panel as pn
 import param
 from bokeh.models.formatters import NumeralTickFormatter, TickFormatter
+from panel import reactive as _pn_reactive
+from panel.custom import apply_changes_without_dispatch
+from panel.io.state import set_curdoc, state
 from panel.models.reactive_html import DOMEvent
 from panel.util import (
-    edit_readonly,
     try_datetime64_to_datetime,
     value_as_date,
     value_as_datetime,
@@ -37,8 +41,12 @@ from .button import _ButtonBase
 if t.TYPE_CHECKING:
     from bokeh.document import Document
     from bokeh.events import Event
+    from bokeh.model import Model
+    from pyviz_comms import Comm
 
 logger = getLogger(__name__)
+
+_EVENTS_LOCK = getattr(_pn_reactive, '_EVENTS_LOCK', nullcontext())
 
 
 class MaterialInputWidget(_NotchedLabelMixin, MaterialWidget):
@@ -106,70 +114,149 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
 
     _constants = {"multiline": False, "loading_inset": -6}
 
+    _TRANSIENT_INPUT_ATTRS = ('_op_lock', '_op_queue', '_draining', '_seen_events')
+
     __abstract = True
 
+    def _init_input_state(self) -> None:
+        self._op_lock = threading.Lock()
+        self._op_queue: deque[tuple[str, Document, t.Any]] = deque()
+        self._draining = False
+        self._seen_events: WeakSet[Event] = WeakSet()
+
     def __init__(self, **params):
-        self._input_lock = threading.RLock()
-        self._seq_lock = threading.Lock()
-        self._client_seq = 0
-        self._applied_enter_seq = 0
-        self._applied_value_input_seq = 0
-        self._attr_value_seqs: dict[tuple[str, str], int] = {}
-        self._enter_seqs: WeakKeyDictionary[DOMEvent, int] = WeakKeyDictionary()
-        self._preserve_value_input = False
+        self._init_input_state()
         super().__init__(**params)
+
+    def __getstate__(self):
+        obj_state = super().__getstate__()
+        for attr in self._TRANSIENT_INPUT_ATTRS:
+            obj_state.pop(attr, None)
+        return obj_state
+
+    def __setstate__(self, obj_state):
+        self._init_input_state()
+        super().__setstate__(obj_state)
 
     @param.depends('value', watch=True, on_init=True)
     def _sync_value_input(self):
-        if self._preserve_value_input:
-            return
         with edit_readonly_params(self, 'value_input'):
             self.value_input = self.value
+
+    def _enqueue_change(self, doc: Document, attr: str, new: t.Any) -> None:
+        with self._op_lock:
+            # Coalesce consecutive property changes on the same document, but
+            # never across an intervening event so Enter and blur stay ordered.
+            if self._op_queue and self._op_queue[-1][0] == 'change' and self._op_queue[-1][1] is doc:
+                self._op_queue[-1][2][attr] = new
+            else:
+                self._op_queue.append(('change', doc, {attr: new}))
+
+    def _enqueue_event(self, doc: Document, event: Event) -> None:
+        with self._op_lock:
+            self._seen_events.add(event)
+            self._op_queue.append(('event', doc, event))
+
+    def _drain_ops(self) -> None:
+        with self._op_lock:
+            if self._draining:
+                return
+            self._draining = True
+        try:
+            while True:
+                with self._op_lock:
+                    if not self._op_queue:
+                        self._draining = False
+                        return
+                    kind, doc, payload = self._op_queue.popleft()
+                if kind == 'change':
+                    with set_curdoc(doc):
+                        self._process_events(payload)
+                else:
+                    super()._process_bokeh_event(doc, payload)
+        except BaseException:
+            with self._op_lock:
+                self._draining = False
+                more = bool(self._op_queue)
+            if more and state._thread_pool:
+                state._thread_pool.submit(self._drain_ops)
+            raise
 
     def _server_change(
         self, doc: Document, ref: str, subpath: str | None, attr: str,
         old: t.Any, new: t.Any
     ) -> None:
         full_attr = f'{subpath}.{attr}' if subpath else attr
-        if (
-            full_attr in ('value', 'value_input')
-            and isinstance(new, str)
-            and full_attr not in self._changing.get(ref, [])
-        ):
-            key = (full_attr, new)
-            with self._seq_lock:
-                self._client_seq += 1
-                self._attr_value_seqs.pop(key, None)
-                self._attr_value_seqs[key] = self._client_seq
-                if len(self._attr_value_seqs) > 64:
-                    self._attr_value_seqs.pop(next(iter(self._attr_value_seqs)))
+        if full_attr not in self._changing.get(ref, []):
+            self._enqueue_change(doc, full_attr, new)
         super()._server_change(doc, ref, subpath, attr, old, new)
 
+    def _comm_change(
+        self, doc: Document, ref: str, comm: Comm | None, subpath: str | None,
+        attr: str, old: t.Any, new: t.Any
+    ) -> None:
+        full_attr = f'{subpath}.{attr}' if subpath else attr
+        if full_attr not in self._changing.get(ref, []):
+            self._enqueue_change(doc, full_attr, new)
+        super()._comm_change(doc, ref, comm, subpath, attr, old, new)
+
     def _server_event(self, doc: Document, event: Event) -> None:
-        if isinstance(event, DOMEvent) and event.node == 'enter':
-            with self._seq_lock:
-                self._client_seq += 1
-                self._enter_seqs[event] = self._client_seq
+        self._enqueue_event(doc, event)
         super()._server_event(doc, event)
 
-    def _process_events(self, events: dict[str, t.Any]) -> None:
-        with self._input_lock:
-            filtered = dict(events)
-            for attr in ('value', 'value_input'):
-                if attr not in filtered or not isinstance(filtered[attr], str):
-                    continue
-                key = (attr, filtered[attr])
-                with self._seq_lock:
-                    seq = self._attr_value_seqs.get(key)
-                    if seq is not None and seq < self._applied_enter_seq:
-                        self._attr_value_seqs.pop(key, None)
-                        filtered.pop(attr)
-                        continue
-                if attr == 'value_input' and seq is not None:
-                    self._applied_value_input_seq = max(self._applied_value_input_seq, seq)
-            if not filtered:
-                return
-            super()._process_events(filtered)
+    def _change_event(self, doc: Document) -> None:
+        with _EVENTS_LOCK:
+            if isinstance(self._events, dict):
+                self._events = {}
+            else:
+                self._events.pop(doc, None)
+        self._drain_ops()
+
+    def _process_bokeh_event(self, doc: Document, event: Event) -> None:
+        with self._op_lock:
+            if event in self._seen_events:
+                self._seen_events.discard(event)
+            else:
+                self._op_queue.append(('event', doc, event))
+        self._drain_ops()
+
+    def _update_model(
+        self, events: dict[str, param.parameterized.Event], msg: dict[str, t.Any],
+        root: Model, model: Model, doc: Document, comm: Comm | None
+    ) -> None:
+        super()._update_model(events, msg, root, model, doc, comm)
+        # Enter updates client model.data.value locally without a server patch,
+        # so keep the server data model aligned without echoing back to the client.
+        curdoc_events = self._in_process__events.get(doc, {})
+        silent: dict[str, t.Any] = {}
+        for prop in ('value', 'value_input'):
+            if prop not in msg or prop not in curdoc_events or not hasattr(model.data, prop):
+                continue
+            value = msg[prop]
+            try:
+                is_boomerang = bool(value == curdoc_events[prop])
+            except Exception:
+                is_boomerang = value is curdoc_events[prop]
+            if not is_boomerang:
+                continue
+            prop_obj = model.data.lookup(prop).property
+            try:
+                matches = bool(prop_obj.matches(getattr(model.data, prop), value))
+            except Exception:
+                matches = False
+            if not matches:
+                silent[prop] = value
+        if silent:
+            ref = root.ref['id']
+            prev_changing = self._changing.get(ref, [])
+            self._changing[ref] = [*prev_changing, *silent]
+            try:
+                apply_changes_without_dispatch(doc, model.data, silent)
+            finally:
+                if prev_changing:
+                    self._changing[ref] = prev_changing
+                elif ref in self._changing:
+                    del self._changing[ref]
 
     @staticmethod
     def _extract_enter_value(event: DOMEvent) -> str | None:
@@ -184,38 +271,12 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
             return target['value']
         return None
 
-    def _apply_enter_value(self, committed: str, preserve_value_input: bool = False) -> None:
-        is_str_value = isinstance(self.param.value, param.String)
-        if not preserve_value_input and is_str_value and self.value_input != committed:
-            super()._process_events({'value_input': committed})
-        params = self._process_property_change({'value': committed})
-        self_params = {k: v for k, v in params.items() if '.' not in k}
-        prev_preserve = self._preserve_value_input
-        self._preserve_value_input = preserve_value_input or (
-            is_str_value and self.value_input == committed
-        )
-        try:
-            if self_params:
-                with edit_readonly(self):
-                    self.param.update(**self_params)
-        finally:
-            self._preserve_value_input = prev_preserve
-
     def _handle_enter(self, event: DOMEvent) -> None:
         committed = self._extract_enter_value(event)
-        with self._seq_lock:
-            enter_seq = self._enter_seqs.pop(event, None)
-        with self._input_lock:
-            should_apply = committed is not None
-            newer_draft = False
-            if enter_seq is not None:
-                if enter_seq < self._applied_enter_seq:
-                    should_apply = False
-                else:
-                    self._applied_enter_seq = enter_seq
-                    newer_draft = self._applied_value_input_seq > enter_seq
-            if should_apply and committed is not None:
-                self._apply_enter_value(committed, preserve_value_input=newer_draft)
+        if committed is not None:
+            if isinstance(self.param.value, param.String) and self.value_input != committed:
+                self._process_events({'value_input': committed})
+            self._process_events({'value': committed})
         self.param.trigger('enter_pressed')
 
 

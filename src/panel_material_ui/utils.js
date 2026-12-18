@@ -1911,6 +1911,13 @@ function intended_child_models(view) {
       if ("open" in data && !data.open && (!("variant" in data) || data.variant === "temporary")) {
         continue
       }
+      if (
+        "status" in data &&
+        typeof data.status === "string" &&
+        (data.status === "closed" || data.status === "minimized" || data.status.startsWith("smallified"))
+      ) {
+        continue
+      }
     }
     if (name === "_headers" && Array.isArray(value) && "_names" in data) {
       const names = data._names
@@ -2658,8 +2665,13 @@ export function useDraftInput(model, {multiline = false} = {}) {
     setValue(draftRef.current)
   }
 
+  const isFieldTarget = (target) => target?.tagName === "INPUT" || target?.tagName === "TEXTAREA"
+
   const inputProps = {
-    onBlur: () => {
+    onBlur: (event) => {
+      if (!isFieldTarget(event.target)) {
+        return
+      }
       focusedRef.current = false
       if (dirtyRef.current) {
         commit()
@@ -2667,6 +2679,9 @@ export function useDraftInput(model, {multiline = false} = {}) {
       syncFromModel()
     },
     onChange: (event) => {
+      if (!isFieldTarget(event.target)) {
+        return
+      }
       lastEditRef.current = Date.now()
       dirtyRef.current = true
       updateDraft(event.target.value)
@@ -2678,8 +2693,16 @@ export function useDraftInput(model, {multiline = false} = {}) {
       syncFromModel()
     },
     onCompositionStart: () => { composingRef.current = true },
-    onFocus: () => { focusedRef.current = true },
+    onFocus: (event) => {
+      if (!isFieldTarget(event.target)) {
+        return
+      }
+      focusedRef.current = true
+    },
     onKeyDown: (event) => {
+      if (!isFieldTarget(event.target)) {
+        return
+      }
       if (event.key !== "Enter" || (multiline && !event.shiftKey)) {
         return
       }
@@ -2699,6 +2722,13 @@ export function useDraftInput(model, {multiline = false} = {}) {
         setValueInput(committed)
       }
       dirtyRef.current = false
+      // Update client value locally so standalone exports and jslink see the
+      // commit without sending a competing server patch ahead of the enter event.
+      if (typeof model.data?.setv === "function") {
+        model.data.setv({value: committed}, {sync: false})
+      } else {
+        setValue(committed)
+      }
       // Carry the committed text in the submit event so Python applies value
       // and triggers enter_pressed as one ordered operation rather than racing
       // a separate model property patch in threaded servers.
