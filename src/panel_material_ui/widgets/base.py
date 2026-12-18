@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import typing as t
+from collections.abc import Mapping
 
 import param
 from panel._param import Margin
@@ -40,7 +41,7 @@ class MaterialWidget(MaterialComponent, WidgetBase):
     margin = Margin(default=(5, 10), doc="Margin around the widget.")
     width = param.Integer(default=300, bounds=(0, None), allow_None=True, doc="Width of the widget.")
 
-    _rename = {"label": "label"}
+    _rename: t.ClassVar[Mapping[str, str | None]] = {"label": "label"}
 
     __abstract = True
 

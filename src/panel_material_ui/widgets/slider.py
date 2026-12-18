@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import numbers
 import typing as t
+from collections.abc import Mapping
 
 import param
 from bokeh.models.formatters import NumeralTickFormatter, TickFormatter
@@ -62,7 +63,7 @@ class _ContinuousSlider(MaterialWidget, _SliderBase):
     inline_layout = param.Boolean(default=False, doc="If numeric values/editors should be shown alongside the slider or not.")
 
     _esm_base = "Slider.jsx"
-    _rename = {"name": "name"}
+    _rename: t.ClassVar[Mapping[str, str | None]] = {"name": "name"}
 
     __abstract = True
 

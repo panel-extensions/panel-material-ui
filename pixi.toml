@@ -106,7 +106,7 @@ types-requests = "*"
 typing-extensions = "*"
 
 [feature.type.tasks]
-test-type = 'mypy src/panel_material_ui'
+test-type = 'mypy src/panel_material_ui tests/test_typing.py'
 
 # =============================================
 # =================== DOCS ====================
