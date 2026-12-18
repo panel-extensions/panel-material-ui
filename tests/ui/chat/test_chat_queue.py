@@ -1,9 +1,11 @@
 import asyncio
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip("playwright")
 
+from panel.pane import PNG, Markdown
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
@@ -112,6 +114,32 @@ def test_chat_queue_edit_with_arrow_up_and_requeue(page):
 
     gate.release()
     wait_until(lambda: gate.calls == ["First", "Second\n\nThird edited"], page)
+    gate.release()
+
+
+def test_chat_queue_add_caption_to_upload(page):
+    chat, gate, textarea = _serve_busy(page)
+    png = Path(__file__).parents[3] / "doc/_static/icons/icon-16x16.png"
+    page.locator('input[type="file"]').set_input_files(png)
+    page.get_by_role("button", name="Queue message").click()
+
+    chip = page.locator(".queued-message")
+    expect(chip).to_have_count(1)
+    image = chat.queued[0].value
+    assert isinstance(image, PNG)
+    assert chat._widget.queued[0]["attachments"] == 1
+    chip.get_by_role("button", name="Edit queued message").click()
+    expect(page.locator(".queued-editing")).to_be_visible()
+    textarea.fill("Caption")
+    textarea.press("Enter")
+    expect(chip).to_contain_text("Caption")
+
+    gate.release()
+    wait_until(lambda: len(gate.calls) == 2, page)
+    attachment, caption = gate.calls[1]
+    assert attachment is image
+    assert isinstance(caption, Markdown)
+    assert caption.object == "Caption"
     gate.release()
 
 
