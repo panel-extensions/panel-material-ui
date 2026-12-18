@@ -10,7 +10,6 @@ from contextlib import nullcontext
 from datetime import date, datetime, timezone
 from datetime import time as dt_time
 from logging import getLogger
-from weakref import WeakSet
 
 import numpy as np
 import panel as pn
@@ -114,15 +113,19 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
 
     _constants = {"multiline": False, "loading_inset": -6}
 
-    _TRANSIENT_INPUT_ATTRS = ('_op_lock', '_op_queue', '_draining', '_seen_events')
+    _commit_id = param.Integer(default=0, doc="""
+        Identifies the client commit responsible for a value_input update.""")
+
+    _TRANSIENT_INPUT_ATTRS = ('_op_lock', '_op_queue', '_draining', '_pending_events', '_commit')
 
     __abstract = True
 
     def _init_input_state(self) -> None:
+        self._commit = threading.local()
         self._op_lock = threading.Lock()
         self._op_queue: deque[tuple[str, Document, t.Any]] = deque()
         self._draining = False
-        self._seen_events: WeakSet[Event] = WeakSet()
+        self._pending_events: set[Event] = set()
 
     def __init__(self, **params):
         self._init_input_state()
@@ -154,7 +157,7 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
 
     def _enqueue_event(self, doc: Document, event: Event) -> None:
         with self._op_lock:
-            self._seen_events.add(event)
+            self._pending_events.add(event)
             self._op_queue.append(('event', doc, event))
 
     def _drain_ops(self) -> None:
@@ -168,7 +171,13 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
                     if not self._op_queue:
                         self._draining = False
                         return
-                    kind, doc, payload = self._op_queue.popleft()
+                    kind, doc, payload = self._op_queue[0]
+                    # Panel flushes debounced changes on the event loop before
+                    # dispatching the event on a worker. Never run it early.
+                    if kind == 'event' and payload in self._pending_events:
+                        self._draining = False
+                        return
+                    self._op_queue.popleft()
                 if kind == 'change':
                     with set_curdoc(doc):
                         self._process_events(payload)
@@ -214,38 +223,40 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
 
     def _process_bokeh_event(self, doc: Document, event: Event) -> None:
         with self._op_lock:
-            if event in self._seen_events:
-                self._seen_events.discard(event)
+            if event in self._pending_events:
+                self._pending_events.remove(event)
             else:
                 self._op_queue.append(('event', doc, event))
         self._drain_ops()
+
+    def _update_properties(self, *events: param.parameterized.Event, doc: Document) -> dict[str, t.Any]:
+        props = super()._update_properties(*events, doc=doc)
+        # Capture the originating commit before Panel schedules the model
+        # update on a different thread. Unrelated Python edits have no id.
+        if 'value_input' in props:
+            props = {'_commit_id': getattr(self._commit, 'id', 0), **props}
+        return props
 
     def _update_model(
         self, events: dict[str, param.parameterized.Event], msg: dict[str, t.Any],
         root: Model, model: Model, doc: Document, comm: Comm | None
     ) -> None:
-        super()._update_model(events, msg, root, model, doc, comm)
-        # Enter updates client model.data.value locally without a server patch,
+        # Enter and blur update client model.data.value without a server patch,
         # so keep the server data model aligned without echoing back to the client.
         curdoc_events = self._in_process__events.get(doc, {})
         silent: dict[str, t.Any] = {}
         for prop in ('value', 'value_input'):
-            if prop not in msg or prop not in curdoc_events or not hasattr(model.data, prop):
+            incoming = curdoc_events.get(prop)
+            value = msg.get(prop)
+            if not isinstance(incoming, str) or not isinstance(value, str) or value != incoming:
                 continue
-            value = msg[prop]
-            try:
-                is_boomerang = bool(value == curdoc_events[prop])
-            except Exception:
-                is_boomerang = value is curdoc_events[prop]
-            if not is_boomerang:
-                continue
-            prop_obj = model.data.lookup(prop).property
-            try:
-                matches = bool(prop_obj.matches(getattr(model.data, prop), value))
-            except Exception:
-                matches = False
-            if not matches:
+            if prop == 'value_input':
+                # A suppressed echo must not retag an earlier watcher response.
+                msg.pop('_commit_id', None)
+            current = getattr(model.data, prop)
+            if not isinstance(current, str) or current != value:
                 silent[prop] = value
+        super()._update_model(events, msg, root, model, doc, comm)
         if silent:
             ref = root.ref['id']
             prev_changing = self._changing.get(ref, [])
@@ -258,26 +269,25 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
                 elif ref in self._changing:
                     del self._changing[ref]
 
-    @staticmethod
-    def _extract_enter_value(event: DOMEvent) -> str | None:
-        data = getattr(event, 'data', None)
-        if not isinstance(data, dict):
-            return None
+    def _handle_commit(self, event: DOMEvent) -> None:
+        data = event.data if isinstance(event.data, dict) else {}
         detail = data.get('detail')
-        if isinstance(detail, dict) and isinstance(detail.get('value'), str):
-            return detail['value']
-        target = data.get('target')
-        if isinstance(target, dict) and isinstance(target.get('value'), str):
-            return target['value']
-        return None
+        commit_id = detail.get('id') if isinstance(detail, dict) else None
+        committed = detail.get('value') if isinstance(detail, dict) else None
+        if not isinstance(committed, str) and isinstance(data.get('target'), dict):
+            committed = data['target'].get('value')
+        self._commit.id = commit_id if isinstance(commit_id, int) else 0
+        try:
+            if isinstance(committed, str):
+                if isinstance(self.param.value, param.String) and self.value_input != committed:
+                    self._process_events({'value_input': committed})
+                self._process_events({'value': committed})
+            if event.node == 'enter':
+                self.param.trigger('enter_pressed')
+        finally:
+            self._commit.id = 0
 
-    def _handle_enter(self, event: DOMEvent) -> None:
-        committed = self._extract_enter_value(event)
-        if committed is not None:
-            if isinstance(self.param.value, param.String) and self.value_input != committed:
-                self._process_events({'value_input': committed})
-            self._process_events({'value': committed})
-        self.param.trigger('enter_pressed')
+    _handle_enter = _handle_commit
 
 
 class TextInput(_TextInputBase):

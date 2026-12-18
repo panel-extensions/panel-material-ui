@@ -1928,6 +1928,9 @@ function intended_child_models(view) {
       }
       continue
     }
+    if (name === "toolbar" && data.active === false) {
+      continue
+    }
     if (name === "header" && data.hide_header) {
       continue
     }
@@ -2630,6 +2633,7 @@ export function useDraftInput(model, {multiline = false} = {}) {
   const lastEditRef = React.useRef(0)
   const syncTimerRef = React.useRef(null)
   const dirtyRef = React.useRef(false)
+  const commitIdRef = React.useRef(0)
 
   const updateDraft = (text) => {
     draftRef.current = text
@@ -2640,6 +2644,12 @@ export function useDraftInput(model, {multiline = false} = {}) {
     clearTimeout(syncTimerRef.current)
     const remote = model.value_input ?? ""
     if (remote === draftRef.current) {
+      return
+    }
+    // A watcher can answer a commit after the user has edited or submitted again.
+    const reply = model.data._commit_id
+    if (reply && (reply < commitIdRef.current || (reply === commitIdRef.current && dirtyRef.current))) {
+      model.data.setv({value_input: draftRef.current}, {sync: false})
       return
     }
     if (!focusedRef.current) {
@@ -2660,9 +2670,16 @@ export function useDraftInput(model, {multiline = false} = {}) {
   React.useEffect(syncFromModel, [value_input])
   React.useEffect(() => () => clearTimeout(syncTimerRef.current), [])
 
-  const commit = () => {
+  const commit = (value) => {
     dirtyRef.current = false
-    setValue(draftRef.current)
+    // Notify jslink locally. Only the event commits to Python, even if the
+    // server's last value property already equals the text being committed.
+    if (typeof model.data?.setv === "function") {
+      model.data.setv({value}, {sync: false})
+    } else {
+      setValue(value)
+    }
+    return {value, id: ++commitIdRef.current}
   }
 
   const isFieldTarget = (target) => target?.tagName === "INPUT" || target?.tagName === "TEXTAREA"
@@ -2674,7 +2691,7 @@ export function useDraftInput(model, {multiline = false} = {}) {
       }
       focusedRef.current = false
       if (dirtyRef.current) {
-        commit()
+        model.send_event("commit", new CustomEvent("commit", {detail: commit(draftRef.current)}))
       }
       syncFromModel()
     },
@@ -2721,17 +2738,7 @@ export function useDraftInput(model, {multiline = false} = {}) {
         updateDraft(committed)
         setValueInput(committed)
       }
-      dirtyRef.current = false
-      // Update client value locally so standalone exports and jslink see the
-      // commit without sending a competing server patch ahead of the enter event.
-      if (typeof model.data?.setv === "function") {
-        model.data.setv({value: committed}, {sync: false})
-      } else {
-        setValue(committed)
-      }
-      // Carry the committed text in the submit event so Python applies value
-      // and triggers enter_pressed as one ordered operation rather than racing
-      // a separate model property patch in threaded servers.
+      const detail = commit(committed)
       model.send_event("enter", {
         type: event.type,
         altKey: event.altKey,
@@ -2747,7 +2754,7 @@ export function useDraftInput(model, {multiline = false} = {}) {
         which: event.which,
         target: event.target,
         currentTarget: event.currentTarget,
-        detail: {value: committed},
+        detail,
       })
     },
   }

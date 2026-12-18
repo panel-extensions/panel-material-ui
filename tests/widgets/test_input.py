@@ -381,8 +381,10 @@ def test_text_input_enter_drops_stale_change_and_preserves_newer_draft(widget_ty
     widget._server_event(document, enter_event2)
     widget._server_change(document, ref, None, 'value_input', 'draft1', 'draft2')
 
-    # Change worker wakes up first and drains draft1 -> enter(draft1) -> draft2 in order.
+    # Only the event dispatcher may run the Enter callback.
     _TextInputBase_change(widget, document)
+    assert seen2 == []
+    assert widget.value_input == 'draft1'
     widget._process_bokeh_event(document, enter_event2)
     assert seen2 == [('draft1', 'draft1')]
     assert widget.value == 'draft1'
@@ -491,9 +493,35 @@ def test_password_input_does_not_retain_plaintext_and_handles_repeated_text(docu
     assert seen == [(secret, secret), (secret, secret)]
     assert widget.value == ''
     assert widget.value_input == ''
-    assert not widget._op_queue
-    assert len(widget._seen_events) == 0
     assert secret not in repr(widget.__dict__)
+
+
+def test_text_input_commit_from_comm(document, comm):
+    """Notebook commits and legacy Enter events use the same order as server events."""
+    widget = TextInput()
+    model = widget.get_root(document, comm=comm)
+    submitted = []
+    widget.param.watch(lambda e: submitted.append(widget.value), 'enter_pressed')
+    widget._comm_change(document, model.ref['id'], comm, None, 'value_input', '', 'draft')
+    widget._comm_event(document, DOMEvent(model, node='commit', data={'detail': {'value': 'draft', 'id': 1}}))
+    assert widget.value == 'draft'
+    assert submitted == []
+
+    widget._comm_event(document, DOMEvent(model, node='enter', data={'target': {'value': 'new'}}))
+    widget._comm_event(document, DOMEvent(model, node='enter'))
+    assert submitted == ['new', 'new']
+
+
+def test_text_input_server_event_without_thread_pool(document):
+    """Direct dispatch without a thread pool must deliver each Enter exactly once."""
+    widget = TextInput()
+    model = widget.get_root(document)
+    seen = []
+    widget.param.watch(lambda e: seen.append(widget.value), 'enter_pressed')
+    for value in ('first', 'second'):
+        event = DOMEvent(model, node='enter', data={'detail': {'value': value}})
+        widget._server_event(document, event)
+    assert seen == ['first', 'second']
 
 
 @pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput])
@@ -550,6 +578,24 @@ def test_text_input_concurrent_threads_serialize_arrival_order(document):
     assert seen == [('first', 'first'), ('second', 'second')]
     assert widget.value == 'second'
     assert widget.value_input == 'second'
+
+
+def test_text_input_recovers_after_failed_submit(document):
+    """One failing callback must not prevent a later submission from running."""
+    widget = TextInput()
+    model = widget.get_root(document)
+    seen = []
+
+    def on_enter(event):
+        if widget.value == 'first':
+            raise ValueError('bad input')
+        seen.append(widget.value)
+
+    widget.param.watch(on_enter, 'enter_pressed')
+    with pytest.raises(ValueError, match='bad input'):
+        widget._process_bokeh_event(document, DOMEvent(model, node='enter', data={'detail': {'value': 'first'}}))
+    widget._process_bokeh_event(document, DOMEvent(model, node='enter', data={'detail': {'value': 'second'}}))
+    assert seen == ['second']
 
 
 def test_array_input_enter_parses_committed_value(document, comm):

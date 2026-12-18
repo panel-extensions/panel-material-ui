@@ -2,6 +2,7 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime
@@ -23,11 +24,13 @@ from panel_material_ui.widgets import (
     ColorPicker,
     DatePicker,
     DateRangePicker,
+    DatetimeInput,
     DatetimePicker,
     DatetimeRangeInput,
     DatetimeRangePicker,
     FloatInput,
     IntInput,
+    LiteralInput,
     MultiChoice,
     NumberInput,
     PasswordInput,
@@ -419,6 +422,23 @@ def test_array_input_editing(page):
     expect(input_field).to_have_value(np.array2string(widget.value, separator=',', threshold=2))
 
 
+@pytest.mark.parametrize(('widget_type', 'first', 'second'), [
+    (ArrayInput, [3, 4], [5, 6]),
+    (LiteralInput, [3, 4], [5, 6]),
+    (DatetimeInput, datetime(2024, 1, 1), datetime(2024, 2, 1)),
+])
+def test_blur_restores_previous_value_after_enter(page, widget_type, first, second):
+    """A blur is a new commit even if the server last saw that text on blur."""
+    widget = widget_type()
+    serve_component(page, widget)
+    field = page.locator('input')
+    for value, key in [(first, 'Tab'), (second, 'Enter'), (first, 'Tab')]:
+        field.fill(str(value))
+        field.press(key)
+        wait_until(lambda: np.array_equal(widget.value, value), page)
+        expect(field).to_have_value(str(value))
+
+
 def test_datetime_range_input_editing(page):
     widget = DatetimeRangeInput(value=(datetime(2024, 1, 1), datetime(2024, 2, 1)))
     serve_component(page, widget)
@@ -560,6 +580,73 @@ def test_text_input_enter_preserves_newer_draft_and_clears_on_watcher(page):
     page.wait_for_timeout(300)
     expect(field).to_have_value('')
     assert widget.value == ''
+
+
+def test_enter_watcher_does_not_block_server(page):
+    """Panel must dispatch Enter off the event loop even during a debounced edit."""
+    widget = TextInput()
+    widget._debounce = 1000
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+
+    def on_enter(event):
+        started.set()
+        release.wait(timeout=5)
+        finished.set()
+
+    widget.param.watch(on_enter, 'enter_pressed')
+    _, port = serve_component(page, widget)
+    field = page.locator('input')
+    field.fill('first')
+    field.press('Enter')
+    try:
+        assert started.wait(timeout=5)
+        assert page.request.get(f'http://127.0.0.1:{port}/liveness').ok
+        assert not finished.is_set()
+    finally:
+        release.set()
+        finished.wait(timeout=5)
+
+
+@pytest.mark.parametrize('blur', [True, False], ids=['clear-and-blur', 'type-after-submit'])
+def test_edit_while_enter_is_pending(page, blur):
+    """A delayed Enter must neither drop a later empty commit nor clear a newer draft."""
+    widget = TextInput()
+    started = threading.Event()
+    release = threading.Event()
+    submitted = []
+
+    def slow_edit(event):
+        if event.new == 'first':
+            started.set()
+            release.wait(timeout=5)
+
+    def on_enter(event):
+        submitted.append((widget.value, widget.value_input))
+        if not blur:
+            widget.value = ''
+
+    widget.param.watch(slow_edit, 'value_input')
+    widget.param.watch(on_enter, 'enter_pressed')
+    serve_component(page, widget)
+    with pn.config.set(nthreads=4):
+        field = page.locator('input')
+        field.fill('first')
+        try:
+            assert started.wait(timeout=5)
+            field.press('Enter')
+            field.fill('' if blur else 'second')
+            if blur:
+                field.press('Tab')
+        finally:
+            release.set()
+        expected = '' if blur else 'second'
+        wait_until(lambda: bool(submitted) and widget.value == '' and widget.value_input == expected, page)
+        assert submitted == [('first', 'first')]
+        # A stale clear can be deferred until TYPING_IDLE_MS after the last edit.
+        page.wait_for_timeout(500)
+        expect(field).to_have_value(expected)
 
 
 def test_text_input_threaded_overlapping_enter_and_blur(page, tmp_path):

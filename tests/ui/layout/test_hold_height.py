@@ -20,6 +20,7 @@ from panel_material_ui.layout import (
     Tabs,
 )
 from panel_material_ui.widgets import Button
+from panel_material_ui.wrappers import Fullscreen
 
 pytestmark = pytest.mark.ui
 
@@ -480,15 +481,19 @@ def test_scrolled_column_hold_cleans_up_on_removal(page):
     assert errors == []
 
 
-@pytest.mark.parametrize("status", ["minimized", "closed"])
-def test_unmounted_float_panel_does_not_delay_release(page, status):
-    """A minimized or closed FloatPanel does not mount its body, so shrinking a sibling must release promptly."""
-    floating = FloatPanel(pn.pane.Markdown("Floating body", height=100), status=status)
-    col = Column(floating, pn.pane.Markdown("Tall sibling", height=400), css_classes=["hold"])
+@pytest.mark.parametrize("factory", [
+    lambda: FloatPanel(pn.pane.Markdown("Floating body", height=100), status="minimized"),
+    lambda: FloatPanel(pn.pane.Markdown("Floating body", height=100), status="closed"),
+    lambda: Fullscreen(pn.pane.Markdown("Body"), toolbar=[Button(label="Hidden")]),
+], ids=["minimized", "closed", "inactive-fullscreen"])
+def test_unmounted_children_do_not_delay_release(page, factory):
+    """A hidden body or toolbar must not delay a shrinking sibling."""
+    sibling = factory()
+    col = Column(sibling, pn.pane.Markdown("Tall sibling", height=400), css_classes=["hold"])
     old, new, samples = swap_and_sample(
-        page, col, lambda: setattr(col, "objects", [floating, pn.pane.Markdown("Short sibling", height=40)]),
+        page, col, lambda: setattr(col, "objects", [sibling, pn.pane.Markdown("Short sibling", height=40)]),
         page.get_by_text("Tall sibling"), page.get_by_text("Short sibling"), rate=1,
     )
     assert old >= 400
-    assert new < 100
+    assert old - new == pytest.approx(360, abs=1)
     assert pinned_duration(samples) < 1000, samples["frames"]
