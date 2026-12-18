@@ -6,7 +6,7 @@ from panel import config
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
-from panel_material_ui.layout import Column, Divider, Row
+from panel_material_ui.layout import Card, Column, Divider, Row
 from panel_material_ui.widgets import Button
 
 pytestmark = pytest.mark.ui
@@ -43,18 +43,32 @@ def test_divider_visible_between_buttons(page, layout, orientation, edge, dark_t
     (Column, "horizontal", "width", "height", "stretch_height"),
     (Column, "horizontal", "width", "height", "stretch_both"),
 ])
-def test_divider_global_sizing(page, layout, orientation, axis, thickness, mode):
-    """The separator and its host must both stay one pixel thick."""
+@pytest.mark.parametrize("children", [(), ("OR",)])
+def test_divider_global_sizing(page, layout, orientation, axis, thickness, mode, children):
+    """Global sizing must not change the intrinsic thickness of the line or label."""
+    reference = Divider(*children, orientation=orientation)
     with config.set(sizing_mode=mode):
-        divider = Divider(orientation=orientation, css_classes=["test-divider"])
-        component = layout(Button(label="First"), divider, Button(label="Second"))
+        divider = Divider(*children, orientation=orientation, css_classes=["test-divider"])
+        component = layout(Button(label="First"), divider, Button(label="Second"), reference)
     serve_component(page, component)
 
-    line = page.get_by_role("separator")
-    expect(line).to_be_visible()
-    box = line.bounding_box()
+    lines = page.get_by_role("separator")
+    expect(lines).to_have_count(2)
+    expect(lines.first).to_be_visible()
+    expect(lines.last).to_be_visible()
+    box = lines.first.bounding_box()
     assert box[axis] >= page.get_by_role("button", name="First").bounding_box()[axis]
-    assert box[thickness] == page.locator(".test-divider").bounding_box()[thickness] == 1
+    assert box[thickness] == page.locator(".test-divider").bounding_box()[thickness]
+    assert box[thickness] == lines.last.bounding_box()[thickness]
+    if not children:
+        assert box[thickness] == 1
+
+
+def test_divider_with_explicit_height(page):
+    serve_component(page, Column(Divider(width=100, height=20)))
+    line = page.get_by_role("separator")
+    expect(line).to_have_css("width", "100px")
+    expect(line).to_have_css("height", "1px")
 
 
 @pytest.mark.parametrize("children", [(), ("OR",)])
@@ -88,3 +102,28 @@ def test_divider_stretches_after_update(page, initial):
     page.get_by_role("button", name="Stretch").click()
     wait_until(lambda: line.bounding_box()["height"] == row.bounding_box()["height"], page)
     assert line.bounding_box()["width"] == 1
+
+
+@pytest.mark.parametrize("layout", [Column, Card])
+def test_divider_updates_in_column_layout(page, layout):
+    divider = Divider(orientation="vertical", css_classes=["test-divider"])
+    rotate = Button(label="Rotate")
+    rotate.on_click(lambda _: divider.param.update(orientation="horizontal"))
+    resize = Button(label="Resize")
+    resize.on_click(lambda _: divider.param.update(width=80 if divider.width is None else None))
+    align = Button(label="Align")
+    align.on_click(lambda _: divider.param.update(align="end"))
+    serve_component(page, layout(rotate, divider, resize, align, height=400, width=300))
+
+    host = page.locator(".test-divider")
+    expect(host).to_have_css("width", "1px")
+    page.get_by_role("button", name="Rotate").click()
+    expect(host).to_have_css("height", "1px")
+    width = host.bounding_box()["width"]
+    assert width > 80
+    page.get_by_role("button", name="Resize").click()
+    expect(host).to_have_css("width", "80px")
+    page.get_by_role("button", name="Align").click()
+    expect(host).to_have_css("align-self", "end")
+    page.get_by_role("button", name="Resize").click()
+    wait_until(lambda: host.bounding_box()["width"] == width, page)

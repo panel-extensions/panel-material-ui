@@ -2269,10 +2269,21 @@ export function child_model(models, child, index) {
   return models.find((m) => m.id === child.props.id)
 }
 
+const flex_directions = new WeakMap()
+
 export function apply_flex(view, direction) {
   if (view == null) {
     return
   }
+  // Child sizing can change without a parent layout update. Bokeh disconnects
+  // the listener when the child view is removed.
+  if (!flex_directions.has(view)) {
+    const {width, height, width_policy, height_policy, sizing_mode, align} = view.model.properties
+    view.on_change([width, height, width_policy, height_policy, sizing_mode, align].filter(Boolean), () => {
+      apply_flex(view, flex_directions.get(view))
+    })
+  }
+  flex_directions.set(view, direction)
   const sizing = view.box_sizing()
   const flex = (() => {
     const policy = direction == "row" ? sizing.width_policy : sizing.height_policy

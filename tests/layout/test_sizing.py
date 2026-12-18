@@ -44,6 +44,30 @@ def test_divider_sizing_in_layout(mode, layout, orientation, policies):
     assert (line.width_policy, line.height_policy) == policies
 
 
+@pytest.mark.parametrize('layout, orientation, mode', [
+    (Column, 'horizontal', 'stretch_height'),
+    (Row, 'vertical', 'stretch_width'),
+])
+def test_divider_label_does_not_size_its_parent(layout, orientation, mode):
+    with config.set(sizing_mode=mode):
+        divider = Divider('OR', orientation=orientation)
+    doc, parent = _render(layout(divider))
+    line = parent.data.objects[0]
+    assert line.sizing_mode is None
+    assert parent.sizing_mode is None
+
+    with set_curdoc(doc):
+        divider.objects = [Markdown('AND', sizing_mode='stretch_both')]
+    assert line.sizing_mode is None
+
+
+def test_divider_infers_fixed_sizing():
+    with config.set(sizing_mode='stretch_both'):
+        divider = Divider(width=100, height=20)
+    assert divider.sizing_mode == 'fixed'
+    assert _render(divider)[1].sizing_mode == 'fixed'
+
+
 def test_divider_respects_explicit_sizing_mode():
     with config.set(sizing_mode='stretch_width'):
         divider = Divider(sizing_mode='stretch_both')

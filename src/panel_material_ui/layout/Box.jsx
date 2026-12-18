@@ -178,22 +178,6 @@ export function render({model, view}) {
   const childDirectionRef = React.useRef(childDirection)
   childDirectionRef.current = childDirection
 
-  // Child sizing changes don't necessarily trigger a layout update on the box.
-  React.useEffect(() => {
-    const disconnect = []
-    for (const child of new Set(model.objects)) {
-      const update = () => apply_flex(view.get_child_view(child), childDirectionRef.current)
-      for (const prop of ["width", "height", "width_policy", "height_policy", "sizing_mode"]) {
-        const signal = child.properties[prop]?.change
-        if (signal) {
-          signal.connect(update)
-          disconnect.push(() => signal.disconnect(update))
-        }
-      }
-    }
-    return () => disconnect.forEach((remove) => remove())
-  }, [objects])
-
   React.useEffect(() => {
     const handler = () => {
       layoutUpdatedRef.current = true
