@@ -8,6 +8,7 @@ export function render({model}) {
 
   return (
     <Divider
+      flexItem={orientation === "vertical"}
       orientation={orientation}
       variant={variant}
       sx={sx}

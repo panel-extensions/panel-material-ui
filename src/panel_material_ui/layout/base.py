@@ -1212,8 +1212,12 @@ class Divider(MaterialListLike):
 
     _esm_base = "Divider.jsx"
 
-    # MUI's vertical divider takes its height from the React container.
-    _stylesheets = [*MaterialListLike._stylesheets, '.divider { height: 100%; }']
+    _stylesheets = [*MaterialListLike._stylesheets, '.divider { display: grid; height: 100%; }']
+
+    def __init__(self, *objects, **params):
+        # A global sizing mode can stretch the divider perpendicular to the line.
+        params.setdefault('sizing_mode', type(self).sizing_mode)
+        super().__init__(*objects, **params)
 
     def _process_param_change(self, params: dict[str, t.Any]) -> dict[str, t.Any]:
         props = super()._process_param_change(params)
