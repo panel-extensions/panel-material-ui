@@ -1,5 +1,8 @@
 import asyncio
 import datetime as dt
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 import panel as pn
@@ -75,14 +78,36 @@ def test_unknown_messages_are_ignored(table):
 
 
 def test_a_row_id_reaches_python_as_text():
-    table = Table([{"id": 3}, {"id": 1.0}, {"id": True}, {"name": "no id"}], clickable=True)
+    table = Table([{"id": 4}, {"id": 1.0}, {"id": True}, {"name": "no id"}], clickable=True)
     events = []
     table.on_click(events.append)
 
-    for row in (3, "3", "1", "true", "3"):
+    for row in (4, "4", "1", "true", "3"):
         table._handle_msg({"type": "click", "row": row})
 
-    assert events == ["3", "3", "1", "true", "3"]
+    assert events == ["4", "4", "1", "true", "3"]
+
+
+@pytest.mark.parametrize("rows", [
+    [{"id": 1}, {"id": "1"}],
+    [{"id": "1"}, {"name": "no id"}],
+    pd.DataFrame({"id": [1, 1]}),
+    pd.DataFrame({"v": [1, 2]}, index=[1, "1"]),
+])
+def test_ambiguous_row_ids_are_rejected(rows):
+    with pytest.raises(ValueError, match="Duplicate row id"):
+        Table(rows).get_root()
+
+
+@pytest.mark.parametrize("dtype", [int, Decimal])
+def test_frame_row_ids_and_selection_do_not_lose_precision(dtype):
+    ids = [dtype(2**53), dtype(2**53 + 1)]
+    table = Table(pd.DataFrame({"key": ids}), row_key="key", selection=[ids[1]], selectable=True)
+    model = table.get_root()
+
+    assert model.data.selection == [str(ids[1])]
+    assert model.data._row_ids == [str(i) for i in ids]
+    assert model.data.object == [{"key": i if dtype is int else float(i)} for i in ids]
 
 
 async def test_a_callback_may_be_a_coroutine_function():
@@ -340,6 +365,20 @@ def test_changing_only_the_columns_does_not_resend_the_rows():
     assert props["columns"] == [{"key": "id"}]
 
 
+def test_setting_columns_on_a_rendered_frame_keeps_the_rows():
+    table = Table(pd.DataFrame({"x": [1]}))
+    model = table.get_root()
+    rows = model.data.object
+
+    table.columns = [{"key": "x", "label": "NEW"}]
+    assert model.data.columns == table.columns
+    assert model.data.object is rows
+
+    table.columns = []
+    assert model.data.columns == [{"key": "x", "label": "x", "kind": "number"}]
+    assert model.data.object is rows
+
+
 def test_changing_only_the_columns_of_a_frame_does_not_convert_the_rows(monkeypatch):
     import panel_material_ui.pane.table as table_module
 
@@ -421,12 +460,20 @@ def test_it_applies_to_rows_below_panels_own_panes():
     df = pd.DataFrame({"a": [1]})
 
     assert Table.applies(df) == 0.29
-    assert Table.applies([{"a": 1}]) == 0.09
-    assert Table.applies([]) == 0.09
+    assert Table.applies([{"a": 1}]) is None
+    assert Table.applies([]) is None
     assert Table.applies([1, 2]) is False
     assert Table.applies({"a": 1}) is False
     assert type(pn.panel(df)) is pn.pane.DataFrame
     assert type(pn.panel([{"a": 1}])) is pn.pane.JSON
+
+
+@pytest.mark.parametrize("value", [Path("a.txt"), uuid4(), object(), len])
+def test_non_json_records_still_render_as_text(value, document):
+    pane = pn.panel([{"id": value}])
+    document.add_root(pane.get_root(document))
+    document.to_json()
+    assert type(pane) is pn.pane.Str
 
 
 def test_changing_the_object_resends_rows_and_columns():
@@ -477,6 +524,44 @@ def test_a_polars_lazy_frame_is_collected():
 
     assert props["object"] == [{"v": 3, "id": "0"}, {"v": 2, "id": "1"}]
     assert _kinds(props) == [("v", "number")]
+
+
+def test_lazy_frame_messages_use_the_rendered_rows():
+    pl = pytest.importorskip("polars")
+    runs = []
+
+    def fetch(df):
+        runs.append(len(runs) + 1)
+        return pl.DataFrame({"id": [str(len(runs))], "alt": [f"alt{len(runs)}"]})
+
+    def query():
+        return pl.LazyFrame({"id": [""], "alt": [""]}).map_batches(fetch)
+
+    table = Table(query(), clickable=True, selectable=True)
+    clicked = []
+    table.on_click(clicked.append)
+    model = table.get_root()
+    table._handle_msg({"type": "click", "row": model.data.object[0]["id"]})
+    assert runs == [1]
+    assert clicked == ["1"]
+
+    table.columns = [{"key": "alt"}]
+    table.columns = []
+    assert runs == [1]
+
+    table.object = query()
+    table._handle_msg({"type": "click", "row": "1"})
+    table._handle_msg({"type": "click", "row": model.data.object[0]["id"]})
+    assert clicked == ["1", "2"]
+    assert runs == [1, 2]
+
+    table.row_key = "alt"
+    table._process_events({"selection": ["2", model.data.object[0]["alt"]]})
+    assert table.selection == ["alt3"]
+    table.show_index = True
+    table._handle_msg({"type": "click", "row": model.data.object[0]["alt"]})
+    assert clicked == ["1", "2", "alt4"]
+    assert runs == [1, 2, 3, 4]
 
 
 def test_a_pyarrow_table_becomes_rows():

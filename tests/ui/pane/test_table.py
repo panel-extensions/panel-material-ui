@@ -39,8 +39,8 @@ def _rows(n=30):
     ]
 
 
-def _serve(page, **params):
-    table = Table(_rows(), columns=COLUMNS, label_key="id", **params)
+def _serve(page, rows=None, **params):
+    table = Table(_rows() if rows is None else rows, columns=COLUMNS, label_key="id", **params)
     events = []
     table.on_action(lambda row, action: events.append(("action", row, action)))
     table.on_click(lambda row: events.append(("click", row)))
@@ -127,6 +127,34 @@ def test_clicking_a_row_calls_on_click_but_not_from_its_controls(page):
     page.locator(".pmui-table-row-r3 .MuiSwitch-input").click()
     wait_until(lambda: events[-1] == ("edit", "r3", "on", True), page)
     assert [e for e in events if e[0] == "click"] == [("click", "r2")]
+
+
+@pytest.mark.filterwarnings("ignore:out of range integer may result in loss of precision")
+def test_large_row_ids_stay_distinct_for_clicks_selection_edits_and_actions(page):
+    rows = _rows(2)
+    rows[0]["id"], rows[1]["id"] = 2**53, 2**53 + 1
+    table, events = _serve(page, rows, clickable=True, selectable=True)
+
+    for i in (1, 0):
+        key = str(rows[i]["id"])
+        row = page.locator(".pmui-table-row").nth(i)
+        row.locator(".pmui-cell-name").click()
+        wait_until(lambda: len(events) == 1, page)
+        assert events == [("click", key)]
+        checkbox = row.get_by_label(f"Select {key}")
+        checkbox.check()
+        expect(page.locator(".pmui-table-row.pmui-selected")).to_have_count(1)
+        wait_until(lambda: table.selection == [key], page)
+        checkbox.uncheck()
+        wait_until(lambda: not table.selection, page)
+        row.locator(".MuiSwitch-input").click()
+        wait_until(lambda: len(events) == 2, page)
+        assert events[-1] == ("edit", key, "on", not rows[i]["on"])
+        row.locator(".pmui-table-menu").click()
+        page.locator(".pmui-table-menu-item-open").click()
+        wait_until(lambda: len(events) == 3, page)
+        assert events[-1] == ("action", key, "open")
+        events.clear()
 
 
 def test_selecting_rows_and_the_page(page):
