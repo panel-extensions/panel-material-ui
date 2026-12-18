@@ -1188,8 +1188,9 @@ class Tabs(MaterialDynamicNamedListLike):
 
 class Divider(MaterialListLike):
     """
-    A `Divider` draws a horizontal rule (a `<hr>` tag in HTML) to separate
-    multiple components in a layout.
+    A `Divider` separates components with a horizontal or vertical line.
+    By default it spans the width of a `Column` or, for a vertical
+    divider, the height of a `Row`.
 
     :References:
 
@@ -1198,7 +1199,7 @@ class Divider(MaterialListLike):
 
     :Example:
 
-    >>> Divider(sizing_mode="stretch_width")
+    >>> Column("Above", Divider(), "Below")
     """
 
     orientation: t.Literal["horizontal", "vertical"] = param.Selector(
@@ -1210,6 +1211,20 @@ class Divider(MaterialListLike):
         doc="Variant style of the divider.")  # type: ignore[assignment]
 
     _esm_base = "Divider.jsx"
+
+    # MUI's vertical divider takes its height from the React container.
+    _stylesheets = [*MaterialListLike._stylesheets, '.divider { height: 100%; }']
+
+    def _process_param_change(self, params: dict[str, t.Any]) -> dict[str, t.Any]:
+        props = super()._process_param_change(params)
+        # Stretch the rule without making its parent layout responsive.
+        if {'orientation', 'sizing_mode', 'width', 'height', 'width_policy', 'height_policy'} & params.keys():
+            props.update(width_policy=self.width_policy, height_policy=self.height_policy)
+            axis = 'width' if self.orientation == 'horizontal' else 'height'
+            policy = f'{axis}_policy'
+            if self.sizing_mode is None and getattr(self, axis) is None and props[policy] == 'auto':
+                props[policy] = 'max'
+        return props
 
 
 class Alert(MaterialListLike):
