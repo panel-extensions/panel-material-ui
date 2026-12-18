@@ -620,6 +620,50 @@ def test_nested_breadcrumbs_keyboard_menu_transition_keys(page):
     expect(page.locator(".MuiMenu-paper")).to_have_count(0)
     expect(segments.nth(2)).to_be_focused()
 
+    # 5. ArrowDown followed immediately by End / Home / ArrowUp moves focus once mounted.
+    def dispatch_same_tick(keys):
+        segments.nth(2).evaluate(
+            """(el, keys) => {
+                const root = el.getRootNode()
+                for (const key of keys) {
+                    const active = root.activeElement || document.activeElement
+                    active.dispatchEvent(
+                        new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})
+                    )
+                }
+            }""",
+            keys,
+        )
+
+    dispatch_same_tick(["ArrowDown", "End"])
+    expect(rows).to_have_count(4)
+    expect(rows.nth(3)).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(segments.nth(2)).to_be_focused()
+
+    dispatch_same_tick(["ArrowDown", "Home"])
+    expect(rows).to_have_count(4)
+    expect(rows.nth(0)).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(segments.nth(2)).to_be_focused()
+
+    dispatch_same_tick(["ArrowDown", "ArrowUp"])
+    expect(rows).to_have_count(4)
+    expect(rows.nth(0)).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(segments.nth(2)).to_be_focused()
+
+    # 6. ArrowDown followed immediately by ArrowDown + Enter selects the next row.
+    dispatch_same_tick(["ArrowDown", "ArrowDown", "Enter"])
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    wait_until(lambda: widget.active == (0, 0, 2), page)
+    expect(segments.nth(2)).to_be_focused()
 
 
 def test_nested_breadcrumbs_intercept_links_plain_click(page):

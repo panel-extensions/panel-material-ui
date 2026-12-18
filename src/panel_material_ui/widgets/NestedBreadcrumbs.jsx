@@ -171,7 +171,7 @@ MenuEmpty.muiSkipListHighlight = true
 // and keyboard handling that follows the WAI-ARIA menubar pattern.
 function SegmentMenu({
   anchorEl, entries, keyboard, onClose, onNeighbour, onPick, onTab, searchThreshold,
-  interceptLinks, view
+  interceptLinks, pendingKeysRef, view
 }) {
   const theme = useTheme()
   const searchable = searchThreshold != null && entries.length > searchThreshold
@@ -205,6 +205,43 @@ function SegmentMenu({
     return false
   }, [searchable])
 
+  const replayPendingKeys = React.useCallback((node) => {
+    const queued = pendingKeysRef?.current?.splice(0) ?? []
+    if (!queued.length || !node) { return }
+    const root = node.getRootNode()
+    for (const key of queued) {
+      const active = root.activeElement
+      const inInput = inputRef.current != null && active === inputRef.current
+      const all = Array.from(node.querySelectorAll('[role="menuitem"]:not(.Mui-disabled)'))
+      if (inInput) {
+        if (key === "ArrowDown" || key === "ArrowUp") {
+          const target = key === "ArrowDown" ? all[0] : all[all.length - 1]
+          if (target) { target.focus() }
+        } else if (key === "Enter") {
+          const first = entries.find((e) => e.item.selectable ?? true)
+          if (first) { onPick(first) }
+          return
+        }
+        continue
+      }
+      if (!all.length) { continue }
+      const idx = all.indexOf(active)
+      if (key === "Home") {
+        all[0].focus()
+      } else if (key === "End") {
+        all[all.length - 1].focus()
+      } else if (key === "ArrowDown") {
+        all[idx < 0 ? 0 : (idx + 1) % all.length].focus()
+      } else if (key === "ArrowUp") {
+        all[idx < 0 ? all.length - 1 : (idx - 1 + all.length) % all.length].focus()
+      } else if (key === "Enter") {
+        const target = idx >= 0 ? all[idx] : all[0]
+        if (target) { target.click() }
+        return
+      }
+    }
+  }, [entries, onPick, pendingKeysRef])
+
   const setListRef = React.useCallback((node) => {
     listRef.current = node
     if (focusFrameRef.current != null) {
@@ -213,16 +250,18 @@ function SegmentMenu({
     }
     if (node && !focusedRef.current) {
       focusedRef.current = true
-      if (!focusMenu(node)) {
+      if (focusMenu(node)) {
+        replayPendingKeys(node)
+      } else {
         focusFrameRef.current = requestAnimationFrame(() => {
           focusFrameRef.current = null
-          if (listRef.current) {
-            focusMenu(listRef.current)
+          if (listRef.current && focusMenu(listRef.current)) {
+            replayPendingKeys(listRef.current)
           }
         })
       }
     }
-  }, [focusMenu])
+  }, [focusMenu, replayPendingKeys])
 
   React.useEffect(() => () => {
     if (focusFrameRef.current != null) {
@@ -468,8 +507,10 @@ export function render({model, view}) {
   const menuRef = React.useRef(null)
   const menuKeyRef = React.useRef(0)
   const refocusRef = React.useRef(-1)
+  const pendingKeysRef = React.useRef([])
 
   function updateMenu(next) {
+    pendingKeysRef.current = []
     menuRef.current = next
     setMenu(next)
   }
@@ -689,7 +730,13 @@ export function render({model, view}) {
         neighbour(key === "ArrowLeft" ? -1 : 1)
         return
       }
-      if (key === "ArrowDown" || key === "ArrowUp" || key === "Home" || key === "End" || key === " " || key === "Enter") {
+      if (key === "ArrowDown" || key === "ArrowUp" || key === "Home" || key === "End" || key === "Enter") {
+        event.preventDefault()
+        event.stopPropagation()
+        pendingKeysRef.current.push(key)
+        return
+      }
+      if (key === " ") {
         event.preventDefault()
         return
       }
@@ -976,6 +1023,7 @@ export function render({model, view}) {
           onTab={tabOut}
           searchThreshold={menu_search_threshold}
           interceptLinks={intercept_links}
+          pendingKeysRef={pendingKeysRef}
           view={view}
         />
       ) : null}
