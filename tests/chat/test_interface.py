@@ -161,16 +161,17 @@ async def test_chat_interface_block_disables_input():
 
 
 @needs_queue
-async def test_chat_interface_queue_syncs_and_requeues_with_attachments():
+@pytest.mark.parametrize("caption", ["", "Look"])
+async def test_chat_interface_queue_syncs_and_requeues_with_attachments(caption):
     chat, gate = _gated_interface(when_busy="queue")
     chat.send("A")
     await async_wait_until(lambda: chat.disabled)
     image = Image("https://panel.holoviz.org/_static/logo_horizontal.png")
-    chat.send(Column(image, Markdown("Look")))
+    chat.send(Column(image, Markdown(caption)) if caption else image)
     chat.send(Markdown("B"))
     entry_id = chat.queued[0].id
     assert chat._widget.queued == [
-        {"id": entry_id, "text": "Look", "attachments": 1},
+        {"id": entry_id, "text": caption, "attachments": 1},
         {"id": chat.queued[1].id, "text": "B", "attachments": 0},
     ]
 
@@ -183,8 +184,9 @@ async def test_chat_interface_queue_syncs_and_requeues_with_attachments():
 
     chat._widget._handle_msg({"type": "input", "value": "Look again", "requeue": entry_id})
     assert [e.text for e in chat.queued] == ["Look again", "B"]
-    requeued = chat.queued[0].value
-    assert requeued.objects[0] is image
+    attachment, text = chat.queued[0].value.objects
+    assert attachment is image
+    assert text.object == "Look again"
     assert chat._editing == {}
 
     assert chat._handle_queue_msg("dequeue", "missing") == {
@@ -192,6 +194,30 @@ async def test_chat_interface_queue_syncs_and_requeues_with_attachments():
     }
     chat._handle_queue_msg("remove", chat.queued[1].id)
     assert [e.text for e in chat.queued] == ["Look again"]
+    gate.set()
+    await async_wait_until(lambda: len(chat.objects) >= 3)
+    gate.set()
+
+
+@needs_queue
+async def test_chat_interface_queue_keeps_text_upload_separate_from_caption():
+    chat, gate = _gated_interface(when_busy="queue")
+    chat.send("A")
+    await async_wait_until(lambda: chat.disabled)
+    widget = chat._widget
+    widget._update_file("notes.txt", "text/plain", b"File contents")
+    upload = widget.views[0]
+    widget._handle_msg({"type": "input", "value": ""})
+    entry_id = chat.queued[0].id
+    assert widget.queued == [{"id": entry_id, "text": "", "attachments": 1}]
+
+    chat._handle_queue_msg("dequeue", entry_id)
+    widget._handle_msg({"type": "input", "value": "Caption", "requeue": entry_id})
+    assert widget.queued == [{"id": chat.queued[0].id, "text": "Caption", "attachments": 1}]
+    attachment, caption = chat.queued[0].value.objects
+    assert attachment is upload
+    assert attachment.object == "File contents"
+    assert caption.object == "Caption"
     gate.set()
     await async_wait_until(lambda: len(chat.objects) >= 3)
     gate.set()

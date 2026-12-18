@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import typing as t
 from functools import partial
+from weakref import WeakSet
 
 import param
 from panel.chat.interface import CallbackState
 from panel.chat.interface import ChatInterface as PnChatInterface
+from panel.chat.message import ChatMessage
 from panel.layout import Column, Row
 from panel.pane.markup import Markdown
+from panel.viewable import Viewable
 
 from .feed import ChatFeed
 from .input import ChatAreaInput
@@ -22,12 +25,6 @@ ICON_MAP = {
 
 # Panel releases without ChatFeed.when_busy have no message queue.
 _HAS_QUEUE = "when_busy" in PnChatInterface.param
-
-
-def _attachments(value) -> list:
-    if isinstance(value, Column):
-        return [obj for obj in value.objects if not isinstance(obj, Markdown)]
-    return []
 
 
 class ChatInterface(ChatFeed, PnChatInterface):
@@ -67,6 +64,7 @@ class ChatInterface(ChatFeed, PnChatInterface):
         self._widget = None
         self._send_watcher = None
         self._editing = {}
+        self._text_uploads: WeakSet[Markdown] = WeakSet()
         super().__init__(**params)
         if _HAS_QUEUE:
             self._widget._queue_callback = self._handle_queue_msg
@@ -115,11 +113,26 @@ class ChatInterface(ChatFeed, PnChatInterface):
             disabled=disabled, send_while_loading=self.when_busy == "queue"
         )
 
+    def _queue_parts(self, entry) -> tuple[str, list]:
+        value = entry.value
+        if not isinstance(value, Viewable) or isinstance(value, ChatMessage):
+            return entry.text, []
+        objects = value.objects if isinstance(value, Column) else [value]
+        text, attachments = [], []
+        for obj in objects:
+            # Text files and typed captions both render as Markdown.
+            if not isinstance(obj, Markdown) or obj in self._text_uploads:
+                attachments.append(obj)
+            elif isinstance(obj.object, str):
+                text.append(obj.object)
+        return "\n\n".join(text), attachments
+
     def _sync_queued(self, event):
-        self._widget.queued = [
-            {"id": entry.id, "text": entry.text, "attachments": len(_attachments(entry.value))}
-            for entry in self.queued
-        ]
+        queued = []
+        for entry in self.queued:
+            text, attachments = self._queue_parts(entry)
+            queued.append({"id": entry.id, "text": text, "attachments": len(attachments)})
+        self._widget.queued = queued
 
     def _handle_queue_msg(self, action: str, id: str) -> dict | None:
         if action == "remove":
@@ -182,8 +195,10 @@ class ChatInterface(ChatFeed, PnChatInterface):
 
         editing = self._editing.pop(self._widget._requeue_id, None)
         objects = self._widget.views
+        self._text_uploads.update(obj for obj in objects if isinstance(obj, Markdown))
         if editing is not None:
-            objects = _attachments(editing[1].value) + objects
+            _, attachments = self._queue_parts(editing[1])
+            objects = attachments + objects
         if event and event.new:
             objects.append(Markdown(event.new))
         if not objects:
