@@ -2,18 +2,25 @@ from __future__ import annotations
 
 import html
 import inspect
+import threading
 import typing as t
 from collections.abc import Iterable
 from datetime import date, datetime, timezone
 from datetime import time as dt_time
 from logging import getLogger
+from weakref import WeakKeyDictionary
 
 import numpy as np
 import panel as pn
 import param
 from bokeh.models.formatters import NumeralTickFormatter, TickFormatter
 from panel.models.reactive_html import DOMEvent
-from panel.util import try_datetime64_to_datetime, value_as_date, value_as_datetime
+from panel.util import (
+    edit_readonly,
+    try_datetime64_to_datetime,
+    value_as_date,
+    value_as_datetime,
+)
 from panel.widgets.input import ArrayInput as _PnArrayInput
 from panel.widgets.input import DatetimeInput as _PnDatetimeInput
 from panel.widgets.input import DatetimeRangeInput as _PnDatetimeRangeInput
@@ -29,6 +36,7 @@ from .button import _ButtonBase
 
 if t.TYPE_CHECKING:
     from bokeh.document import Document
+    from bokeh.events import Event
 
 logger = getLogger(__name__)
 
@@ -100,10 +108,115 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
 
     __abstract = True
 
+    def __init__(self, **params):
+        self._input_lock = threading.RLock()
+        self._seq_lock = threading.Lock()
+        self._client_seq = 0
+        self._applied_enter_seq = 0
+        self._applied_value_input_seq = 0
+        self._attr_value_seqs: dict[tuple[str, str], int] = {}
+        self._enter_seqs: WeakKeyDictionary[DOMEvent, int] = WeakKeyDictionary()
+        self._preserve_value_input = False
+        super().__init__(**params)
+
     @param.depends('value', watch=True, on_init=True)
     def _sync_value_input(self):
+        if self._preserve_value_input:
+            return
         with edit_readonly_params(self, 'value_input'):
             self.value_input = self.value
+
+    def _server_change(
+        self, doc: Document, ref: str, subpath: str | None, attr: str,
+        old: t.Any, new: t.Any
+    ) -> None:
+        full_attr = f'{subpath}.{attr}' if subpath else attr
+        if (
+            full_attr in ('value', 'value_input')
+            and isinstance(new, str)
+            and full_attr not in self._changing.get(ref, [])
+        ):
+            key = (full_attr, new)
+            with self._seq_lock:
+                self._client_seq += 1
+                self._attr_value_seqs.pop(key, None)
+                self._attr_value_seqs[key] = self._client_seq
+                if len(self._attr_value_seqs) > 64:
+                    self._attr_value_seqs.pop(next(iter(self._attr_value_seqs)))
+        super()._server_change(doc, ref, subpath, attr, old, new)
+
+    def _server_event(self, doc: Document, event: Event) -> None:
+        if isinstance(event, DOMEvent) and event.node == 'enter':
+            with self._seq_lock:
+                self._client_seq += 1
+                self._enter_seqs[event] = self._client_seq
+        super()._server_event(doc, event)
+
+    def _process_events(self, events: dict[str, t.Any]) -> None:
+        with self._input_lock:
+            filtered = dict(events)
+            for attr in ('value', 'value_input'):
+                if attr not in filtered or not isinstance(filtered[attr], str):
+                    continue
+                key = (attr, filtered[attr])
+                with self._seq_lock:
+                    seq = self._attr_value_seqs.get(key)
+                    if seq is not None and seq < self._applied_enter_seq:
+                        self._attr_value_seqs.pop(key, None)
+                        filtered.pop(attr)
+                        continue
+                if attr == 'value_input' and seq is not None:
+                    self._applied_value_input_seq = max(self._applied_value_input_seq, seq)
+            if not filtered:
+                return
+            super()._process_events(filtered)
+
+    @staticmethod
+    def _extract_enter_value(event: DOMEvent) -> str | None:
+        data = getattr(event, 'data', None)
+        if not isinstance(data, dict):
+            return None
+        detail = data.get('detail')
+        if isinstance(detail, dict) and isinstance(detail.get('value'), str):
+            return detail['value']
+        target = data.get('target')
+        if isinstance(target, dict) and isinstance(target.get('value'), str):
+            return target['value']
+        return None
+
+    def _apply_enter_value(self, committed: str, preserve_value_input: bool = False) -> None:
+        is_str_value = isinstance(self.param.value, param.String)
+        if not preserve_value_input and is_str_value and self.value_input != committed:
+            super()._process_events({'value_input': committed})
+        params = self._process_property_change({'value': committed})
+        self_params = {k: v for k, v in params.items() if '.' not in k}
+        prev_preserve = self._preserve_value_input
+        self._preserve_value_input = preserve_value_input or (
+            is_str_value and self.value_input == committed
+        )
+        try:
+            if self_params:
+                with edit_readonly(self):
+                    self.param.update(**self_params)
+        finally:
+            self._preserve_value_input = prev_preserve
+
+    def _handle_enter(self, event: DOMEvent) -> None:
+        committed = self._extract_enter_value(event)
+        with self._seq_lock:
+            enter_seq = self._enter_seqs.pop(event, None)
+        with self._input_lock:
+            should_apply = committed is not None
+            newer_draft = False
+            if enter_seq is not None:
+                if enter_seq < self._applied_enter_seq:
+                    should_apply = False
+                else:
+                    self._applied_enter_seq = enter_seq
+                    newer_draft = self._applied_value_input_seq > enter_seq
+            if should_apply and committed is not None:
+                self._apply_enter_value(committed, preserve_value_input=newer_draft)
+        self.param.trigger('enter_pressed')
 
 
 class TextInput(_TextInputBase):
@@ -126,9 +239,6 @@ class TextInput(_TextInputBase):
 
     _esm_base = "TextField.jsx"
 
-    def _handle_enter(self, event: DOMEvent):
-        self.param.trigger('enter_pressed')
-
 
 class PasswordInput(_TextInputBase):
     """
@@ -149,9 +259,6 @@ class PasswordInput(_TextInputBase):
         Event when the enter key has been pressed.""")
 
     _esm_base = "PasswordField.jsx"
-
-    def _handle_enter(self, event: DOMEvent):
-        self.param.trigger('enter_pressed')
 
 
 class TextAreaInput(_TextInputBase):
@@ -212,9 +319,6 @@ class TextAreaInput(_TextInputBase):
         Event when Shift+Enter has been pressed.""")
 
     _esm_base = "TextArea.jsx"
-
-    def _handle_enter(self, event: DOMEvent):
-        self.param.trigger('enter_pressed')
 
 
 class MissingFileChunkError(RuntimeError):

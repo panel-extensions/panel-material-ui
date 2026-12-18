@@ -4,6 +4,7 @@ import numpy as np
 import param
 import pytest
 from panel import config
+from panel.models.reactive_html import DOMEvent
 
 from panel_material_ui.chat import ChatAreaInput
 from panel_material_ui.widgets import (
@@ -303,3 +304,90 @@ def test_time_picker_parses_frontend_value():
     widget = TimePicker()
     assert widget._process_property_change({'value': '09:05:07'}) == {'value': time(9, 5, 7)}
     assert widget._process_property_change({'value': None}) == {'value': None}
+
+
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput])
+def test_text_input_enter_applies_committed_value_before_watcher(widget_type, document, comm):
+    """Submitting Enter with committed text must update value and value_input before enter_pressed fires."""
+    widget = widget_type(value='old')
+    model = widget.get_root(document, comm=comm)
+    order = []
+    seen = []
+
+    widget.param.watch(lambda e: order.append(('value_input', e.new)), 'value_input')
+    widget.param.watch(lambda e: order.append(('value', e.new)), 'value')
+    widget.param.watch(
+        lambda e: (order.append(('enter', widget.value)), seen.append((widget.value, widget.value_input))),
+        'enter_pressed',
+    )
+
+    widget._handle_enter(DOMEvent(model, node='enter', data={'detail': {'value': 'new'}}))
+    assert seen == [('new', 'new')]
+    assert order == [('value_input', 'new'), ('value', 'new'), ('enter', 'new')]
+
+    # Re-submitting the same value fires enter_pressed once without re-firing value watchers.
+    widget._handle_enter(DOMEvent(model, node='enter', data={'detail': {'value': 'new'}}))
+    assert seen == [('new', 'new'), ('new', 'new')]
+    assert order == [('value_input', 'new'), ('value', 'new'), ('enter', 'new'), ('enter', 'new')]
+
+
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput])
+def test_text_input_enter_drops_stale_change_and_preserves_newer_draft(widget_type, document, monkeypatch):
+    """Out-of-order threaded updates must neither clobber a cleared value nor overwrite a newer draft."""
+    widget = widget_type(value='old')
+    model = widget.get_root(document)
+    ref = model.ref['id']
+
+    # Prevent _server_change/_server_event from immediately dispatching so we can
+    # replay the worker-thread callbacks in the exact racing order.
+    monkeypatch.setattr(widget, '_change_event', lambda doc: None)
+    monkeypatch.setattr(widget, '_comm_event', lambda doc, event: None)
+
+    # Case 1: Enter runs before the pre-Enter value_input change; watcher clears the field.
+    seen = []
+    def clear_on_enter(event):
+        seen.append((widget.value, widget.value_input))
+        widget.value = ''
+
+    watcher = widget.param.watch(clear_on_enter, 'enter_pressed')
+    widget._server_change(document, ref, None, 'value_input', 'old', 'first')
+    enter_event = DOMEvent(model, node='enter', data={'detail': {'value': 'first'}})
+    widget._server_event(document, enter_event)
+
+    widget._handle_enter(enter_event)
+    assert seen == [('first', 'first')]
+    assert widget.value == ''
+    assert widget.value_input == ''
+
+    # Delayed pre-Enter value_input must be ignored as stale.
+    widget._process_events({'value_input': 'first'})
+    assert widget.value == ''
+    assert widget.value_input == ''
+
+    # Case 2: A newer draft typed after Enter arrives before Enter runs.
+    widget.param.unwatch(watcher)
+    seen2 = []
+    widget.param.watch(lambda e: seen2.append((widget.value, widget.value_input)), 'enter_pressed')
+
+    widget._server_change(document, ref, None, 'value_input', '', 'draft1')
+    enter_event2 = DOMEvent(model, node='enter', data={'detail': {'value': 'draft1'}})
+    widget._server_event(document, enter_event2)
+    widget._server_change(document, ref, None, 'value_input', 'draft1', 'draft2')
+
+    widget._process_events({'value_input': 'draft2'})
+    widget._handle_enter(enter_event2)
+    assert seen2 == [('draft1', 'draft2')]
+    assert widget.value == 'draft1'
+    assert widget.value_input == 'draft2'
+
+
+def test_array_input_enter_parses_committed_value(document, comm):
+    """Subclasses overriding _process_property_change must parse the committed text on Enter."""
+    widget = ArrayInput(value=np.array([1, 2]))
+    model = widget.get_root(document, comm=comm)
+    seen = []
+    widget.param.watch(lambda e: seen.append(widget.value.copy()), 'enter_pressed')
+
+    widget._handle_enter(DOMEvent(model, node='enter', data={'detail': {'value': '[3, 4]'}}))
+    assert len(seen) == 1
+    np.testing.assert_array_equal(seen[0], [3, 4])

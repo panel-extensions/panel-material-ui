@@ -1854,18 +1854,128 @@ export function isNumber(obj) {
 
 const HOLD_HEIGHT_TIMEOUT = 2000
 const CONTENT_HEIGHT_MODES = new Set([null, undefined, "fixed", "stretch_width"])
-// Frames to wait for the layout to mount new child views before treating
-// the ones it has not mounted, e.g. those of inactive tabs, as not shown.
-const MOUNT_FRAMES = 3
 
 function content_sized(model) {
   return model.height == null && model.height_policy !== "max" && CONTENT_HEIGHT_MODES.has(model.sizing_mode)
 }
 
-// Tabulator reports it has finished before it has built and laid out its
-// rows; it exposes `is_drawing` until then.
-function drawing(view) {
-  return view.is_drawing === true || [...(view.child_views ?? [])].some(drawing)
+// Child models the layout intends to mount, excluding children it omits such
+// as inactive tabs, collapsed bodies or closed overlays. Returns null for
+// views whose mounting contract is unknown so callers check only mounted
+// or tracked descendants.
+function intended_child_models(view) {
+  const data = view.model?.data
+  const children = view.model?.children
+  if (data == null || !Array.isArray(children)) {
+    return null
+  }
+  if (
+    children.includes("_slots") ||
+    (children.includes("small") && children.includes("large")) ||
+    (children.includes("attached") && !children.includes("objects"))
+  ) {
+    return null
+  }
+  const models = new Set()
+  const add = (value) => {
+    if (value != null) {
+      models.add(value)
+    }
+  }
+  for (const name of children) {
+    if (name === "attached") {
+      continue
+    }
+    const value = data[name]
+    if (value == null) {
+      continue
+    }
+    if (name === "objects" && Array.isArray(value)) {
+      if ("active" in data && "_names" in data) {
+        if (Array.isArray(data.active)) {
+          for (let i = 0; i < value.length; i++) {
+            if (data.active.includes(i)) {
+              add(value[i])
+            }
+          }
+        } else if (value.length > 0) {
+          const active = data.active
+          const index = Number.isInteger(active) && active >= 0 && active < value.length ? active : 0
+          add(value[index])
+        }
+        continue
+      }
+      if ("collapsed" in data && data.collapsed) {
+        continue
+      }
+      if ("open" in data && !data.open && (!("variant" in data) || data.variant === "temporary")) {
+        continue
+      }
+    }
+    if (name === "_headers" && Array.isArray(value) && "_names" in data) {
+      const names = data._names
+      for (let i = 0; i < value.length; i++) {
+        if (!names?.[i]) {
+          add(value[i])
+        }
+      }
+      continue
+    }
+    if (name === "header" && data.hide_header) {
+      continue
+    }
+    if ((name === "actions" || name === "primary_action") && "open" in data && !data.open) {
+      continue
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        add(item)
+      }
+    } else {
+      add(value)
+    }
+  }
+  return models
+}
+
+// Whether a child view and all intended nested descendants have mounted,
+// finished rendering and stopped drawing (e.g. Tabulator's `is_drawing`).
+function view_ready(parent, view) {
+  if (view == null || view.is_destroyed || !view.el?.isConnected) {
+    return false
+  }
+  const shadow = view.model?.use_shadow_dom || view.react_root === undefined
+  if (shadow && parent?._child_rendered != null && parent._child_rendered.get(view) !== true) {
+    return false
+  }
+  if (!view.has_finished() || view.is_drawing === true) {
+    return false
+  }
+  return children_ready(view)
+}
+
+function children_ready(view) {
+  const intended = intended_child_models(view)
+  if (intended != null) {
+    for (const model of intended) {
+      const child_view = view.get_child_view?.(model)
+      if (!view_ready(view, child_view)) {
+        return false
+      }
+    }
+    return true
+  }
+  for (const child_view of view.child_views ?? []) {
+    if (child_view.is_destroyed) {
+      continue
+    }
+    if (child_view.el?.isConnected || view._child_rendered?.has(child_view)) {
+      if (!view_ready(view, child_view)) {
+        return false
+      }
+    }
+  }
+  return true
 }
 
 // The layout's own elements that are scrolled, skipping the children's.
@@ -1951,6 +2061,9 @@ export function use_hold_height(view) {
       if (held != null) {
         // A further change while holding keeps the original height.
         clearTimeout(held.timer)
+        cancelAnimationFrame(held.frame)
+        held.frame = 0
+        held.frames = 0
         held.timer = setTimeout(release, HOLD_HEIGHT_TIMEOUT)
         return
       }
@@ -1983,36 +2096,29 @@ export function use_hold_height(view) {
         extents,
         timer: setTimeout(release, HOLD_HEIGHT_TIMEOUT),
         frame: 0,
-        views: new Set(),
+        frames: 0,
       }
     }
 
-    // Called once per children property in each update pass; release once
-    // the views created for any of them have rendered and been painted.
-    const settle = (new_views) => {
+    // Called once per children property in each update pass; release once the
+    // intended visible child views (and their nested views) have mounted,
+    // finished rendering and been painted.
+    const settle = () => {
       if (held == null) {
         return
       }
-      for (const child_view of new_views) {
-        held.views.add(child_view)
-      }
       cancelAnimationFrame(held.frame)
-      let frames = 0
-      let waited = 0
+      held.frames = 0
       const check = () => {
         if (held == null) {
           return
         }
-        waited++
-        // React registers each child view it renders with the parent, so a
-        // new view that is neither registered nor attached after a few
-        // frames is one the layout does not show.
-        const views = [...held.views].filter((v) => !v.is_destroyed)
-        const mounted = views.filter((v) => v.el.isConnected || view._child_rendered?.has(v))
-        const mounting = mounted.length < views.length && waited < MOUNT_FRAMES
-        const pending = mounting || mounted.some((v) => !v.has_finished() || drawing(v))
-        frames = pending ? 0 : frames + 1
-        if (frames >= 2) {
+        if (view.is_destroyed || !held.el.isConnected) {
+          release()
+          return
+        }
+        held.frames = children_ready(view) ? held.frames + 1 : 0
+        if (held.frames >= 2) {
           release()
         } else {
           held.frame = requestAnimationFrame(check)
@@ -2516,6 +2622,7 @@ export function useDraftInput(model, {multiline = false} = {}) {
   const composingRef = React.useRef(false)
   const lastEditRef = React.useRef(0)
   const syncTimerRef = React.useRef(null)
+  const dirtyRef = React.useRef(false)
 
   const updateDraft = (text) => {
     draftRef.current = text
@@ -2529,10 +2636,12 @@ export function useDraftInput(model, {multiline = false} = {}) {
       return
     }
     if (!focusedRef.current) {
+      dirtyRef.current = false
       updateDraft(remote)
     } else if (!composingRef.current) {
       const idle = Date.now() - lastEditRef.current
       if (idle >= TYPING_IDLE_MS) {
+        dirtyRef.current = false
         updateDraft(remote)
       } else {
         syncTimerRef.current = setTimeout(syncFromModel, TYPING_IDLE_MS - idle)
@@ -2544,16 +2653,22 @@ export function useDraftInput(model, {multiline = false} = {}) {
   React.useEffect(syncFromModel, [value_input])
   React.useEffect(() => () => clearTimeout(syncTimerRef.current), [])
 
-  const commit = () => setValue(draftRef.current)
+  const commit = () => {
+    dirtyRef.current = false
+    setValue(draftRef.current)
+  }
 
   const inputProps = {
     onBlur: () => {
       focusedRef.current = false
-      commit()
+      if (dirtyRef.current) {
+        commit()
+      }
       syncFromModel()
     },
     onChange: (event) => {
       lastEditRef.current = Date.now()
+      dirtyRef.current = true
       updateDraft(event.target.value)
       setValueInput(event.target.value)
     },
@@ -2578,8 +2693,32 @@ export function useDraftInput(model, {multiline = false} = {}) {
       if (multiline) {
         event.preventDefault()
       }
-      commit()
-      model.send_event("enter", event)
+      const committed = typeof event.target?.value === "string" ? event.target.value : draftRef.current
+      if (committed !== draftRef.current) {
+        updateDraft(committed)
+        setValueInput(committed)
+      }
+      dirtyRef.current = false
+      // Carry the committed text in the submit event so Python applies value
+      // and triggers enter_pressed as one ordered operation rather than racing
+      // a separate model property patch in threaded servers.
+      model.send_event("enter", {
+        type: event.type,
+        altKey: event.altKey,
+        charCode: event.charCode,
+        ctrlKey: event.ctrlKey,
+        key: event.key,
+        keyCode: event.keyCode,
+        locale: event.locale,
+        location: event.location,
+        metaKey: event.metaKey,
+        repeat: event.repeat,
+        shiftKey: event.shiftKey,
+        which: event.which,
+        target: event.target,
+        currentTarget: event.currentTarget,
+        detail: {value: committed},
+      })
     },
   }
   return {draft, inputProps}
