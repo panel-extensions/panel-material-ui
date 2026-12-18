@@ -434,11 +434,11 @@ class NavigationRail(MenuBase):
     @param.depends('items', watch=True)
     def _sync_items(self):
         # The base class bounds active by the number of items, but active may
-        # be a path here. Re-derive the path from value instead, since the
-        # same path may now address a different item.
+        # be a path here. Re-derive the path from value instead, preserving
+        # the selected destination across badge updates and duplicate labels.
         if self.value is None:
             return
-        path = self._lookup_path(self.value)
+        path = self._lookup_path(self.value, prefer_active=True)
         self.active = None if path is None else self._to_index(path)
 
     @staticmethod
@@ -486,9 +486,9 @@ class NavigationRail(MenuBase):
             item2 = {k: v for k, v in item2.items() if k not in ('badge', 'items')}
         return super()._items_equal(item1, item2)
 
-    def _walk(self):
+    def _walk(self, items=None):
         """Yields the path and item of every section, destination and sub-destination."""
-        for i, item in enumerate(self.items):
+        for i, item in enumerate(self.items if items is None else items):
             yield (i,), item
             if self._is_section(item):
                 for j, child in enumerate(item['items']):
@@ -499,16 +499,27 @@ class NavigationRail(MenuBase):
                 for j, sub in enumerate(self._menu(item) or []):
                     yield (i, j), sub
 
-    def _resolve(self, path):
+    @staticmethod
+    def _normalize_path(path):
+        if isinstance(path, int) and not isinstance(path, bool) and path >= 0:
+            return (path,)
+        if (
+            isinstance(path, tuple)
+            and path
+            and all(isinstance(i, int) and not isinstance(i, bool) and i >= 0 for i in path)
+        ):
+            return path
+        return None
+
+    def _resolve(self, path, items=None):
         """
         Returns the item at a path and its kind: 'section', 'destination' or
         'menu' for a sub-destination, or (None, None) if there is none.
         """
-        if isinstance(path, int):
-            path = (path,)
-        if not (isinstance(path, tuple) and path and all(isinstance(i, int) and i >= 0 for i in path)):
+        path = self._normalize_path(path)
+        if path is None:
             return None, None
-        kind, children, item = None, self.items, None
+        kind, children, item = None, (self.items if items is None else items), None
         for i in path:
             if children is None or i >= len(children):
                 return None, None
@@ -521,21 +532,53 @@ class NavigationRail(MenuBase):
                 kind, children = 'menu', None
         return item, kind
 
-    def _lookup_item(self, index):
-        item, kind = self._resolve(index)
+    def _lookup_item(self, index, items=None):
+        item, kind = self._resolve(index, items)
         if kind == 'section' or self._is_spacer(item):
             return None
         if isinstance(item, tuple):
             item = {'label': item[0], 'value': item[1]}
         return item
 
-    def _lookup_path(self, item):
-        # Prefer the shallowest match, e.g. a destination over an equal sub-destination.
-        paths = [
-            path for path, current in self._walk()
-            if self._resolve(path)[1] != 'section' and self._items_equal(current, item)
+    def _lookup_path(self, item, items=None, *, prefer_active: bool = False):
+        if item is None or self._is_spacer(item):
+            return None
+        entries = [
+            (path, current) for path, current in self._walk(items)
+            if self._resolve(path, items)[1] != 'section' and not self._is_spacer(current)
         ]
-        return min(paths, key=len, default=None)
+        active_path = self._normalize_path(self.active) if prefer_active else None
+
+        def pick(paths):
+            if not paths:
+                return None
+            if active_path in paths:
+                return active_path
+            # Prefer the shallowest match, e.g. a destination over an equal sub-destination.
+            return min(paths, key=len)
+
+        identity_paths = [path for path, current in entries if current is item]
+        if identity_paths:
+            return pick(identity_paths)
+
+        item_id = item.get('id') if isinstance(item, dict) else None
+        if item_id is not None:
+            id_paths = [
+                path for path, current in entries
+                if isinstance(current, dict) and current.get('id') == item_id
+            ]
+            return pick(id_paths)
+
+        if active_path is not None:
+            current = self._lookup_item(active_path, items)
+            if current is not None and self._items_equal(current, item):
+                return active_path
+
+        equal_paths = [
+            path for path, current in entries
+            if self._items_equal(current, item)
+        ]
+        return pick(equal_paths)
 
     @param.depends('active', watch=True)
     def _sync_active(self):
@@ -549,9 +592,7 @@ class NavigationRail(MenuBase):
     def _sync_value(self):
         # Keep the active path while it holds the value, since sub-destinations
         # in different menus often share a label.
-        if self.value is not None and self._items_equal(self._lookup_item(self.active), self.value):
-            return
-        path = None if self.value is None else self._lookup_path(self.value)
+        path = None if self.value is None else self._lookup_path(self.value, prefer_active=True)
         with _syncing(self, ['active']):
             self.active = None if path is None else self._to_index(path)
 

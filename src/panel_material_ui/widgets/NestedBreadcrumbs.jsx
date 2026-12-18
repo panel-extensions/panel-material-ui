@@ -178,6 +178,8 @@ function SegmentMenu({
   const [query, setQuery] = React.useState("")
   const inputRef = React.useRef(null)
   const listRef = React.useRef(null)
+  const focusedRef = React.useRef(false)
+  const focusFrameRef = React.useRef(null)
 
   const q = query.trim().toLowerCase()
   const shown = q ? entries.filter((e) => labelText(e.item.label).toLowerCase().includes(q)) : entries
@@ -186,19 +188,46 @@ function SegmentMenu({
     listRef.current ? Array.from(listRef.current.querySelectorAll('[role="menuitem"]:not(.Mui-disabled)')) : []
   )
 
-  React.useEffect(() => {
-    // Wait for the menu to be laid out before moving focus into it.
-    const id = setTimeout(() => {
-      if (searchable && inputRef.current) {
-        inputRef.current.focus()
-        return
+  const focusMenu = React.useCallback((node) => {
+    if (!node) { return false }
+    const root = node.getRootNode()
+    if (searchable && inputRef.current) {
+      inputRef.current.focus()
+      return root.activeElement === inputRef.current
+    }
+    const all = Array.from(node.querySelectorAll('[role="menuitem"]:not(.Mui-disabled)'))
+    const selected = all.find((el) => el.classList.contains("Mui-selected"))
+    const target = selected || all[0]
+    if (target) {
+      target.focus()
+      return root.activeElement === target
+    }
+    return false
+  }, [searchable])
+
+  const setListRef = React.useCallback((node) => {
+    listRef.current = node
+    if (focusFrameRef.current != null) {
+      cancelAnimationFrame(focusFrameRef.current)
+      focusFrameRef.current = null
+    }
+    if (node && !focusedRef.current) {
+      focusedRef.current = true
+      if (!focusMenu(node)) {
+        focusFrameRef.current = requestAnimationFrame(() => {
+          focusFrameRef.current = null
+          if (listRef.current) {
+            focusMenu(listRef.current)
+          }
+        })
       }
-      const all = rows()
-      const selected = all.find((el) => el.classList.contains("Mui-selected"))
-      const target = selected || all[0]
-      if (target) { target.focus() }
-    }, 0)
-    return () => clearTimeout(id)
+    }
+  }, [focusMenu])
+
+  React.useEffect(() => () => {
+    if (focusFrameRef.current != null) {
+      cancelAnimationFrame(focusFrameRef.current)
+    }
   }, [])
 
   const onKeyDownCapture = (event) => {
@@ -331,7 +360,7 @@ function SegmentMenu({
       onClose={() => onClose(keyboard)}
       autoFocus={false}
       view={view}
-      listProps={{ref: listRef, onKeyDownCapture}}
+      listProps={{ref: setListRef, onKeyDownCapture}}
       paperProps={{className: "nb-menu", sx: searchable ? {minWidth: 240} : undefined}}
     >
       {children}
@@ -436,6 +465,14 @@ export function render({model, view}) {
   // Menu UI state
   const [menu, setMenu] = React.useState(null)
   const [focusIndex, setFocusIndex] = React.useState(-1)
+  const menuRef = React.useRef(null)
+  const menuKeyRef = React.useRef(0)
+  const refocusRef = React.useRef(-1)
+
+  function updateMenu(next) {
+    menuRef.current = next
+    setMenu(next)
+  }
 
   // Depth here is *chain index*. If we render the placeholder, its depth is chain.length.
   function siblingsAtDepth(depth) {
@@ -518,7 +555,18 @@ export function render({model, view}) {
   // A menu belongs to the segment it was opened from: close it when the trail
   // changes shape, since its index and anchor may then refer to another one.
   const shapeKey = `${isCompact}|${shown.map((seg) => `${seg.kind}:${seg.depth ?? ""}`).join(",")}`
-  React.useEffect(() => { setMenu(null) }, [shapeKey])
+  React.useEffect(() => {
+    refocusRef.current = -1
+    updateMenu(null)
+  }, [shapeKey])
+
+  React.useLayoutEffect(() => {
+    if (!menu && refocusRef.current >= 0) {
+      const i = refocusRef.current
+      refocusRef.current = -1
+      focusSegment(i)
+    }
+  }, [menu])
 
   function menuEntries(seg) {
     if (!seg) { return [] }
@@ -567,39 +615,40 @@ export function render({model, view}) {
   function openMenu(i, keyboard = false) {
     const seg = shown[i]
     if (!hasMenu(seg)) { return false }
+    refocusRef.current = -1
     setFocusIndex(i)
     const anchor = navRef.current?.querySelector(`[data-nb-anchor="${i}"]`) || segmentEl(i)
-    setMenu({index: i, keyboard, anchor, key: Date.now()})
+    menuKeyRef.current += 1
+    updateMenu({index: i, keyboard, anchor, key: menuKeyRef.current})
     return true
   }
 
   function closeMenu(refocus) {
-    const i = menu ? menu.index : -1
-    setMenu(null)
-    if (refocus && i >= 0) {
-      setTimeout(() => focusSegment(i), 0)
-    }
+    const i = menuRef.current ? menuRef.current.index : -1
+    refocusRef.current = refocus ? i : -1
+    updateMenu(null)
   }
 
   function tabOut() {
-    const i = menu ? menu.index : -1
-    setMenu(null)
+    const i = menuRef.current ? menuRef.current.index : -1
+    refocusRef.current = -1
+    updateMenu(null)
     if (i >= 0) { focusSegment(i) }
   }
 
   function neighbour(step) {
-    if (!menu) { return }
-    let i = menu.index + step
+    const activeMenu = menuRef.current
+    if (!activeMenu) { return }
+    let i = activeMenu.index + step
     while (i >= 0 && i < shown.length && !hasMenu(shown[i])) {
       i += step
     }
     if (i < 0 || i >= shown.length) { return }
-    setMenu(null)
-    setTimeout(() => openMenu(i, true), 0)
+    openMenu(i, true)
   }
 
   function pick(entry) {
-    const keyboard = menu?.keyboard
+    const keyboard = menuRef.current?.keyboard
     if (entry.fold) {
       truncateTo(entry.depth)
     } else {
@@ -621,6 +670,30 @@ export function render({model, view}) {
     const i = segmentIndex(event.target)
     if (i < 0) { return }
     const key = event.key
+    const activeMenu = menuRef.current
+    if (activeMenu && hasMenu(shown[activeMenu.index]) && activeMenu.anchor?.isConnected) {
+      if (key === "Escape") {
+        event.preventDefault()
+        event.stopPropagation()
+        closeMenu(true)
+        return
+      }
+      if (key === "Tab") {
+        event.stopPropagation()
+        tabOut()
+        return
+      }
+      if (key === "ArrowLeft" || key === "ArrowRight") {
+        event.preventDefault()
+        event.stopPropagation()
+        neighbour(key === "ArrowLeft" ? -1 : 1)
+        return
+      }
+      if (key === "ArrowDown" || key === "ArrowUp" || key === "Home" || key === "End" || key === " " || key === "Enter") {
+        event.preventDefault()
+        return
+      }
+    }
     if (key === "ArrowLeft" || key === "ArrowRight") {
       event.preventDefault()
       const step = key === "ArrowLeft" ? -1 : 1
@@ -647,7 +720,7 @@ export function render({model, view}) {
 
   function onNavKeyUp(event) {
     const i = segmentIndex(event.target)
-    if (i >= 0 && event.key === " " && openMenu(i, true)) {
+    if (i >= 0 && event.key === " " && !menuRef.current && openMenu(i, true)) {
       event.preventDefault()
     }
   }

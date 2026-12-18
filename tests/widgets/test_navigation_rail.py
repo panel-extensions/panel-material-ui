@@ -354,3 +354,97 @@ def test_navigation_rail_replaced_items_without_value_reset_active():
     rail.items = [SECTION_ITEMS[0], SECTION_ITEMS[4]]
     assert rail.active is None
     assert rail.value is None
+
+
+def test_navigation_rail_duplicate_sublabel_badge_refresh_keeps_active_path():
+    """Updating a badge must keep the active sub-destination when menus share labels (#862)."""
+    rail = NavigationRail(
+        items=[{"label": k, "menu": [{"label": "Overview"}]} for k in ["A", "B"]],
+        active=(1, 0),
+    )
+    selected = rail.value
+    rail.update_item(rail.items[1], badge=2)
+    assert rail.active == (1, 0)
+    assert rail.value is selected
+    assert rail.items[1]["badge"] == 2
+
+    # Replacing items with fresh dicts still preserves the matching active path
+    rail.items = [
+        {"label": "A", "menu": [{"label": "Overview"}]},
+        {"label": "B", "badge": 3, "menu": [{"label": "Overview"}]},
+    ]
+    assert rail.active == (1, 0)
+
+    # Updating the active sub-destination itself keeps its path too
+    rail.update_item(rail.items[1]["menu"][0], badge=4)
+    assert rail.active == (1, 0)
+
+
+def test_navigation_rail_duplicate_sublabel_reorder_tracks_identity_and_id():
+    """Reordering menus with duplicate sublabels follows object identity and stable id (#862)."""
+    items = [{"label": k, "menu": [{"label": "Overview"}]} for k in ["A", "B"]]
+    rail = NavigationRail(items=items, active=(0, 0))
+    selected = rail.value
+
+    rail.items = [items[1], items[0]]
+    assert rail.active == (1, 0)
+    assert rail.value is selected
+
+    rail.items = [items[0], items[1]]
+    assert rail.active == (0, 0)
+    assert rail.value is selected
+
+    # Fresh dicts with stable ids follow the id across reorder even when labels match
+    id_rail = NavigationRail(
+        items=[
+            {"label": "A", "menu": [{"id": "a-overview", "label": "Overview"}]},
+            {"label": "B", "menu": [{"id": "b-overview", "label": "Overview"}]},
+        ],
+        active=(0, 0),
+    )
+    id_rail.items = [
+        {"label": "B", "badge": 2, "menu": [{"id": "b-overview", "label": "Overview"}]},
+        {"label": "A", "menu": [{"id": "a-overview", "label": "Overview"}]},
+    ]
+    assert id_rail.active == (1, 0)
+    assert id_rail.value["id"] == "a-overview"
+
+
+def test_navigation_rail_duplicate_sublabel_removal():
+    """Removing items with duplicate sublabels shifts or clears active without jumping (#862)."""
+    # Removing a sibling before the active menu shifts active to the selected item's new path
+    items = [{"label": k, "menu": [{"label": "Overview"}]} for k in ["A", "B"]]
+    rail = NavigationRail(items=items, active=(1, 0))
+    selected = rail.value
+    rail.items = [items[1]]
+    assert rail.active == (0, 0)
+    assert rail.value is selected
+
+    # Removing an active item with a stable id resets active even if another item shares its label
+    id_rail = NavigationRail(
+        items=[
+            {"label": "A", "menu": [{"id": "a-overview", "label": "Overview"}]},
+            {"label": "B", "menu": [{"id": "b-overview", "label": "Overview"}]},
+        ],
+        active=(1, 0),
+    )
+    id_rail.items = [{"label": "A", "menu": [{"id": "a-overview", "label": "Overview"}]}]
+    assert id_rail.active is None
+    assert id_rail.value is None
+
+    # Same when the remaining equal-label item has no id
+    mixed_rail = NavigationRail(
+        items=[
+            {"label": "A", "menu": [{"label": "Overview"}]},
+            {"label": "B", "menu": [{"id": "b-overview", "label": "Overview"}]},
+        ],
+        active=(1, 0),
+    )
+    mixed_rail.items = [{"label": "A", "menu": [{"label": "Overview"}]}]
+    assert mixed_rail.active is None
+    assert mixed_rail.value is None
+
+    # Setting value by identity selects that exact duplicate sub-destination
+    dup = NavigationRail(items=DUPLICATE_ITEMS, active=0)
+    dup.value = DUPLICATE_ITEMS[2]["menu"][0]
+    assert dup.active == (2, 0)
