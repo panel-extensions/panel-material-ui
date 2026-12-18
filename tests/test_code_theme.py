@@ -55,6 +55,29 @@ def test_mode_half_overrides_top_level_code():
     assert 'code' not in config
 
 
+@pytest.mark.parametrize(('mode', 'other', 'index'), [('light', 'dark', 0), ('dark', 'light', 1)])
+def test_single_mode_code_theme(mode, other, index):
+    config = {mode: {'code': 'solarized'}}
+    assert resolve_code_theme(config) == {mode: {'code': SOLARIZED[index]}, other: {}}
+
+
+def test_single_mode_overrides_shared_settings():
+    config = {
+        'code': 'solarized',
+        'palette': {'primary': {'main': '#0000ff'}, 'secondary': {'main': '#00ff00'}},
+        'light': {'code': 'monokai', 'palette': {'primary': {'main': '#ff0000'}}},
+    }
+    original = copy.deepcopy(config)
+    assert resolve_code_theme(config) == {
+        'light': {
+            'code': MONOKAI,
+            'palette': {'primary': {'main': '#ff0000'}, 'secondary': {'main': '#00ff00'}},
+        },
+        'dark': {'code': SOLARIZED[1], 'palette': original['palette']},
+    }
+    assert config == original
+
+
 def test_default_is_panel_palette():
     light, dark = code_theme_palettes('default')
     config = resolve_code_theme({'code': 'default'})
@@ -62,7 +85,7 @@ def test_default_is_panel_palette():
     assert config['dark']['code']['block-bg'] == 'var(--code-bg-color)'
 
 
-@pytest.mark.parametrize('config', [None, {}, {'palette': {'primary': {'main': '#ff0000'}}}])
+@pytest.mark.parametrize('config', [None, {}, {'palette': {'primary': {'main': '#ff0000'}}}, {'dark': {'spacing': 4}}])
 def test_config_without_code_is_unchanged(config):
     assert resolve_code_theme(config) is config
 

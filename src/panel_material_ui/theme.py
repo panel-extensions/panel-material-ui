@@ -36,16 +36,24 @@ MODES = ('light', 'dark')
 _code_theme_warned = False
 
 
+def _merge_theme_settings(shared: dict, overrides: dict) -> dict:
+    merged = shared.copy()
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(shared.get(key), dict):
+            value = _merge_theme_settings(shared[key], value)
+        merged[key] = value
+    return merged
+
+
 def resolve_code_theme(theme_config: Any) -> Any:
     """
     Returns a copy of a theme_config in which every code theme is replaced
     by its palette for the color mode it applies to, mapping the name of
     each --code-* variable, without the prefix, to its color.
 
-    A top-level code theme applies to both modes, so the config is split
-    into a light and a dark half if it is not already, a code theme in a
-    half applies to that mode. The frontend cannot resolve Pygments
-    styles, which is why this happens before the config is sent.
+    The frontend only selects a mode when both light and dark are present.
+    Each mode inherits the top-level settings and can override them,
+    including the code theme.
     """
     global _code_theme_warned
     if not isinstance(theme_config, dict):
@@ -69,19 +77,20 @@ def resolve_code_theme(theme_config: Any) -> Any:
             config[mode] = {k: v for k, v in theme_config[mode].items() if k != 'code'}
         return config
     code = theme_config.get('code')
+    if code is None and not any(config[mode]['code'] is not None for mode in halves):
+        return config
     palettes = None if code is None else code_theme_palettes(code)
-    # The frontend only picks a mode half if the config has both.
-    if palettes and (config.get('light') is None or config.get('dark') is None):
-        return {mode: {**config, 'code': palette} for mode, palette in zip(MODES, palettes, strict=True)}
+    shared = {k: v for k, v in config.items() if k not in MODES}
+    resolved = {}
     for index, mode in enumerate(MODES):
-        half = config.get(mode)
-        if not isinstance(half, dict):
-            continue
+        overrides = config.get(mode)
+        half = _merge_theme_settings(shared, overrides if isinstance(overrides, dict) else {})
         if half.get('code') is not None:
-            config[mode] = {**half, 'code': code_theme_palettes(half['code'])[index]}
+            half['code'] = code_theme_palettes(half['code'])[index]
         elif palettes:
-            config[mode] = {**half, 'code': palettes[index]}
-    return config
+            half['code'] = palettes[index]
+        resolved[mode] = half
+    return resolved
 
 
 class ThemeConfig(param.Dict):
