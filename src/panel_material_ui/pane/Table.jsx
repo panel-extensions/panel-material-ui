@@ -577,6 +577,7 @@ export function render({model}) {
   const rows = object || []
   const [allColumns] = model.useState("columns")
   const [rowKey] = model.useState("row_key")
+  const [rowIds] = model.useState("_row_ids")
   const [labelKey] = model.useState("label_key")
   const [search, setSearch] = model.useState("search")
   const [searchable] = model.useState("searchable")
@@ -638,9 +639,9 @@ export function render({model}) {
 
   const keyed = React.useMemo(() => rows.map((row, index) => ({
     ...row,
-    __key: String(row[rowKey] ?? index),
-    __label: String(row[labelKey] ?? row[rowKey] ?? index),
-  })), [rows, rowKey, labelKey])
+    __key: rowIds[index],
+    __label: labelKey === rowKey ? rowIds[index] : String(row[labelKey] ?? rowIds[index]),
+  })), [rows, rowIds, rowKey, labelKey])
 
   const searchIndex = React.useMemo(() => {
     const searched = allColumns.filter((c) => c.searchable !== false)

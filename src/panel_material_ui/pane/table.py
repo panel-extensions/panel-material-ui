@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import decimal
 import logging
 import typing as t
 from collections.abc import Callable
@@ -55,12 +56,20 @@ LOCALE_TEXT = {
 
 
 def _js_string(value: t.Any) -> str:
-    """*value* as JavaScript's String() writes it, which is how the browser names a row."""
+    """Keep the existing spelling of boolean and integral float ids."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
+
+
+def _row_id(value: t.Any) -> str | None:
+    # Decimal cells are sent as floats, but their ids must keep every digit.
+    if isinstance(value, decimal.Decimal) and not value.is_nan():
+        return str(value)
+    value = _json_value(value)
+    return None if value is None else _js_string(value)
 
 
 def _as_list(value: t.Any) -> list:
@@ -175,7 +184,7 @@ def _frame_records(df: t.Any, ids: list[str] | None, row_key: str) -> list[dict]
     import narwhals.stable.v2 as nw
     if isinstance(df, nw.LazyFrame):
         df = df.collect()
-    records = [{k: _json_value(v) for k, v in row.items()} for row in df.rows(named=True)]
+    records = df.rows(named=True)
     if row_key not in df.columns:
         for i, record in enumerate(records):
             record[row_key] = ids[i] if ids is not None else str(i)
@@ -185,7 +194,6 @@ def _frame_records(df: t.Any, ids: list[str] | None, row_key: str) -> list[dict]
 def _json_value(value: t.Any) -> t.Any:
     """*value* as something Bokeh can send; dicts and lists of cell specs are converted too."""
     import datetime as dt
-    import decimal
     if isinstance(value, dict):
         return {k: _json_value(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -327,7 +335,8 @@ class Table(MaterialPaneBase, PaneBase):
     row_key = param.String(default="id", doc="""
         The key of the rows' unique ids. Rows without one are identified by
         their position, and the rows of a pandas DataFrame or Series by its
-        index if that is unique.""")
+        index if that is unique. The resulting ids must be unique as strings,
+        including any positions used for missing ids.""")
 
     search = param.String(default="", doc="""
         What the rows are searched for.""")
@@ -364,6 +373,9 @@ class Table(MaterialPaneBase, PaneBase):
     default_layout = param.ClassSelector(default=Row, class_=Panel, is_instance=False, precedence=-1, doc="""
         The layout the pane is wrapped in when it is unpacked.""")
 
+    _row_ids = param.List(default=[], item_type=str, doc="""
+        String ids in display data order, independent of browser number precision.""")
+
     _slots = Children(default=[], doc="""
         The components of the slot cells.""")
 
@@ -381,23 +393,20 @@ class Table(MaterialPaneBase, PaneBase):
         self._action_callbacks: list[Callable[[str, str], t.Any]] = []
         self._click_callbacks: list[Callable[[str], t.Any]] = []
         self._edit_callbacks: list[Callable[[str, str, t.Any], t.Any]] = []
-        self._frame_rows: list[dict] | None = None
+        self._rows_by_id: dict[str, dict] | None = None
         self._update_slots()
         self.param.watch(self._update_slots, ["object"])
-        self.param.watch(self._clear_frame_rows, ["object", "row_key", "show_index"])
 
     @classmethod
     def applies(cls, obj: t.Any) -> float | bool | None:
-        # Below Panel's DataFrame (0.3) and JSON (0.1) panes, so pn.panel
-        # keeps choosing those; Table is picked when asked for. A lazy frame
-        # is a query, which pn.panel must not run and send whole: None
-        # leaves it to other panes, while Table(lazy) still accepts it.
+        # Leave lists to JSON or Str and never run a lazy query implicitly.
+        # None still allows an explicit Table(obj).
         frame = _as_frame(obj)
         if frame is not None:
             import narwhals.stable.v2 as nw
             return None if isinstance(frame, nw.LazyFrame) else 0.29
         if isinstance(obj, list) and all(isinstance(row, dict) for row in obj):
-            return 0.09
+            return None
         return False
 
     def _list_columns(self, rows: list[dict]) -> list[dict]:
@@ -419,22 +428,34 @@ class Table(MaterialPaneBase, PaneBase):
         rows = self.object if isinstance(self.object, list) else []
         self._slots = [rows[i][key] for i, key in self._slot_cells(rows)]
 
-    def _clear_frame_rows(self, *events):
-        self._frame_rows = None
+    def _param_change(self, *events):
+        # Invalidate before Panel sends the new rows, not after it has cached them.
+        if any(event.name in ("object", "row_key", "show_index") for event in events):
+            self._rows_by_id = None
+        super()._param_change(*events)
 
-    def _rows(self) -> dict[str, dict]:
-        """The rows by the id the browser knows them by."""
-        if _as_frame(self.object) is not None:
-            if self._frame_rows is None:
-                df, ids = _frame_table(self.object, self.show_index)
-                self._frame_rows = _frame_records(df, ids, self.row_key)
-            rows = self._frame_rows
-        else:
+    def _rows(self, frame: tuple[t.Any, list[str] | None] | None = None) -> dict[str, dict]:
+        """The same snapshot serves every model and validates browser messages."""
+        if self._rows_by_id is not None:
+            return self._rows_by_id
+        if isinstance(self.object, list) or self.object is None:
             rows = self.object or []
+        else:
+            df, ids = frame if frame is not None else _frame_table(self.object, self.show_index)
+            rows = _frame_records(df, ids, self.row_key)
         keyed: dict[str, dict] = {}
         for i, row in enumerate(rows):
-            key = _json_value(row.get(self.row_key))
-            keyed.setdefault(str(i) if key is None else _js_string(key), row)
+            key = _row_id(row.get(self.row_key))
+            if key is None:
+                key = str(i)
+            if key in keyed:
+                raise ValueError(f"Duplicate row id {key!r}. Choose a row_key with unique values.")
+            keyed[key] = _json_value(row)
+        if isinstance(self.object, list) and (slots := self._slot_cells(rows)):
+            records = list(keyed.values())
+            for slot, (i, column) in enumerate(slots):
+                records[i][column] = {"slot": slot}
+        self._rows_by_id = keyed
         return keyed
 
     def _process_property_change(self, msg):
@@ -447,7 +468,7 @@ class Table(MaterialPaneBase, PaneBase):
             # Without checkboxes the browser may only drop rows from the selection.
             allowed = set(self._rows())
             if not self.selectable:
-                allowed &= {_js_string(key) for key in self.selection}
+                allowed &= {_row_id(key) for key in self.selection}
             kept = [key for key in selection if isinstance(key, str) and key in allowed]
             if len(kept) != len(selection):
                 log.debug("Table ignored unknown or unselectable rows in %r", selection)
@@ -460,23 +481,21 @@ class Table(MaterialPaneBase, PaneBase):
         empty = params.pop("empty", None)
         placeholder = params.pop("search_placeholder", None)
         props = super()._process_param_change(params)
+        if "selection" in props:
+            props["selection"] = [key for value in self.selection if (key := _row_id(value)) is not None]
         if changed:
-            rows_changed = bool(changed - {"columns"})
-            frame = _as_frame(self.object) if rows_changed or not self.columns else None
-            if frame is not None:
-                df, ids = _frame_table(self.object, self.show_index)
-                if rows_changed:
-                    props["object"] = _frame_records(df, ids, self.row_key)
-                inferred = [] if self.columns else _frame_columns(df)
+            frame = None
+            if self.columns:
+                props["columns"] = list(self.columns)
+            elif _as_frame(self.object) is not None:
+                frame = _frame_table(self.object, self.show_index)
+                props["columns"] = _frame_columns(frame[0])
             else:
-                rows = self.object or []
-                if rows_changed:
-                    records = [{k: _json_value(v) for k, v in row.items()} for row in rows]
-                    for slot, (i, key) in enumerate(self._slot_cells(rows)):
-                        records[i][key] = {"slot": slot}
-                    props["object"] = records
-                inferred = [] if self.columns else self._list_columns(rows)
-            props["columns"] = list(self.columns) or inferred
+                props["columns"] = self._list_columns(self.object or [])
+            if changed - {"columns"}:
+                rows = self._rows(frame)
+                props["object"] = list(rows.values())
+                props["_row_ids"] = list(rows)
         if locale is not None or empty is not None or placeholder is not None:
             props["locale_text"] = {
                 **LOCALE_TEXT,
@@ -535,7 +554,9 @@ class Table(MaterialPaneBase, PaneBase):
         if not isinstance(msg, dict) or msg.get("type") not in ("action", "click", "edit"):
             return
         kind = msg["type"]
-        row = _js_string(msg.get("row", ""))
+        row = _row_id(msg.get("row"))
+        if row is None:
+            return
         record = self._rows().get(row)
         if record is None:
             log.debug("Table ignored a %s message for unknown row %r", kind, row)
