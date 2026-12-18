@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import html
 import inspect
+import threading
 import typing as t
+from collections import deque
 from collections.abc import Iterable
+from contextlib import nullcontext
 from datetime import date, datetime, timezone
 from datetime import time as dt_time
 from logging import getLogger
@@ -12,8 +15,15 @@ import numpy as np
 import panel as pn
 import param
 from bokeh.models.formatters import NumeralTickFormatter, TickFormatter
+from panel import reactive as _pn_reactive
+from panel.custom import apply_changes_without_dispatch
+from panel.io.state import set_curdoc, state
 from panel.models.reactive_html import DOMEvent
-from panel.util import try_datetime64_to_datetime, value_as_date, value_as_datetime
+from panel.util import (
+    try_datetime64_to_datetime,
+    value_as_date,
+    value_as_datetime,
+)
 from panel.widgets.input import ArrayInput as _PnArrayInput
 from panel.widgets.input import DatetimeInput as _PnDatetimeInput
 from panel.widgets.input import DatetimeRangeInput as _PnDatetimeRangeInput
@@ -29,8 +39,13 @@ from .button import _ButtonBase
 
 if t.TYPE_CHECKING:
     from bokeh.document import Document
+    from bokeh.events import Event
+    from bokeh.model import Model
+    from pyviz_comms import Comm
 
 logger = getLogger(__name__)
+
+_EVENTS_LOCK = getattr(_pn_reactive, '_EVENTS_LOCK', nullcontext())
 
 
 class MaterialInputWidget(_NotchedLabelMixin, MaterialWidget):
@@ -98,12 +113,181 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
 
     _constants = {"multiline": False, "loading_inset": -6}
 
+    _commit_id = param.Integer(default=0, doc="""
+        Identifies the client commit responsible for a value_input update.""")
+
+    _TRANSIENT_INPUT_ATTRS = ('_op_lock', '_op_queue', '_draining', '_pending_events', '_commit')
+
     __abstract = True
+
+    def _init_input_state(self) -> None:
+        self._commit = threading.local()
+        self._op_lock = threading.Lock()
+        self._op_queue: deque[tuple[str, Document, t.Any]] = deque()
+        self._draining = False
+        self._pending_events: set[Event] = set()
+
+    def __init__(self, **params):
+        self._init_input_state()
+        super().__init__(**params)
+
+    def __getstate__(self):
+        obj_state = super().__getstate__()
+        for attr in self._TRANSIENT_INPUT_ATTRS:
+            obj_state.pop(attr, None)
+        return obj_state
+
+    def __setstate__(self, obj_state):
+        self._init_input_state()
+        super().__setstate__(obj_state)
 
     @param.depends('value', watch=True, on_init=True)
     def _sync_value_input(self):
         with edit_readonly_params(self, 'value_input'):
             self.value_input = self.value
+
+    def _enqueue_change(self, doc: Document, attr: str, new: t.Any) -> None:
+        with self._op_lock:
+            # Coalesce consecutive property changes on the same document, but
+            # never across an intervening event so Enter and blur stay ordered.
+            if self._op_queue and self._op_queue[-1][0] == 'change' and self._op_queue[-1][1] is doc:
+                self._op_queue[-1][2][attr] = new
+            else:
+                self._op_queue.append(('change', doc, {attr: new}))
+
+    def _enqueue_event(self, doc: Document, event: Event) -> None:
+        with self._op_lock:
+            self._pending_events.add(event)
+            self._op_queue.append(('event', doc, event))
+
+    def _drain_ops(self) -> None:
+        with self._op_lock:
+            if self._draining:
+                return
+            self._draining = True
+        try:
+            while True:
+                with self._op_lock:
+                    if not self._op_queue:
+                        self._draining = False
+                        return
+                    kind, doc, payload = self._op_queue[0]
+                    # Panel flushes debounced changes on the event loop before
+                    # dispatching the event on a worker. Never run it early.
+                    if kind == 'event' and payload in self._pending_events:
+                        self._draining = False
+                        return
+                    self._op_queue.popleft()
+                if kind == 'change':
+                    with set_curdoc(doc):
+                        self._process_events(payload)
+                else:
+                    super()._process_bokeh_event(doc, payload)
+        except BaseException:
+            with self._op_lock:
+                self._draining = False
+                more = bool(self._op_queue)
+            if more and state._thread_pool:
+                state._thread_pool.submit(self._drain_ops)
+            raise
+
+    def _server_change(
+        self, doc: Document, ref: str, subpath: str | None, attr: str,
+        old: t.Any, new: t.Any
+    ) -> None:
+        full_attr = f'{subpath}.{attr}' if subpath else attr
+        if full_attr not in self._changing.get(ref, []):
+            self._enqueue_change(doc, full_attr, new)
+        super()._server_change(doc, ref, subpath, attr, old, new)
+
+    def _comm_change(
+        self, doc: Document, ref: str, comm: Comm | None, subpath: str | None,
+        attr: str, old: t.Any, new: t.Any
+    ) -> None:
+        full_attr = f'{subpath}.{attr}' if subpath else attr
+        if full_attr not in self._changing.get(ref, []):
+            self._enqueue_change(doc, full_attr, new)
+        super()._comm_change(doc, ref, comm, subpath, attr, old, new)
+
+    def _server_event(self, doc: Document, event: Event) -> None:
+        self._enqueue_event(doc, event)
+        super()._server_event(doc, event)
+
+    def _change_event(self, doc: Document) -> None:
+        with _EVENTS_LOCK:
+            if isinstance(self._events, dict):
+                self._events = {}
+            else:
+                self._events.pop(doc, None)
+        self._drain_ops()
+
+    def _process_bokeh_event(self, doc: Document, event: Event) -> None:
+        with self._op_lock:
+            if event in self._pending_events:
+                self._pending_events.remove(event)
+            else:
+                self._op_queue.append(('event', doc, event))
+        self._drain_ops()
+
+    def _update_properties(self, *events: param.parameterized.Event, doc: Document) -> dict[str, t.Any]:
+        props = super()._update_properties(*events, doc=doc)
+        # Capture the originating commit before Panel schedules the model
+        # update on a different thread. Unrelated Python edits have no id.
+        if 'value_input' in props:
+            props = {'_commit_id': getattr(self._commit, 'id', 0), **props}
+        return props
+
+    def _update_model(
+        self, events: dict[str, param.parameterized.Event], msg: dict[str, t.Any],
+        root: Model, model: Model, doc: Document, comm: Comm | None
+    ) -> None:
+        # Enter and blur update client model.data.value without a server patch,
+        # so keep the server data model aligned without echoing back to the client.
+        curdoc_events = self._in_process__events.get(doc, {})
+        silent: dict[str, t.Any] = {}
+        for prop in ('value', 'value_input'):
+            incoming = curdoc_events.get(prop)
+            value = msg.get(prop)
+            if not isinstance(incoming, str) or not isinstance(value, str) or value != incoming:
+                continue
+            if prop == 'value_input':
+                # A suppressed echo must not retag an earlier watcher response.
+                msg.pop('_commit_id', None)
+            current = getattr(model.data, prop)
+            if not isinstance(current, str) or current != value:
+                silent[prop] = value
+        super()._update_model(events, msg, root, model, doc, comm)
+        if silent:
+            ref = root.ref['id']
+            prev_changing = self._changing.get(ref, [])
+            self._changing[ref] = [*prev_changing, *silent]
+            try:
+                apply_changes_without_dispatch(doc, model.data, silent)
+            finally:
+                if prev_changing:
+                    self._changing[ref] = prev_changing
+                elif ref in self._changing:
+                    del self._changing[ref]
+
+    def _handle_commit(self, event: DOMEvent) -> None:
+        data = event.data if isinstance(event.data, dict) else {}
+        detail = data.get('detail')
+        commit_id = detail.get('id') if isinstance(detail, dict) else None
+        committed = detail.get('value') if isinstance(detail, dict) else None
+        if not isinstance(committed, str) and isinstance(data.get('target'), dict):
+            committed = data['target'].get('value')
+        self._commit.id = commit_id if isinstance(commit_id, int) else 0
+        try:
+            if isinstance(committed, str):
+                if isinstance(self.param.value, param.String) and self.value_input != committed:
+                    self._process_events({'value_input': committed})
+                self._process_events({'value': committed})
+            if event.node == 'enter':
+                self.param.trigger('enter_pressed')
+        finally:
+            self._commit.id = 0
+
+    _handle_enter = _handle_commit
 
 
 class TextInput(_TextInputBase):
@@ -126,9 +310,6 @@ class TextInput(_TextInputBase):
 
     _esm_base = "TextField.jsx"
 
-    def _handle_enter(self, event: DOMEvent):
-        self.param.trigger('enter_pressed')
-
 
 class PasswordInput(_TextInputBase):
     """
@@ -149,9 +330,6 @@ class PasswordInput(_TextInputBase):
         Event when the enter key has been pressed.""")
 
     _esm_base = "PasswordField.jsx"
-
-    def _handle_enter(self, event: DOMEvent):
-        self.param.trigger('enter_pressed')
 
 
 class TextAreaInput(_TextInputBase):
@@ -212,9 +390,6 @@ class TextAreaInput(_TextInputBase):
         Event when Shift+Enter has been pressed.""")
 
     _esm_base = "TextArea.jsx"
-
-    def _handle_enter(self, event: DOMEvent):
-        self.param.trigger('enter_pressed')
 
 
 class MissingFileChunkError(RuntimeError):

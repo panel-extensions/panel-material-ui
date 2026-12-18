@@ -1,9 +1,17 @@
 import re
+import socket
+import subprocess
+import sys
+import threading
 import time
+import urllib.request
 from datetime import datetime
 
 import numpy as np
+import panel as pn
+import param
 import pytest
+from bokeh.resources import INLINE
 
 pytest.importorskip('playwright')
 
@@ -16,15 +24,18 @@ from panel_material_ui.widgets import (
     ColorPicker,
     DatePicker,
     DateRangePicker,
+    DatetimeInput,
     DatetimePicker,
     DatetimeRangeInput,
     DatetimeRangePicker,
     FloatInput,
     IntInput,
+    LiteralInput,
     MultiChoice,
     NumberInput,
     PasswordInput,
     Select,
+    StaticText,
     TextAreaInput,
     TextInput,
     TimePicker,
@@ -411,6 +422,23 @@ def test_array_input_editing(page):
     expect(input_field).to_have_value(np.array2string(widget.value, separator=',', threshold=2))
 
 
+@pytest.mark.parametrize(('widget_type', 'first', 'second'), [
+    (ArrayInput, [3, 4], [5, 6]),
+    (LiteralInput, [3, 4], [5, 6]),
+    (DatetimeInput, datetime(2024, 1, 1), datetime(2024, 2, 1)),
+])
+def test_blur_restores_previous_value_after_enter(page, widget_type, first, second):
+    """A blur is a new commit even if the server last saw that text on blur."""
+    widget = widget_type()
+    serve_component(page, widget)
+    field = page.locator('input')
+    for value, key in [(first, 'Tab'), (second, 'Enter'), (first, 'Tab')]:
+        field.fill(str(value))
+        field.press(key)
+        wait_until(lambda: np.array_equal(widget.value, value), page)
+        expect(field).to_have_value(str(value))
+
+
 def test_datetime_range_input_editing(page):
     widget = DatetimeRangeInput(value=(datetime(2024, 1, 1), datetime(2024, 2, 1)))
     serve_component(page, widget)
@@ -442,3 +470,324 @@ def test_input_enter_key_hint(page, widget_type):
     expect(field).to_have_attribute('enterkeyhint', 'send')
     widget.enter_key_hint = None
     expect(field).not_to_have_attribute('enterkeyhint', re.compile('.*'))
+
+
+def _free_port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
+def _wait_server(url, proc, timeout=15):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(proc.stderr.read().decode())
+        try:
+            with urllib.request.urlopen(url, timeout=1) as resp:
+                if resp.status == 200:
+                    return
+        except OSError:
+            time.sleep(0.1)
+    raise TimeoutError(f'Server did not start at {url}')
+
+
+@pytest.mark.parametrize('threaded', [False, True], ids=['default', 'threaded'])
+@pytest.mark.parametrize(
+    ('widget_name', 'submit_key', 'selector'),
+    [
+        ('TextInput', 'Enter', 'input'),
+        ('PasswordInput', 'Enter', 'input'),
+        ('TextAreaInput', 'Shift+Enter', 'textarea:not([aria-hidden=true])'),
+    ],
+    ids=['TextInput', 'PasswordInput', 'TextAreaInput'],
+)
+def test_text_input_enter_committed_draft_server_modes(page, tmp_path, threaded, widget_name, submit_key, selector):
+    """Submitting Enter across default and threaded panel serve must expose the committed draft without double-firing."""
+    app_file = tmp_path / 'app.py'
+    app_file.write_text(
+        f"import panel_material_ui as pmui\n"
+        f"field = pmui.{widget_name}(value='old')\n"
+        f"out = pmui.Typography('Waiting')\n"
+        f"seen = []\n"
+        f"changes = []\n"
+        f"field.param.watch(lambda e: changes.append(e.new), 'value')\n"
+        f"def typed(event):\n"
+        f"    seen.append((field.value, field.value_input))\n"
+        f"    out.object = f'Submit{{len(seen)}}: {{seen[-1]}} | changes={{len(changes)}}'\n"
+        f"field.param.watch(typed, 'enter_pressed')\n"
+        f"pmui.Page(main=[field, out]).servable()\n"
+    )
+    port = _free_port()
+    cmd = [
+        sys.executable, '-m', 'panel', 'serve', str(app_file),
+        '--port', str(port), '--address', 'localhost',
+    ]
+    if threaded:
+        cmd += ['--num-threads', '4']
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        url = f'http://localhost:{port}/app'
+        _wait_server(url, proc)
+        page.goto(url)
+        box = page.locator(selector).first
+        box.wait_for(timeout=10000)
+        for i in range(15):
+            box.fill(f'new{i}')
+            box.press(submit_key)
+            line = page.get_by_text(re.compile(f'^Submit{i + 1}:'))
+            line.wait_for(timeout=10000)
+            assert line.text_content() == f"Submit{i + 1}: ('new{i}', 'new{i}') | changes={i + 1}"
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        if proc.stdout:
+            proc.stdout.close()
+        if proc.stderr:
+            proc.stderr.close()
+
+
+def test_text_input_enter_preserves_newer_draft_and_clears_on_watcher(page):
+    """Typing right after Enter must not be overwritten by a server echo, and blurring after a clearing watcher must not restore the old draft."""
+    widget = TextInput(value='old')
+    submitted = []
+    widget.param.watch(lambda e: submitted.append((widget.value, widget.value_input)), 'enter_pressed')
+    serve_component(page, widget)
+
+    field = page.locator('input').first
+    field.fill('first')
+    field.press('Enter')
+    field.fill('second')
+    wait_until(lambda: len(submitted) == 1, page)
+    assert submitted == [('first', 'first')]
+    # Wait past TYPING_IDLE_MS so any stale value_input echo would overwrite the draft.
+    page.wait_for_timeout(500)
+    expect(field).to_have_value('second')
+    wait_until(lambda: widget.value == 'first' and widget.value_input == 'second', page)
+
+    # Now clear value inside enter_pressed and blur immediately.
+    def clear_on_enter(event):
+        widget.value = ''
+
+    widget.param.watch(clear_on_enter, 'enter_pressed')
+    field.fill('third')
+    field.press('Enter')
+    field.press('Tab')
+    wait_until(lambda: len(submitted) == 2 and widget.value == '', page)
+    page.wait_for_timeout(300)
+    expect(field).to_have_value('')
+    assert widget.value == ''
+
+
+def test_enter_watcher_does_not_block_server(page):
+    """Panel must dispatch Enter off the event loop even during a debounced edit."""
+    widget = TextInput()
+    widget._debounce = 1000
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+
+    def on_enter(event):
+        started.set()
+        release.wait(timeout=5)
+        finished.set()
+
+    widget.param.watch(on_enter, 'enter_pressed')
+    _, port = serve_component(page, widget)
+    field = page.locator('input')
+    field.fill('first')
+    field.press('Enter')
+    try:
+        assert started.wait(timeout=5)
+        assert page.request.get(f'http://127.0.0.1:{port}/liveness').ok
+        assert not finished.is_set()
+    finally:
+        release.set()
+        finished.wait(timeout=5)
+
+
+@pytest.mark.parametrize('blur', [True, False], ids=['clear-and-blur', 'type-after-submit'])
+def test_edit_while_enter_is_pending(page, blur):
+    """A delayed Enter must neither drop a later empty commit nor clear a newer draft."""
+    widget = TextInput()
+    started = threading.Event()
+    release = threading.Event()
+    submitted = []
+
+    def slow_edit(event):
+        if event.new == 'first':
+            started.set()
+            release.wait(timeout=5)
+
+    def on_enter(event):
+        submitted.append((widget.value, widget.value_input))
+        if not blur:
+            widget.value = ''
+
+    widget.param.watch(slow_edit, 'value_input')
+    widget.param.watch(on_enter, 'enter_pressed')
+    serve_component(page, widget)
+    with pn.config.set(nthreads=4):
+        field = page.locator('input')
+        field.fill('first')
+        try:
+            assert started.wait(timeout=5)
+            field.press('Enter')
+            field.fill('' if blur else 'second')
+            if blur:
+                field.press('Tab')
+        finally:
+            release.set()
+        expected = '' if blur else 'second'
+        wait_until(lambda: bool(submitted) and widget.value == '' and widget.value_input == expected, page)
+        assert submitted == [('first', 'first')]
+        # A stale clear can be deferred until TYPING_IDLE_MS after the last edit.
+        page.wait_for_timeout(500)
+        expect(field).to_have_value(expected)
+
+
+def test_text_input_threaded_overlapping_enter_and_blur(page, tmp_path):
+    """Overlapping Enter+Enter and Enter+blur under --num-threads 4 must execute in arrival order."""
+    app_file = tmp_path / 'overlap_app.py'
+    app_file.write_text(
+        "import time\n"
+        "import panel_material_ui as pmui\n"
+        "field = pmui.TextInput(value='old')\n"
+        "out = pmui.Typography('Waiting')\n"
+        "seen = []\n"
+        "def update_out():\n"
+        "    out.object = f'seen={seen} | final=({field.value!r}, {field.value_input!r})'\n"
+        "def on_enter(event):\n"
+        "    pair = (field.value, field.value_input)\n"
+        "    if pair[0] in ('first', 'third'):\n"
+        "        time.sleep(0.2)\n"
+        "    seen.append(pair)\n"
+        "    update_out()\n"
+        "field.param.watch(on_enter, 'enter_pressed')\n"
+        "field.param.watch(lambda e: update_out(), 'value')\n"
+        "pmui.Page(main=[field, out]).servable()\n"
+    )
+    port = _free_port()
+    cmd = [
+        sys.executable, '-m', 'panel', 'serve', str(app_file),
+        '--port', str(port), '--address', 'localhost', '--num-threads', '4',
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        url = f'http://localhost:{port}/overlap_app'
+        _wait_server(url, proc)
+        page.goto(url)
+        box = page.locator('input').first
+        box.wait_for(timeout=10000)
+
+        # Submit two Enters back-to-back without waiting for the first callback to finish.
+        box.fill('first')
+        box.press('Enter')
+        box.fill('second')
+        box.press('Enter')
+        expect(page.get_by_text(
+            "seen=[('first', 'first'), ('second', 'second')] | final=('second', 'second')"
+        )).to_be_visible(timeout=10000)
+
+        # Submit a slow Enter followed immediately by typing + Tab blur without waiting.
+        box.fill('third')
+        box.press('Enter')
+        box.fill('fourth')
+        box.press('Tab')
+        expect(page.get_by_text(
+            "seen=[('first', 'first'), ('second', 'second'), ('third', 'third')] | final=('fourth', 'fourth')"
+        )).to_be_visible(timeout=10000)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        if proc.stdout:
+            proc.stdout.close()
+        if proc.stderr:
+            proc.stderr.close()
+
+
+def test_password_input_visibility_button_keyboard_enter(page):
+    """Pressing Enter on PasswordInput's visibility button must toggle visibility without clearing or submitting."""
+    widget = PasswordInput(value='secret')
+    enters = []
+    widget.param.watch(lambda e: enters.append(widget.value), 'enter_pressed')
+    serve_component(page, widget)
+
+    field = page.locator('input').first
+    toggle = page.get_by_role('button', name='display the password')
+    expect(field).to_have_attribute('type', 'password')
+    expect(field).to_have_value('secret')
+
+    field.focus()
+    page.keyboard.press('Tab')
+    expect(toggle).to_be_focused()
+    page.keyboard.press('Enter')
+
+    expect(field).to_have_attribute('type', 'text')
+    expect(field).to_have_value('secret')
+    page.wait_for_timeout(300)
+    assert widget.value == 'secret'
+    assert widget.value_input == 'secret'
+    assert enters == []
+
+
+def test_text_input_enter_value_watcher_clear_and_param_link(page):
+    """A value watcher clearing on Enter must clear the DOM input, and a linked param must keep following source."""
+    class Source(param.Parameterized):
+        text = param.String(default='init')
+
+    source = Source()
+    linked = TextInput(value=source.param.text, label='Linked')
+    cleared = TextInput(value='', label='Cleared')
+
+    def clear_on_value(event):
+        if event.new:
+            cleared.value = ''
+
+    cleared.param.watch(clear_on_value, 'value')
+    serve_component(page, pn.Column(linked, cleared))
+
+    linked_input = page.get_by_label('Linked')
+    cleared_input = page.get_by_label('Cleared')
+
+    linked_input.fill('user_edit')
+    linked_input.press('Enter')
+    wait_until(lambda: linked.value == 'user_edit', page)
+
+    source.text = 'from_source'
+    wait_until(lambda: linked.value == 'from_source', page)
+    expect(linked_input).to_have_value('from_source')
+
+    cleared_input.fill('transient')
+    cleared_input.press('Enter')
+    wait_until(lambda: cleared.value == '' and cleared.value_input == '', page)
+    expect(cleared_input).to_have_value('')
+
+
+def test_text_input_standalone_html_enter_and_tab_jslink(page, tmp_path):
+    """In a saved standalone HTML export, Enter and Tab must update client value and fire jslink."""
+    src = TextInput(value='old', label='Source')
+    dst = StaticText(value='old', label='Target')
+    src.jslink(dst, value='value')
+
+    out = tmp_path / 'standalone_jslink.html'
+    pn.Row(src, dst).save(out, resources=INLINE)
+
+    page.goto(out.as_uri())
+    src_input = page.get_by_label('Source')
+    expect(src_input).to_have_value('old')
+    expect(page.get_by_text('old')).to_be_visible()
+
+    src_input.fill('via_enter')
+    src_input.press('Enter')
+    expect(page.get_by_text('via_enter')).to_be_visible()
+
+    src_input.fill('via_tab')
+    src_input.press('Tab')
+    expect(page.get_by_text('via_tab')).to_be_visible()

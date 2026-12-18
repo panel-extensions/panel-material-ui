@@ -1,9 +1,14 @@
+import copy
+import gc
+import pickle
+import threading
 from datetime import date, datetime, time
 
 import numpy as np
 import param
 import pytest
 from panel import config
+from panel.models.reactive_html import DOMEvent
 
 from panel_material_ui.chat import ChatAreaInput
 from panel_material_ui.widgets import (
@@ -303,3 +308,303 @@ def test_time_picker_parses_frontend_value():
     widget = TimePicker()
     assert widget._process_property_change({'value': '09:05:07'}) == {'value': time(9, 5, 7)}
     assert widget._process_property_change({'value': None}) == {'value': None}
+
+
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput])
+def test_text_input_enter_applies_committed_value_before_watcher(widget_type, document, comm):
+    """Submitting Enter with committed text must update value and value_input before enter_pressed fires."""
+    widget = widget_type(value='old')
+    model = widget.get_root(document, comm=comm)
+    order = []
+    seen = []
+
+    widget.param.watch(lambda e: order.append(('value_input', e.new)), 'value_input')
+    widget.param.watch(lambda e: order.append(('value', e.new)), 'value')
+    widget.param.watch(
+        lambda e: (order.append(('enter', widget.value)), seen.append((widget.value, widget.value_input))),
+        'enter_pressed',
+    )
+
+    widget._handle_enter(DOMEvent(model, node='enter', data={'detail': {'value': 'new'}}))
+    assert seen == [('new', 'new')]
+    assert order == [('value_input', 'new'), ('value', 'new'), ('enter', 'new')]
+
+    # Re-submitting the same value fires enter_pressed once without re-firing value watchers.
+    widget._handle_enter(DOMEvent(model, node='enter', data={'detail': {'value': 'new'}}))
+    assert seen == [('new', 'new'), ('new', 'new')]
+    assert order == [('value_input', 'new'), ('value', 'new'), ('enter', 'new'), ('enter', 'new')]
+
+
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput])
+def test_text_input_enter_drops_stale_change_and_preserves_newer_draft(widget_type, document, monkeypatch):
+    """Out-of-order threaded updates must serialize in arrival order without clobbering clears or losing newer drafts."""
+    widget = widget_type(value='old')
+    model = widget.get_root(document)
+    ref = model.ref['id']
+
+    # Prevent _server_change/_server_event from immediately dispatching so we can
+    # replay the worker-thread callbacks in the exact racing order.
+    monkeypatch.setattr(widget, '_change_event', lambda doc: None)
+    monkeypatch.setattr(widget, '_comm_event', lambda doc, event: None)
+
+    # Case 1: Enter worker runs before the pre-Enter change worker; watcher clears the field.
+    seen = []
+    def clear_on_enter(event):
+        seen.append((widget.value, widget.value_input))
+        widget.value = ''
+
+    watcher = widget.param.watch(clear_on_enter, 'enter_pressed')
+    widget._server_change(document, ref, None, 'value_input', 'old', 'first')
+    enter_event = DOMEvent(model, node='enter', data={'detail': {'value': 'first'}})
+    widget._server_event(document, enter_event)
+
+    # Even when Enter's worker executes first, it drains the preceding change first.
+    widget._process_bokeh_event(document, enter_event)
+    assert seen == [('first', 'first')]
+    assert widget.value == ''
+    assert widget.value_input == ''
+
+    # Delayed pre-Enter change worker finds nothing left to replay.
+    _TextInputBase_change = type(widget)._change_event
+    _TextInputBase_change(widget, document)
+    assert widget.value == ''
+    assert widget.value_input == ''
+
+    # Case 2: A newer draft typed after Enter is queued behind Enter even if its
+    # change worker wakes up before Enter's worker.
+    widget.param.unwatch(watcher)
+    seen2 = []
+    widget.param.watch(lambda e: seen2.append((widget.value, widget.value_input)), 'enter_pressed')
+
+    widget._server_change(document, ref, None, 'value_input', '', 'draft1')
+    enter_event2 = DOMEvent(model, node='enter', data={'detail': {'value': 'draft1'}})
+    widget._server_event(document, enter_event2)
+    widget._server_change(document, ref, None, 'value_input', 'draft1', 'draft2')
+
+    # Only the event dispatcher may run the Enter callback.
+    _TextInputBase_change(widget, document)
+    assert seen2 == []
+    assert widget.value_input == 'draft1'
+    widget._process_bokeh_event(document, enter_event2)
+    assert seen2 == [('draft1', 'draft1')]
+    assert widget.value == 'draft1'
+    assert widget.value_input == 'draft2'
+
+
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput])
+def test_text_input_overlapping_enter_and_blur_preserve_arrival_order(widget_type, document, monkeypatch):
+    """Delaying the first Enter worker until a second Enter or blur runs must preserve arrival order."""
+    widget = widget_type(value='old')
+    model = widget.get_root(document)
+    ref = model.ref['id']
+
+    monkeypatch.setattr(widget, '_change_event', lambda doc: None)
+    monkeypatch.setattr(widget, '_comm_event', lambda doc, event: None)
+
+    # Overlapping Enter 1 ('first') and Enter 2 ('second'): Enter 2's worker arrives first.
+    seen = []
+    widget.param.watch(lambda e: seen.append((widget.value, widget.value_input)), 'enter_pressed')
+
+    widget._server_change(document, ref, None, 'value_input', 'old', 'first')
+    enter1 = DOMEvent(model, node='enter', data={'detail': {'value': 'first'}})
+    widget._server_event(document, enter1)
+    widget._server_change(document, ref, None, 'value_input', 'first', 'second')
+    enter2 = DOMEvent(model, node='enter', data={'detail': {'value': 'second'}})
+    widget._server_event(document, enter2)
+
+    # Run Enter 2's worker before Enter 1's worker.
+    widget._process_bokeh_event(document, enter2)
+    widget._process_bokeh_event(document, enter1)
+    assert seen == [('first', 'first'), ('second', 'second')]
+    assert widget.value == 'second'
+    assert widget.value_input == 'second'
+
+    # Overlapping Enter ('third') followed by blur ('fourth'): blur's worker arrives first.
+    seen.clear()
+    widget._server_change(document, ref, None, 'value_input', 'second', 'third')
+    enter3 = DOMEvent(model, node='enter', data={'detail': {'value': 'third'}})
+    widget._server_event(document, enter3)
+    widget._server_change(document, ref, None, 'value_input', 'third', 'fourth')
+    widget._server_change(document, ref, None, 'value', 'third', 'fourth')
+
+    type(widget)._change_event(widget, document)
+    widget._process_bokeh_event(document, enter3)
+    assert seen == [('third', 'third')]
+    assert widget.value == 'fourth'
+    assert widget.value_input == 'fourth'
+
+
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput])
+def test_text_input_enter_keeps_param_link_and_propagates_watcher_clear(widget_type, document, comm):
+    """Enter must keep reactive parameter links active and allow nested value watchers to clear value_input."""
+    class Source(param.Parameterized):
+        text = param.String(default='initial')
+
+    source = Source()
+    widget = widget_type(value=source.param.text)
+    model = widget.get_root(document, comm=comm)
+
+    widget._handle_enter(DOMEvent(model, node='enter', data={'detail': {'value': 'typed'}}))
+    assert widget.value == 'typed'
+    assert widget.value_input == 'typed'
+
+    source.text = 'from_source'
+    assert widget.value == 'from_source'
+    assert widget.value_input == 'from_source'
+
+    # A value watcher clearing the widget must update value_input and the Bokeh data model too.
+    widget2 = widget_type(value='')
+    model2 = widget2.get_root(document, comm=comm)
+
+    def clear_on_value(event):
+        if event.new:
+            widget2.value = ''
+
+    widget2.param.watch(clear_on_value, 'value')
+    widget2._server_change(document, model2.ref['id'], None, 'value_input', '', 'submitted')
+    widget2._handle_enter(DOMEvent(model2, node='enter', data={'detail': {'value': 'submitted'}}))
+    assert widget2.value == ''
+    assert widget2.value_input == ''
+    assert model2.data.value == ''
+    assert model2.data.value_input == ''
+
+
+def test_password_input_does_not_retain_plaintext_and_handles_repeated_text(document, comm):
+    """Pending operation tracking must discard completed drafts and handle repeated submissions."""
+    widget = PasswordInput(value='')
+    model = widget.get_root(document, comm=comm)
+    ref = model.ref['id']
+    seen = []
+
+    def handle(event):
+        seen.append((widget.value, widget.value_input))
+        widget.value = ''
+
+    widget.param.watch(handle, 'enter_pressed')
+
+    secret = 's3cr3t-password-value'
+    for _ in range(2):
+        widget._server_change(document, ref, None, 'value_input', '', secret)
+        enter = DOMEvent(model, node='enter', data={'detail': {'value': secret}})
+        widget._server_event(document, enter)
+        del enter
+
+    gc.collect()
+    assert seen == [(secret, secret), (secret, secret)]
+    assert widget.value == ''
+    assert widget.value_input == ''
+    assert secret not in repr(widget.__dict__)
+
+
+def test_text_input_commit_from_comm(document, comm):
+    """Notebook commits and legacy Enter events use the same order as server events."""
+    widget = TextInput()
+    model = widget.get_root(document, comm=comm)
+    submitted = []
+    widget.param.watch(lambda e: submitted.append(widget.value), 'enter_pressed')
+    widget._comm_change(document, model.ref['id'], comm, None, 'value_input', '', 'draft')
+    widget._comm_event(document, DOMEvent(model, node='commit', data={'detail': {'value': 'draft', 'id': 1}}))
+    assert widget.value == 'draft'
+    assert submitted == []
+
+    widget._comm_event(document, DOMEvent(model, node='enter', data={'target': {'value': 'new'}}))
+    widget._comm_event(document, DOMEvent(model, node='enter'))
+    assert submitted == ['new', 'new']
+
+
+def test_text_input_server_event_without_thread_pool(document):
+    """Direct dispatch without a thread pool must deliver each Enter exactly once."""
+    widget = TextInput()
+    model = widget.get_root(document)
+    seen = []
+    widget.param.watch(lambda e: seen.append(widget.value), 'enter_pressed')
+    for value in ('first', 'second'):
+        event = DOMEvent(model, node='enter', data={'detail': {'value': value}})
+        widget._server_event(document, event)
+    assert seen == ['first', 'second']
+
+
+@pytest.mark.parametrize('widget_type', [TextInput, PasswordInput, TextAreaInput])
+def test_text_input_deepcopy_and_pickle_roundtrip(widget_type, document, comm):
+    """TextInput subclasses must support deepcopy and pickle and recreate transient state on restore."""
+    widget = widget_type(value='hello')
+
+    for clone in (copy.deepcopy(widget), pickle.loads(pickle.dumps(widget))):
+        assert clone.value == 'hello'
+        assert clone.value_input == 'hello'
+        seen = []
+        clone.param.watch(lambda e: seen.append((clone.value, clone.value_input)), 'enter_pressed')
+        clone_model = clone.get_root(document, comm=comm)
+        clone._handle_enter(DOMEvent(clone_model, node='enter', data={'detail': {'value': 'again'}}))
+        assert seen == [('again', 'again')]
+        assert clone.value == 'again'
+
+
+def test_text_input_concurrent_threads_serialize_arrival_order(document):
+    """Real concurrent threads draining queued ops must execute callbacks in strict arrival order."""
+    widget = TextInput(value='old')
+    model = widget.get_root(document)
+    entered_first = threading.Event()
+    release_first = threading.Event()
+    seen = []
+
+    def on_enter(event):
+        seen.append((widget.value, widget.value_input))
+        if len(seen) == 1:
+            entered_first.set()
+            release_first.wait(timeout=5)
+
+    widget.param.watch(on_enter, 'enter_pressed')
+
+    enter1 = DOMEvent(model, node='enter', data={'detail': {'value': 'first'}})
+    enter2 = DOMEvent(model, node='enter', data={'detail': {'value': 'second'}})
+    widget._enqueue_change(document, 'value_input', 'first')
+    widget._enqueue_event(document, enter1)
+
+    t1 = threading.Thread(target=widget._process_bokeh_event, args=(document, enter1))
+    t1.start()
+    assert entered_first.wait(timeout=5)
+
+    widget._enqueue_change(document, 'value_input', 'second')
+    widget._enqueue_event(document, enter2)
+    t2 = threading.Thread(target=widget._process_bokeh_event, args=(document, enter2))
+    t2.start()
+    t2.join(timeout=5)
+    assert not t2.is_alive()
+
+    release_first.set()
+    t1.join(timeout=5)
+    assert not t1.is_alive()
+    assert seen == [('first', 'first'), ('second', 'second')]
+    assert widget.value == 'second'
+    assert widget.value_input == 'second'
+
+
+def test_text_input_recovers_after_failed_submit(document):
+    """One failing callback must not prevent a later submission from running."""
+    widget = TextInput()
+    model = widget.get_root(document)
+    seen = []
+
+    def on_enter(event):
+        if widget.value == 'first':
+            raise ValueError('bad input')
+        seen.append(widget.value)
+
+    widget.param.watch(on_enter, 'enter_pressed')
+    with pytest.raises(ValueError, match='bad input'):
+        widget._process_bokeh_event(document, DOMEvent(model, node='enter', data={'detail': {'value': 'first'}}))
+    widget._process_bokeh_event(document, DOMEvent(model, node='enter', data={'detail': {'value': 'second'}}))
+    assert seen == ['second']
+
+
+def test_array_input_enter_parses_committed_value(document, comm):
+    """Subclasses overriding _process_property_change must parse the committed text on Enter."""
+    widget = ArrayInput(value=np.array([1, 2]))
+    model = widget.get_root(document, comm=comm)
+    seen = []
+    widget.param.watch(lambda e: seen.append(widget.value.copy()), 'enter_pressed')
+
+    widget._handle_enter(DOMEvent(model, node='enter', data={'detail': {'value': '[3, 4]'}}))
+    assert len(seen) == 1
+    np.testing.assert_array_equal(seen[0], [3, 4])

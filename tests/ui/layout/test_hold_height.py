@@ -13,12 +13,14 @@ from panel_material_ui.layout import (
     Container,
     Details,
     FlexBox,
+    FloatPanel,
     Grid,
     Paper,
     Row,
     Tabs,
 )
 from panel_material_ui.widgets import Button
+from panel_material_ui.wrappers import Fullscreen
 
 pytestmark = pytest.mark.ui
 
@@ -368,3 +370,130 @@ def test_explicit_scroll_position_wins_over_the_hold(page, target, rate):
     wait_until(lambda: col.scroll_position == 500, page)
     sample_swap(page, el, nested_ready(page, "B", n=20), rate=rate)
     assert scroller.evaluate("(s) => s.scrollTop") == pytest.approx(target, abs=1)
+
+
+DELAY_CHILD_COMMIT = """(el, [mount_frames, nested_frames]) => {
+  const find_view = (v) => {
+    if (v.el === el) {
+      return v
+    }
+    for (const child of v.child_views ?? []) {
+      const found = find_view(child)
+      if (found) {
+        return found
+      }
+    }
+    return null
+  }
+  let view = null
+  for (const root of Object.values(Bokeh.index)) {
+    view = find_view(root)
+    if (view) {
+      break
+    }
+  }
+  const wait_frames = (n, fn) => {
+    let remaining = n
+    const step = () => {
+      if (--remaining <= 0) {
+        fn()
+      } else {
+        requestAnimationFrame(step)
+      }
+    }
+    requestAnimationFrame(step)
+  }
+  if (!view) {
+    throw new Error("Could not find Bokeh view for element")
+  }
+  const callbacks = view._child_callbacks.get("objects")
+  if (!callbacks || callbacks.length < 2) {
+    throw new Error(`Unexpected callbacks: ${callbacks?.length}`)
+  }
+  // use_hold_height runs in the outer wrapper effect, so its settle callback is
+  // registered last; delay the earlier React child-update callbacks.
+  for (let i = 0; i < callbacks.length - 1; i++) {
+    const orig_cb = callbacks[i]
+    callbacks[i] = (new_views, ...rest) => {
+      for (const child_view of new_views ?? []) {
+        if (child_view.model?.render_module != null && nested_frames > 0 && !child_view.model._delayed) {
+          child_view.model._delayed = true
+          const orig = child_view.model.render_module
+          child_view.model.resolved_render_module = null
+          child_view.model.render_module = orig.then((mod) => new Promise((resolve) => {
+            wait_frames(nested_frames, () => resolve(mod))
+          }))
+        }
+      }
+      if (mount_frames > 0) {
+        wait_frames(mount_frames, () => orig_cb(new_views, ...rest))
+      } else {
+        orig_cb(new_views, ...rest)
+      }
+    }
+  }
+}"""
+
+
+@pytest.mark.parametrize("size", [{"height": 300}, {"max_height": 300}], ids=["height", "max_height"])
+def test_scrolled_column_keeps_scroll_position_with_delayed_mount(page, size):
+    """Holding the scroll extent must wait for a slow child commit rather than releasing after a few frames."""
+    _, el, scroller = scrolled_column(page, size, lambda col: setattr(col, "objects", [nested("B", n=20)]))
+    el.evaluate(DELAY_CHILD_COMMIT, [8, 2])
+    new, _ = sample_swap(page, el, nested_ready(page, "B", n=20), rate=1)
+    assert new == pytest.approx(300, abs=1)
+    assert scroller.evaluate("(s) => s.scrollTop") == pytest.approx(500, abs=1)
+
+
+def test_scrolled_column_hold_cleans_up_on_removal(page):
+    """Removing a held layout while a delayed child swap is pending must remove the spacer and emit no errors."""
+    col = Column(nested("A", n=20), scroll=True, height=300, css_classes=["hold"])
+    holder = pn.Column(col)
+    swap_btn = Button(label="Swap", on_click=lambda e: setattr(col, "objects", [nested("B", n=20)]))
+    remove_btn = Button(label="Remove", on_click=lambda e: setattr(holder, "objects", [pn.pane.Markdown("Removed")]))
+    msgs, _ = serve_component(page, pn.Column(swap_btn, remove_btn, holder))
+    expect(page.get_by_text("A-0 line 0")).to_be_visible()
+    el = page.locator(".hold").first
+    scroller = el.evaluate_handle(SCROLLER)
+    scroller.evaluate("(s) => { s.scrollTop = 500 }")
+    page.wait_for_function("(s) => s.scrollTop === 500", arg=scroller)
+    el.evaluate(DELAY_CHILD_COMMIT, [40, 4])
+
+    spacer_count = """(s) => {
+      const root = s.shadowRoot ?? s
+      return [...root.children].filter((c) =>
+        c.tagName === "DIV" &&
+        c.style.position === "absolute" &&
+        c.style.visibility === "hidden" &&
+        c.style.pointerEvents === "none"
+      ).length
+    }"""
+    assert scroller.evaluate(spacer_count) == 0
+
+    page.get_by_role("button", name="Swap").click()
+    page.wait_for_function(f"(s) => ({spacer_count})(s) === 1", arg=scroller, timeout=5000)
+    page.get_by_role("button", name="Remove").click()
+    expect(page.get_by_text("Removed")).to_be_visible()
+    page.wait_for_function("(s) => !s.isConnected", arg=scroller, timeout=5000)
+    assert scroller.evaluate(spacer_count) == 0
+    page.wait_for_timeout(300)
+    errors = [m.text for m in msgs if m.type == "error" and "favicon" not in m.text.lower()]
+    assert errors == []
+
+
+@pytest.mark.parametrize("factory", [
+    lambda: FloatPanel(pn.pane.Markdown("Floating body", height=100), status="minimized"),
+    lambda: FloatPanel(pn.pane.Markdown("Floating body", height=100), status="closed"),
+    lambda: Fullscreen(pn.pane.Markdown("Body"), toolbar=[Button(label="Hidden")]),
+], ids=["minimized", "closed", "inactive-fullscreen"])
+def test_unmounted_children_do_not_delay_release(page, factory):
+    """A hidden body or toolbar must not delay a shrinking sibling."""
+    sibling = factory()
+    col = Column(sibling, pn.pane.Markdown("Tall sibling", height=400), css_classes=["hold"])
+    old, new, samples = swap_and_sample(
+        page, col, lambda: setattr(col, "objects", [sibling, pn.pane.Markdown("Short sibling", height=40)]),
+        page.get_by_text("Tall sibling"), page.get_by_text("Short sibling"), rate=1,
+    )
+    assert old >= 400
+    assert old - new == pytest.approx(360, abs=1)
+    assert pinned_duration(samples) < 1000, samples["frames"]
