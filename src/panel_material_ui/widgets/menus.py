@@ -430,16 +430,27 @@ class NavigationRail(MenuBase):
         if not any(p in params for p in ('sizing_mode', 'width', 'height')):
             params['sizing_mode'] = 'stretch_both'
         super().__init__(**params)
+        self.param.watch(self._sync_items, 'items', onlychanged=False)
+        self.param.watch(self._sync_value, 'value', onlychanged=False)
 
-    @param.depends('items', watch=True)
-    def _sync_items(self):
+    def _sync_items(self, event=None):
         # The base class bounds active by the number of items, but active may
-        # be a path here. Re-derive the path from value instead, since the
-        # same path may now address a different item.
+        # be a path here. Re-derive the path from value instead, preserving
+        # the selected destination across badge updates and duplicate labels.
         if self.value is None:
             return
-        path = self._lookup_path(self.value)
-        self.active = None if path is None else self._to_index(path)
+        old_items = None if event is None else event.old
+        path = self._lookup_path(self.value, prefer_active=True, old_items=old_items)
+        if path is None:
+            self.active = None
+            return
+        new_active = self._to_index(path)
+        new_value = self._lookup_item(path)
+        if new_active != self.active:
+            self.active = new_active
+        elif new_value is not self.value:
+            with _syncing(self, ['value']):
+                self.value = new_value
 
     @staticmethod
     def _is_spacer(item):
@@ -486,9 +497,9 @@ class NavigationRail(MenuBase):
             item2 = {k: v for k, v in item2.items() if k not in ('badge', 'items')}
         return super()._items_equal(item1, item2)
 
-    def _walk(self):
+    def _walk(self, items=None):
         """Yields the path and item of every section, destination and sub-destination."""
-        for i, item in enumerate(self.items):
+        for i, item in enumerate(self.items if items is None else items):
             yield (i,), item
             if self._is_section(item):
                 for j, child in enumerate(item['items']):
@@ -499,16 +510,27 @@ class NavigationRail(MenuBase):
                 for j, sub in enumerate(self._menu(item) or []):
                     yield (i, j), sub
 
-    def _resolve(self, path):
+    @staticmethod
+    def _normalize_path(path):
+        if isinstance(path, int) and not isinstance(path, bool) and path >= 0:
+            return (path,)
+        if (
+            isinstance(path, tuple)
+            and path
+            and all(isinstance(i, int) and not isinstance(i, bool) and i >= 0 for i in path)
+        ):
+            return path
+        return None
+
+    def _resolve(self, path, items=None):
         """
         Returns the item at a path and its kind: 'section', 'destination' or
         'menu' for a sub-destination, or (None, None) if there is none.
         """
-        if isinstance(path, int):
-            path = (path,)
-        if not (isinstance(path, tuple) and path and all(isinstance(i, int) and i >= 0 for i in path)):
+        path = self._normalize_path(path)
+        if path is None:
             return None, None
-        kind, children, item = None, self.items, None
+        kind, children, item = None, (self.items if items is None else items), None
         for i in path:
             if children is None or i >= len(children):
                 return None, None
@@ -521,21 +543,105 @@ class NavigationRail(MenuBase):
                 kind, children = 'menu', None
         return item, kind
 
-    def _lookup_item(self, index):
-        item, kind = self._resolve(index)
+    def _lookup_item(self, index, items=None):
+        item, kind = self._resolve(index, items)
         if kind == 'section' or self._is_spacer(item):
             return None
         if isinstance(item, tuple):
             item = {'label': item[0], 'value': item[1]}
         return item
 
-    def _lookup_path(self, item):
-        # Prefer the shallowest match, e.g. a destination over an equal sub-destination.
-        paths = [
-            path for path, current in self._walk()
-            if self._resolve(path)[1] != 'section' and self._items_equal(current, item)
+    def _ancestors(self, path, items=None):
+        items = self.items if items is None else items
+        ancestors = []
+        for depth in range(1, len(path)):
+            ancestor, _ = self._resolve(path[:depth], items)
+            ancestors.append(ancestor)
+        return ancestors
+
+    def _ancestors_equal(self, ancestors1, ancestors2):
+        return (
+            len(ancestors1) == len(ancestors2)
+            and all(self._items_equal(a1, a2) for a1, a2 in zip(ancestors1, ancestors2, strict=True))
+        )
+
+    def _lookup_path(self, item, items=None, *, prefer_active: bool = False, old_items=None):
+        if item is None or self._is_spacer(item):
+            return None
+        entries = [
+            (path, current) for path, current in self._walk(items)
+            if self._resolve(path, items)[1] != 'section' and not self._is_spacer(current)
         ]
-        return min(paths, key=len, default=None)
+        active_path = self._normalize_path(self.active) if prefer_active else None
+
+        def pick(paths):
+            if not paths:
+                return None
+            if active_path in paths:
+                return active_path
+            # Prefer the shallowest match, e.g. a destination over an equal sub-destination.
+            return min(paths, key=len)
+
+        identity_paths = [path for path, current in entries if current is item]
+        if identity_paths:
+            return pick(identity_paths)
+
+        item_id = item.get('id') if isinstance(item, dict) else None
+        if item_id is not None:
+            id_paths = [
+                path for path, current in entries
+                if isinstance(current, dict) and current.get('id') == item_id
+            ]
+            return pick(id_paths)
+
+        excluded_ids = set()
+        old_ancestors = None
+        sibling_ancestors = []
+        if old_items is not None:
+            old_entries = [
+                (path, current) for path, current in self._walk(old_items)
+                if self._resolve(path, old_items)[1] != 'section' and not self._is_spacer(current)
+            ]
+            old_selected_path = next(
+                (path for path, current in old_entries if current is item),
+                active_path,
+            )
+            if old_selected_path is not None and self._lookup_item(old_selected_path, old_items) is not None:
+                old_ancestors = self._ancestors(old_selected_path, old_items)
+            for path, current in old_entries:
+                if current is item or path == old_selected_path:
+                    continue
+                if isinstance(current, dict):
+                    excluded_ids.add(id(current))
+                if old_ancestors is not None and self._items_equal(current, item):
+                    sibling_ancestors.append(self._ancestors(path, old_items))
+
+        def is_surviving_sibling(path, current):
+            if isinstance(current, dict) and id(current) in excluded_ids:
+                return True
+            if old_ancestors is not None and sibling_ancestors:
+                cand_ancestors = self._ancestors(path, items)
+                if (
+                    not self._ancestors_equal(cand_ancestors, old_ancestors)
+                    and any(self._ancestors_equal(cand_ancestors, sib) for sib in sibling_ancestors)
+                ):
+                    return True
+            return False
+
+        if active_path is not None:
+            current = self._lookup_item(active_path, items)
+            if (
+                current is not None
+                and not is_surviving_sibling(active_path, current)
+                and self._items_equal(current, item)
+            ):
+                return active_path
+
+        equal_paths = [
+            path for path, current in entries
+            if not is_surviving_sibling(path, current) and self._items_equal(current, item)
+        ]
+        return pick(equal_paths)
 
     @param.depends('active', watch=True)
     def _sync_active(self):
@@ -545,13 +651,15 @@ class NavigationRail(MenuBase):
             return
         super()._sync_active()
 
-    @param.depends('value', watch=True)
-    def _sync_value(self):
+    def _sync_value(self, event=None):
+        if event is not None and (
+            'value' in self._param__private.syncing
+            or event.old is event.new
+        ):
+            return
         # Keep the active path while it holds the value, since sub-destinations
         # in different menus often share a label.
-        if self.value is not None and self._items_equal(self._lookup_item(self.active), self.value):
-            return
-        path = None if self.value is None else self._lookup_path(self.value)
+        path = None if self.value is None else self._lookup_path(self.value, prefer_active=True)
         with _syncing(self, ['active']):
             self.active = None if path is None else self._to_index(path)
 

@@ -265,3 +265,48 @@ def test_command_palette_query_item(page):
     wait_until(lambda: queries == ["revenue by region last year"], page)
     assert clicked == []
     assert palette.value is None
+
+
+def test_command_palette_ime_composition_does_not_select(page):
+    """IME composition keystrokes must not navigate, close, or run commands (#895)."""
+    clicked = []
+    palette = CommandPalette(
+        items=[{"label": "Open"}, {"label": "Open Recent"}],
+        on_click=clicked.append,
+    )
+    serve_component(page, palette)
+
+    page.locator(".pmui-command-palette-trigger").click()
+    dialog = page.locator(".pmui-command-palette-dialog")
+    expect(dialog).to_be_visible()
+    box = dialog.get_by_role("combobox")
+    options = dialog.get_by_role("option")
+
+    box.fill("Op")
+    expect(options).to_have_count(2)
+    expect(options.nth(0)).to_have_attribute("aria-selected", "true")
+
+    # Keystrokes during an active IME composition are left to the IME
+    box.dispatch_event("compositionstart")
+    box.dispatch_event("keydown", {"key": "ArrowDown", "isComposing": True, "keyCode": 229})
+    expect(options.nth(0)).to_have_attribute("aria-selected", "true")
+    box.dispatch_event("keydown", {"key": "Enter", "isComposing": True, "keyCode": 229})
+    expect(dialog).to_be_visible()
+    box.dispatch_event("keydown", {"key": "Enter"})
+    expect(dialog).to_be_visible()
+    box.dispatch_event("keydown", {"key": "Escape", "isComposing": True})
+    expect(dialog).to_be_visible()
+    box.dispatch_event("compositionend")
+
+    # Safari can emit keyCode 229 for the confirming Enter right after compositionend
+    box.dispatch_event("keydown", {"key": "Enter", "keyCode": 229})
+    expect(dialog).to_be_visible()
+    assert palette.open is True
+    assert clicked == []
+
+    # Normal Enter after composition finishes selects once
+    box.press("Enter")
+    expect(dialog).to_have_count(0)
+    wait_until(lambda: palette.open is False, page)
+    wait_until(lambda: len(clicked) == 1, page)
+    assert clicked == [{"label": "Open"}]

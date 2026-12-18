@@ -45,6 +45,19 @@ function deepActiveElement() {
   return active
 }
 
+function isComposingEvent(event, composing = false) {
+  const native = event.nativeEvent || event
+  return Boolean(
+    composing ||
+    event.isComposing ||
+    native.isComposing ||
+    event.keyCode === 229 ||
+    native.keyCode === 229 ||
+    event.which === 229 ||
+    native.which === 229
+  )
+}
+
 function keyLabel(key) {
   if (key.toLowerCase() === "mod") {
     return MOD_LABEL
@@ -392,6 +405,7 @@ export function render({model, view}) {
   const returnFocusRef = React.useRef(null)
   const openedFromClientRef = React.useRef(false)
   const prevOpenRef = React.useRef(open)
+  const composingRef = React.useRef(false)
 
   const accent = theme.palette[color]?.main || theme.palette.primary.main
   const triggerSize = TRIGGER_SIZES[size] || TRIGGER_SIZES.medium
@@ -451,6 +465,7 @@ export function render({model, view}) {
   }, [disabled, open, helpMode, model, setOpen])
 
   const closePalette = React.useCallback(() => {
+    composingRef.current = false
     setOpen(false)
     setHelpMode(false)
     setQuery("")
@@ -474,12 +489,16 @@ export function render({model, view}) {
         setQuery("")
       }
     } else if (!open && wasOpen) {
+      composingRef.current = false
       setHelpMode(false)
       setQuery("")
     }
   }, [open, model])
 
   React.useEffect(() => {
+    if (!open || helpMode) {
+      composingRef.current = false
+    }
     if (!open) {
       return
     }
@@ -525,6 +544,12 @@ export function render({model, view}) {
   }, [enabledFlatIndices, activeIndex])
 
   const handleDialogKeyDown = (event) => {
+    if (isComposingEvent(event, composingRef.current)) {
+      if (event.key === "Escape") {
+        event.stopPropagation()
+      }
+      return
+    }
     if (event.key === "Escape") {
       event.preventDefault()
       event.stopPropagation()
@@ -561,7 +586,7 @@ export function render({model, view}) {
       return
     }
     const onDocumentKey = (event) => {
-      if (event.isComposing) {
+      if (isComposingEvent(event, composingRef.current)) {
         return
       }
       if (openKeys.length && matchesShortcut(event, openKeys)) {
@@ -815,6 +840,8 @@ export function render({model, view}) {
               inputRef={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onCompositionStart={() => { composingRef.current = true }}
+              onCompositionEnd={() => { composingRef.current = false }}
               placeholder={placeholder}
               fullWidth
               autoComplete="off"

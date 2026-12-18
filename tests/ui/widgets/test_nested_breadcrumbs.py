@@ -542,6 +542,130 @@ def test_nested_breadcrumbs_keyboard_tab_leaves_menu(page):
     expect(page.locator("button", has_text="After")).to_be_focused()
 
 
+def test_nested_breadcrumbs_keyboard_menu_transition_keys(page):
+    """Keys pressed while a segment menu is opening must control the open menu (#896)."""
+    widget = NestedBreadcrumbs(items=_nav_items(), active=(0, 0, 1))
+    serve_component(page, widget)
+
+    segments = _segments(page)
+    rows = page.locator(".MuiMenu-paper .MuiMenuItem-root")
+    segments.nth(2).focus()
+    expect(segments.nth(2)).to_be_focused()
+
+    # 1. Dispatch ArrowLeft in the microtask as soon as the menu mounts (before any timer).
+    segments.nth(2).evaluate(
+        """(el) => {
+            const root = el.getRootNode()
+            window.__nbTransitionDispatched = false
+            const observer = new MutationObserver(() => {
+                const items = root.querySelectorAll('.MuiMenu-paper .MuiMenuItem-root')
+                if (items.length === 4) {
+                    observer.disconnect()
+                    window.__nbTransitionDispatched = true
+                    const active = root.activeElement || document.activeElement
+                    active.dispatchEvent(
+                        new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, cancelable: true})
+                    )
+                }
+            })
+            observer.observe(root, {childList: true, subtree: true})
+        }"""
+    )
+    page.keyboard.press("ArrowDown")
+    wait_until(lambda: page.evaluate("() => window.__nbTransitionDispatched"), page)
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_contain_text("Browse")
+    expect(rows.nth(0)).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(segments.nth(1)).to_be_focused()
+
+    # 2. Dispatch ArrowDown and ArrowLeft in the same tick while the segment owns focus.
+    segments.nth(2).focus()
+    expect(segments.nth(2)).to_be_focused()
+    segments.nth(2).evaluate(
+        """(el) => {
+            const root = el.getRootNode()
+            el.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true, cancelable: true}))
+            const active = root.activeElement || document.activeElement
+            active.dispatchEvent(
+                new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, cancelable: true})
+            )
+        }"""
+    )
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_contain_text("Browse")
+    expect(rows.nth(0)).to_be_focused()
+
+    # 3. Switching back with ArrowRight immediately focuses the neighbour's selected row.
+    page.keyboard.press("ArrowRight")
+    expect(rows).to_have_count(4)
+    expect(rows.nth(1)).to_be_focused()
+
+    # 4. ArrowDown followed immediately by Escape in the same tick keeps the menu closed.
+    page.keyboard.press("Escape")
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(segments.nth(2)).to_be_focused()
+    segments.nth(2).evaluate(
+        """(el) => {
+            const root = el.getRootNode()
+            el.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true, cancelable: true}))
+            const active = root.activeElement || document.activeElement
+            active.dispatchEvent(
+                new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})
+            )
+        }"""
+    )
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(segments.nth(2)).to_be_focused()
+
+    # 5. ArrowDown followed immediately by End / Home / ArrowUp moves focus once mounted.
+    def dispatch_same_tick(keys):
+        segments.nth(2).evaluate(
+            """(el, keys) => {
+                const root = el.getRootNode()
+                for (const key of keys) {
+                    const active = root.activeElement || document.activeElement
+                    active.dispatchEvent(
+                        new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})
+                    )
+                }
+            }""",
+            keys,
+        )
+
+    dispatch_same_tick(["ArrowDown", "End"])
+    expect(rows).to_have_count(4)
+    expect(rows.nth(3)).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(segments.nth(2)).to_be_focused()
+
+    dispatch_same_tick(["ArrowDown", "Home"])
+    expect(rows).to_have_count(4)
+    expect(rows.nth(0)).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(segments.nth(2)).to_be_focused()
+
+    dispatch_same_tick(["ArrowDown", "ArrowUp"])
+    expect(rows).to_have_count(4)
+    expect(rows.nth(0)).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    expect(segments.nth(2)).to_be_focused()
+
+    # 6. ArrowDown followed immediately by ArrowDown + Enter selects the next row.
+    dispatch_same_tick(["ArrowDown", "ArrowDown", "Enter"])
+    expect(page.locator(".MuiMenu-paper")).to_have_count(0)
+    wait_until(lambda: widget.active == (0, 0, 2), page)
+    expect(segments.nth(2)).to_be_focused()
+
+
 def test_nested_breadcrumbs_intercept_links_plain_click(page):
     widget = NestedBreadcrumbs(items=_nav_items(), active=(0, 0, 1), intercept_links=True)
     serve_component(page, widget)
