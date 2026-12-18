@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import typing as t
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 
 import param
 from panel.widgets.button import _ButtonBase as _PnButtonBase
@@ -41,8 +41,12 @@ class _ButtonLike(MaterialWidget):
         hovered over the Button, default is 500ms.""")
 
     _esm_transforms = [TooltipTransform, ThemedTransform]
-    _rename = {"button_style": None, "button_type": None, "color": "color", "variant": "variant"}
-    _source_transforms = {"button_style": None, "button_type": None, "attached": None}
+    _rename: t.ClassVar[Mapping[str, str | None]] = {
+        "button_style": None, "button_type": None, "color": "color", "variant": "variant"
+    }
+    _source_transforms: t.ClassVar[Mapping[str, str | None]] = {
+        "button_style": None, "button_type": None, "attached": None
+    }
 
     __abstract = True
 
@@ -140,7 +144,7 @@ class _ButtonBase(_AriaMixin, _ButtonLike, _PnButtonBase):
 
     width = param.Integer(default=None, doc="Width of the button in pixels.")
 
-    _rename: t.ClassVar[dict[str, str | None]] = {
+    _rename: t.ClassVar[Mapping[str, str | None]] = {
         "color": "color", "label": "label", "variant": "variant"
     }
     _stylesheets: t.ClassVar[list[str]] = []

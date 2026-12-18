@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import typing as t
+from collections.abc import Mapping
 
 import param
 from panel.util import indexOf, isIn
@@ -54,7 +55,7 @@ class MaterialMultiSelectBase(MaterialWidget, _PnMultiSelectBase):
 
     _constants = {"loading_inset": -6}
 
-    _rename = {"name": "name"}
+    _rename: t.ClassVar[Mapping[str, str | None]] = {"name": "name"}
 
     _allows_values = False
 

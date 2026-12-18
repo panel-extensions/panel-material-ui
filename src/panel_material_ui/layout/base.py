@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import typing as t
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 
 import param
@@ -366,7 +366,7 @@ class Column(MaterialListLike):
         Triggered when the scroll-to-latest button is clicked.""")
 
     _event = "dom_event"
-    _rename = {"scroll_button_click": None}
+    _rename: t.ClassVar[Mapping[str, str | None]] = {"scroll_button_click": None}
 
     _direction = "vertical"
     _esm_base = "Box.jsx"
@@ -958,7 +958,7 @@ class Card(MaterialNamedListLike, PaperMixin):
     _direction = "vertical"
     _esm_base = "Card.jsx"
 
-    _rename = {"objects": "objects", "title": "title", "header": "header"}
+    _rename: t.ClassVar[Mapping[str, str | None]] = {"objects": "objects", "title": "title", "header": "header"}
 
     def select(self, selector: type | Callable[[Viewable], bool] | None = None) -> list[Viewable]:
         return ([] if self.header is None else self.header.select(selector)) + super().select(selector)
@@ -1016,7 +1016,7 @@ class Details(MaterialNamedListLike, PaperMixin):
     _direction = "vertical"
     _esm_base = "Details.jsx"
 
-    _rename = {"objects": "objects", "title": "title", "header": "header"}
+    _rename: t.ClassVar[Mapping[str, str | None]] = {"objects": "objects", "title": "title", "header": "header"}
 
     def select(self, selector: type | Callable[[Viewable], bool] | None = None) -> list[Viewable]:
         return ([] if self.header is None else self.header.select(selector)) + super().select(selector)

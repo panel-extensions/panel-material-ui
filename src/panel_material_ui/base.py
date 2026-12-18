@@ -529,9 +529,9 @@ class MaterialComponent(ReactComponent):
             "@fontsource/roboto/": "https://esm.sh/@fontsource/roboto@5.2.5/"
         }
     }
-    _rename = {'loading': 'loading'}
-    _source_transforms = {'attached': None}
-    _target_transforms = {'attached': None}
+    _rename: t.ClassVar[Mapping[str, str | None]] = {'loading': 'loading'}
+    _source_transforms: t.ClassVar[Mapping[str, str | None]] = {'attached': None}
+    _target_transforms: t.ClassVar[Mapping[str, str | None]] = {'attached': None}
 
     _busy__ignore: t.ClassVar[list[str]] = ["dark_theme"]
 
