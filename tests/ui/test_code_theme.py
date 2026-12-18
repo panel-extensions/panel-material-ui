@@ -69,6 +69,24 @@ def test_page_code_theme_per_mode(page):
     expect_code_colors(page, code_theme_palettes('monokai')[1])
 
 
+def test_page_code_theme_preserves_light_palette(page):
+    config = {'light': {'palette': {'primary': {'main': '#ff0000'}}}, 'code': 'monokai'}
+    button = Button(label='Red', color='primary', variant='contained')
+    serve_component(page, Page(main=[button, pn.pane.Markdown(CODE)], theme_config=config))
+
+    expect(page.get_by_role('button', name='Red', exact=True)).to_have_css('background-color', 'rgb(255, 0, 0)')
+    expect_code_colors(page, code_theme_palettes('monokai')[0])
+
+
+def test_page_dark_only_code_theme(page):
+    config = {'dark': {'code': 'monokai'}}
+    serve_component(page, Page(main=[pn.pane.Markdown(CODE)], theme_config=config))
+
+    expect(page.locator('.codehilite')).to_have_css('background-color', _rgb('#263238'))
+    toggle_theme(page)
+    expect_code_colors(page, code_theme_palettes('monokai')[1])
+
+
 def test_page_code_theme_sets_code_variables(page):
     light, dark = code_theme_palettes('github')
     serve_component(page, Page(main=[pn.pane.Markdown("`inline`")], theme_config={'code': 'github'}))
