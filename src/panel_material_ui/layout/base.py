@@ -64,7 +64,7 @@ class MaterialLayout(MaterialComponent, SizingModeMixin):
 
     _source_transforms = {"objects": None}
 
-    # Parameters whose changes require re-inferring the sizing from the objects.
+    # Parameters that trigger sizing inference. An empty tuple disables inference.
     _sizing_events: t.ClassVar[tuple[str, ...]] = ("objects",)
 
     def __init__(self, *objects, **params):
@@ -77,9 +77,10 @@ class MaterialLayout(MaterialComponent, SizingModeMixin):
         parent: Model | None = None, comm: Comm | None = None
     ) -> Model:
         model = super()._get_model(doc, root, parent, comm)
-        props = dict(model.properties_with_values())
-        props["sizing_mode"] = self.sizing_mode
-        self._apply_sizing(model, props)
+        if self._sizing_events:
+            props = dict(model.properties_with_values())
+            props["sizing_mode"] = self.sizing_mode
+            self._apply_sizing(model, props)
         return model
 
     def _apply_sizing(self, model: Model, props: dict[str, t.Any]) -> None:
@@ -1188,8 +1189,9 @@ class Tabs(MaterialDynamicNamedListLike):
 
 class Divider(MaterialListLike):
     """
-    A `Divider` draws a horizontal rule (a `<hr>` tag in HTML) to separate
-    multiple components in a layout.
+    A `Divider` separates components with a horizontal or vertical line.
+    By default it spans the width of a `Column` or, for a vertical
+    divider, the height of a `Row`.
 
     :References:
 
@@ -1198,7 +1200,7 @@ class Divider(MaterialListLike):
 
     :Example:
 
-    >>> Divider(sizing_mode="stretch_width")
+    >>> Column("Above", Divider(), "Below")
     """
 
     orientation: t.Literal["horizontal", "vertical"] = param.Selector(
@@ -1210,6 +1212,31 @@ class Divider(MaterialListLike):
         doc="Variant style of the divider.")  # type: ignore[assignment]
 
     _esm_base = "Divider.jsx"
+
+    # Labels should not determine which axis stretches.
+    _sizing_events = ()
+
+    _stylesheets = [*MaterialListLike._stylesheets, '.divider { display: grid; height: 100%; align-items: start; }']
+
+    def __init__(self, *objects, **params):
+        # Ignore global sizing, but let Panel infer fixed sizing from explicit dimensions.
+        if not (
+            params.get('width') is not None and params.get('height') is not None and
+            params.get('width_policy') is None and params.get('height_policy') is None
+        ):
+            params.setdefault('sizing_mode', type(self).sizing_mode)
+        super().__init__(*objects, **params)
+
+    def _process_param_change(self, params: dict[str, t.Any]) -> dict[str, t.Any]:
+        props = super()._process_param_change(params)
+        # Stretch the rule without making its parent layout responsive.
+        if {'orientation', 'sizing_mode', 'width', 'height', 'width_policy', 'height_policy'} & params.keys():
+            props.update(width_policy=self.width_policy, height_policy=self.height_policy)
+            axis = 'width' if self.orientation == 'horizontal' else 'height'
+            policy = f'{axis}_policy'
+            if self.sizing_mode is None and getattr(self, axis) is None and props[policy] == 'auto':
+                props[policy] = 'max'
+        return props
 
 
 class Alert(MaterialListLike):
