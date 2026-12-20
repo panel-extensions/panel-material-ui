@@ -126,6 +126,12 @@ class ChatAreaInput(TextAreaInput, _FileUploadArea):
             if 'callback' in spec:
                 self.on_action(action, spec['callback'])
 
+    def _process_property_change(self, props):
+        # _FileUploadArea comes after Syncable in the MRO, so its override
+        # is not reached through super().
+        props = {k: v for k, v in props.items() if k not in self._client_readonly}
+        return super()._process_property_change(props)
+
     def _process_param_change(self, params):
         props = super()._process_param_change(params)
         if 'actions' in props:

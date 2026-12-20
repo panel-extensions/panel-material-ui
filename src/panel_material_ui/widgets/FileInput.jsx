@@ -51,6 +51,13 @@ export function render(props, ref) {
   const [errorMessage, setErrorMessage] = React.useState("")
   const [isDragOver, setIsDragOver] = React.useState(false)
   const fileInputRef = React.useRef(null)
+  // The batch being uploaded; its file names are shown once the server
+  // accepts it. Only one batch is in flight at a time, so a reply always
+  // belongs to the batch that is pending.
+  const activeUploadRef = React.useRef(null)
+  const [busy, setBusy] = React.useState(false)
+  // Incremented per batch so status timers of an older batch are ignored
+  const batchRef = React.useRef(0)
   const theme = useTheme()
   const buttonSx = React.useMemo(
     () => (sx ? [FILE_INPUT_BUTTON_SX, sx] : FILE_INPUT_BUTTON_SX),
@@ -74,45 +81,68 @@ export function render(props, ref) {
     setUploadedFiles([])
   }
 
-  const processFiles = async (files) => {
-    try {
-      setStatus("uploading")
-      setErrorMessage("")
-
-      let validFiles = files
-      if (accept) {
-        validFiles = Array.from(files).filter(file => isFileAccepted(file, accept))
-        // Show error for invalid file type(s)
-        if (!validFiles.length) {
-          const invalid = Array.from(files).filter(file => !isFileAccepted(file, accept)).map(file => file.name).join(", ")
-          setErrorMessage(`The file(s) ${invalid} have invalid file types. Accepted types: ${accept}`)
-          setStatus("error")
-          setTimeout(() => {
-            setStatus("idle")
-          }, 5000)
-          return
-        }
+  const resetStatusLater = (delay, callback = null) => {
+    const batch = batchRef.current
+    setTimeout(() => {
+      if (batchRef.current === batch) {
+        setStatus("idle")
+        callback?.()
       }
+    }, delay)
+  }
 
-      // Use chunked upload with frontend validation
-      const count = await processFilesChunked(
+  const endUpload = () => {
+    activeUploadRef.current = null
+    setBusy(false)
+  }
+
+  const processFiles = async (files) => {
+    const allFiles = Array.from(files ?? [])
+    if (activeUploadRef.current !== null || !allFiles.length) {
+      return
+    }
+    let validFiles = accept ? allFiles.filter(file => isFileAccepted(file, accept)) : allFiles
+    // The server rejects more than one file unless multiple or directory is set
+    if (!(multiple || directory)) {
+      validFiles = validFiles.slice(0, 1)
+    }
+    batchRef.current += 1
+    setErrorMessage("")
+
+    if (!validFiles.length) {
+      const invalid = allFiles.filter(file => !isFileAccepted(file, accept)).map(file => file.name).join(", ")
+      setErrorMessage(`The file(s) ${invalid} have invalid file types. Accepted types: ${accept}`)
+      setStatus("error")
+      resetStatusLater(5000)
+      return
+    }
+
+    const upload = {names: validFiles.map(file => file.name), sending: true, rejected: false}
+    activeUploadRef.current = upload
+    setBusy(true)
+    setStatus("uploading")
+    try {
+      await processFilesChunked(
         validFiles,
         model,
         model.max_file_size,
         model.max_total_file_size,
         model.chunk_size || 10 * 1024 * 1024
       )
-
-      // Store filenames locally for persistent display
-      const fileNames = Array.from(validFiles).map(file => file.name)
-      setUploadedFiles(fileNames)
+      upload.sending = false
+      // The server rejected the batch while its chunks were still being sent
+      if (upload.rejected) {
+        endUpload()
+      }
     } catch (error) {
       console.error("Upload error:", error)
+      if (activeUploadRef.current === upload) {
+        endUpload()
+      }
+      clearInputOnly()
       setErrorMessage(error.message)
       setStatus("error")
-      setTimeout(() => {
-        setStatus("idle")
-      }, 5000)
+      resetStatusLater(5000)
     }
   }
 
@@ -163,12 +193,24 @@ export function render(props, ref) {
       if (msg.action === "focus") {
         fileInputRef.current?.focus()
       } else if (msg.status === "finished") {
+        const upload = activeUploadRef.current
+        if (upload !== null) {
+          setUploadedFiles(upload.names)
+          endUpload()
+        }
         setStatus("completed")
-        setTimeout(() => {
-          setStatus("idle")
-          clearInputOnly() // Clear only the input after successful upload to enable reupload
-        }, 2000)
+        resetStatusLater(2000, clearInputOnly) // Clear only the input after successful upload to enable reupload
       } else if (msg.status === "error") {
+        // The server discarded the upload, keep showing the previous files
+        const upload = activeUploadRef.current
+        if (upload !== null) {
+          if (upload.sending) {
+            upload.rejected = true
+          } else {
+            endUpload()
+          }
+        }
+        clearInputOnly()
         setErrorMessage(msg.error)
         setStatus("error")
       }
@@ -258,6 +300,7 @@ export function render(props, ref) {
           processFiles(event.target.files)
         }}
         accept={accept}
+        disabled={disabled || busy}
         multiple={multiple}
       />
     </Button>
