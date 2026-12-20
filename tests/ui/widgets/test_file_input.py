@@ -1,4 +1,5 @@
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -136,6 +137,24 @@ def test_fileinput_drop_multiple_files_on_single_file_input(page):
     expect(page.locator('.MuiSvgIcon-colorError')).to_have_count(0)
 
 
+def test_fileinput_drop_skips_unaccepted_files_on_single_file_input(page):
+    widget = FileInput(accept=".txt")
+    serve_component(page, widget)
+
+    data_transfer = page.evaluate_handle("""() => {
+        const dt = new DataTransfer()
+        dt.items.add(new File(["png"], "image.png", {type: "image/png"}))
+        dt.items.add(new File(["notes"], "notes.txt", {type: "text/plain"}))
+        return dt
+    }""")
+    page.locator('label:has(input[type="file"])').dispatch_event('drop', {'dataTransfer': data_transfer})
+
+    wait_until(lambda: widget.value == b"notes", page)
+    assert widget.filename == "notes.txt"
+    expect(page.locator('.MuiSvgIcon-colorError')).to_have_count(0)
+    expect(page.locator('.file-input')).to_contain_text("Uploaded notes.txt")
+
+
 def test_fileinput_upload_rejected_by_server_keeps_previous_files(page):
     widget = FileInput(multiple=True)
     serve_component(page, widget)
@@ -162,5 +181,43 @@ def test_fileinput_upload_rejected_by_server_keeps_previous_files(page):
 
     widget._max_upload_files = 2
     file_input.set_input_files(files)
+    wait_until(lambda: widget.filename == ["a.txt", "b.txt"], page)
+    expect(button).to_contain_text("Uploaded 2 files")
+
+
+def test_fileinput_ignores_new_files_while_upload_pending(page):
+    widget = FileInput(multiple=True)
+    serve_component(page, widget)
+    file_input = page.locator('input[type="file"]')
+    button = page.locator('.file-input')
+
+    # Blocking the value watcher holds back the server's reply to the upload
+    release = threading.Event()
+    widget.param.watch(lambda event: release.wait(10), 'value')
+
+    file_input.set_input_files([{"name": "accepted.txt", "mimeType": "text/plain", "buffer": b"accepted"}])
+    wait_until(lambda: widget.filename == ["accepted.txt"], page)
+    expect(file_input).to_be_disabled()
+
+    data_transfer = page.evaluate_handle("""() => {
+        const dt = new DataTransfer()
+        dt.items.add(new File(["a"], "a.txt", {type: "text/plain"}))
+        dt.items.add(new File(["b"], "b.txt", {type: "text/plain"}))
+        return dt
+    }""")
+    page.locator('label:has(input[type="file"])').dispatch_event('drop', {'dataTransfer': data_transfer})
+    page.wait_for_timeout(200)
+    release.set()
+
+    expect(button).to_contain_text("Uploaded accepted.txt")
+    expect(file_input).to_be_enabled()
+    page.wait_for_timeout(500)
+    assert widget.filename == ["accepted.txt"]
+    assert widget.value == [b"accepted"]
+
+    file_input.set_input_files([
+        {"name": "a.txt", "mimeType": "text/plain", "buffer": b"a"},
+        {"name": "b.txt", "mimeType": "text/plain", "buffer": b"b"},
+    ])
     wait_until(lambda: widget.filename == ["a.txt", "b.txt"], page)
     expect(button).to_contain_text("Uploaded 2 files")

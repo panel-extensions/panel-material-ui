@@ -327,7 +327,11 @@ def _upload_widget(**params):
     # Files together larger than max_total_file_size
     ({"max_total_file_size": 10, "multiple": True}, [_chunk(name=f"{i}.bin", index=i, data=b"x" * 6) for i in range(2)], "maximum total size"),
     # Never-finished files together larger than max_total_file_size
-    ({"max_total_file_size": 10, "chunk_size": 6, "multiple": True}, [_chunk(name=f"{i}.bin", index=i, total_chunks=2, data=b"x" * 6) for i in range(2)], "maximum total size"),
+    (
+        {"max_total_file_size": 10, "chunk_size": 6, "multiple": True},
+        [_chunk(name=f"{i}.bin", index=i, total_chunks=2, data=b"x" * 6) for i in range(2)],
+        "maximum total size",
+    ),
     # More chunks than max_file_size / chunk_size allows
     ({"max_file_size": 10, "chunk_size": 5}, [_chunk(total_chunks=3, data=b"x")], "invalid chunk count"),
     ({"max_total_file_size": 10, "chunk_size": 5}, [_chunk(total_chunks=3, data=b"x")], "invalid chunk count"),
