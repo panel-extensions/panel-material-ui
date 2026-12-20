@@ -308,3 +308,115 @@ def test_empty_file_chunk():
     widget._handle_msg({"type": "status", "status": "finished"})
     assert widget.value == b""
     assert widget.filename == "empty.txt"
+
+
+def _chunk(name="a.bin", chunk=1, total_chunks=1, data=b"", **kwargs):
+    return {
+        "type": "status", "status": "upload_event", "name": name, "chunk": chunk,
+        "total_chunks": total_chunks, "mime_type": "application/octet-stream",
+        "data": data, **kwargs,
+    }
+
+
+def _upload_widget(**params):
+    widget = FileInput(**params)
+    sent = []
+    widget._send_msg = sent.append
+    widget._handle_msg({"type": "status", "status": "initializing"})
+    return widget, sent
+
+
+@pytest.mark.parametrize("params, chunks", [
+    # A single file larger than max_file_size
+    ({"max_file_size": 10}, [_chunk(data=b"x" * 11)]),
+    # A file growing past max_file_size over several chunks
+    ({"max_file_size": 10, "chunk_size": 4}, [_chunk(chunk=i, total_chunks=3, data=b"x" * 4) for i in (1, 2, 3)]),
+    # Files together larger than max_total_file_size
+    ({"max_total_file_size": 10}, [_chunk(name=f"{i}.bin", index=i, data=b"x" * 6) for i in range(2)]),
+    # Never-finished files together larger than max_total_file_size
+    ({"max_total_file_size": 10, "chunk_size": 6}, [_chunk(name=f"{i}.bin", index=i, total_chunks=2, data=b"x" * 6) for i in range(2)]),
+    # More chunks than max_file_size / chunk_size allows
+    ({"max_file_size": 10, "chunk_size": 5}, [_chunk(total_chunks=3, data=b"x")]),
+    ({"max_total_file_size": 10, "chunk_size": 5}, [_chunk(total_chunks=3, data=b"x")]),
+    # Chunk numbers outside 1..total_chunks
+    ({}, [_chunk(chunk=0, total_chunks=2, data=b"x")]),
+    ({}, [_chunk(chunk=3, total_chunks=2, data=b"x")]),
+    ({}, [_chunk(total_chunks=0, data=b"x")]),
+    # total_chunks changing between chunks of one file
+    ({}, [_chunk(chunk=1, total_chunks=2, data=b"x"), _chunk(chunk=2, total_chunks=3, data=b"x")]),
+    # Malformed fields; an integer payload would otherwise allocate bytes(n)
+    ({}, [_chunk(data=10**9)]),
+    ({}, [_chunk(data="text")]),
+    ({}, [_chunk(chunk="1", data=b"x")]),
+    ({}, [_chunk(chunk=1.0, data=b"x")]),
+    ({}, [_chunk(chunk=True, data=b"x")]),
+    ({}, [_chunk(total_chunks=None, data=b"x")]),
+    ({}, [_chunk(name=None, data=b"x")]),
+    ({}, [_chunk(index="0", data=b"x")]),
+    ({}, [{"type": "status", "status": "upload_event"}]),
+])
+def test_upload_rejected_on_server(params, chunks):
+    widget, sent = _upload_widget(**params)
+    widget.value = b"previous"
+    for msg in chunks:
+        widget._handle_msg(msg)
+
+    assert widget._file_buffer == {}
+    assert widget._buffer == []
+    assert widget._upload_size == 0
+    assert len(sent) == 1
+    assert sent[0]["status"] == "error"
+    assert sent[0]["error"]
+
+    # The rest of the rejected upload is ignored and does not touch value
+    widget._handle_msg(_chunk(name="late.bin", data=b"y"))
+    widget._handle_msg({"type": "status", "status": "finished"})
+    assert widget._buffer == []
+    assert widget.value == b"previous"
+    assert len(sent) == 1
+
+
+def test_upload_within_limits_succeeds():
+    widget, sent = _upload_widget(max_file_size=10, max_total_file_size=16, chunk_size=4, multiple=True)
+    for i, part in enumerate([b"abcd", b"efgh", b"ij"], start=1):
+        widget._handle_msg(_chunk(name="a.bin", index=0, chunk=i, total_chunks=3, data=part))
+    widget._handle_msg(_chunk(name="b.bin", index=1, data=bytearray(b"klmnop")))
+    widget._handle_msg({"type": "status", "status": "finished"})
+
+    assert sent == [{"status": "finished"}]
+    assert widget.value == [b"abcdefghij", b"klmnop"]
+    assert widget.filename == ["a.bin", "b.bin"]
+    assert widget._upload_size == 0
+
+
+def test_resent_chunk_is_counted_once():
+    widget, sent = _upload_widget(max_file_size=8, chunk_size=4)
+    for _ in range(3):
+        widget._handle_msg(_chunk(chunk=1, total_chunks=2, data=memoryview(b"abcd")))
+    widget._handle_msg(_chunk(chunk=2, total_chunks=2, data=b"efgh"))
+    widget._handle_msg({"type": "status", "status": "finished"})
+
+    assert sent == [{"status": "finished"}]
+    assert widget.value == b"abcdefgh"
+
+
+def test_upload_after_rejection_succeeds():
+    widget, sent = _upload_widget(max_file_size=4)
+    widget._handle_msg(_chunk(data=b"too large"))
+    assert sent[-1]["status"] == "error"
+
+    widget._handle_msg({"type": "status", "status": "initializing"})
+    widget._handle_msg(_chunk(data=b"ok"))
+    widget._handle_msg({"type": "status", "status": "finished"})
+    assert sent[-1] == {"status": "finished"}
+    assert widget.value == b"ok"
+
+
+def test_upload_size_does_not_carry_over_between_uploads():
+    widget, sent = _upload_widget(max_total_file_size=4)
+    for data in (b"abc", b"def"):
+        widget._handle_msg({"type": "status", "status": "initializing"})
+        widget._handle_msg(_chunk(data=data))
+        widget._handle_msg({"type": "status", "status": "finished"})
+        assert widget.value == data
+    assert sent == [{"status": "finished"}] * 2

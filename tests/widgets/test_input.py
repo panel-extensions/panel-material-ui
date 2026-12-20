@@ -608,3 +608,25 @@ def test_array_input_enter_parses_committed_value(document, comm):
     widget._handle_enter(DOMEvent(model, node='enter', data={'detail': {'value': '[3, 4]'}}))
     assert len(seen) == 1
     np.testing.assert_array_equal(seen[0], [3, 4])
+
+
+def test_chat_area_input_enforces_max_file_size_on_server():
+    chat_input = ChatAreaInput(max_file_size=4)
+    sent = []
+    chat_input._send_msg = sent.append
+    chat_input._handle_msg({"type": "status", "status": "initializing"})
+    chat_input._handle_msg({
+        "type": "status", "status": "upload_event", "name": "big.txt", "chunk": 1,
+        "total_chunks": 1, "mime_type": "text/plain", "data": b"too large",
+    })
+    chat_input._handle_msg({"type": "status", "status": "finished"})
+    assert [msg["status"] for msg in sent] == ["error"]
+    assert chat_input.value_uploaded == {}
+
+
+def test_password_input_redacts_value_in_logs():
+    widget = PasswordInput(value="hunter2", label="Password")
+    if not hasattr(widget, "_redact"):
+        pytest.skip("Panel version does not redact parameters from logs")
+    redacted = widget._redact({"value": "hunter2", "value_input": "hunter2", "label": "Password"})
+    assert redacted == {"value": "<redacted>", "value_input": "<redacted>", "label": "Password"}

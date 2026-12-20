@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import inspect
+import math
 import threading
 import typing as t
 from collections import deque
@@ -331,6 +332,9 @@ class PasswordInput(_TextInputBase):
 
     _esm_base = "PasswordField.jsx"
 
+    # Read by Panel versions that redact these parameters from log messages.
+    _log_redacted: t.ClassVar[tuple[str, ...]] = ("value", "value_input")
+
 
 class TextAreaInput(_TextInputBase):
     """
@@ -392,6 +396,10 @@ class TextAreaInput(_TextInputBase):
     _esm_base = "TextArea.jsx"
 
 
+def _is_int(value: t.Any) -> t.TypeGuard[int]:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 class MissingFileChunkError(RuntimeError):
     """Exception raised when a chunk is missing during file upload processing."""
 
@@ -408,11 +416,13 @@ class _FileUploadArea(param.Parameterized):
 
     max_file_size = param.Integer(default=None, bounds=(1, None), doc="""
         Maximum size (in bytes) for individual files. If specified, files
-        larger than this limit will be rejected on the frontend before upload.""")
+        larger than this limit are rejected by the frontend before upload
+        and by the server if a client sends them anyway.""")
 
     max_total_file_size = param.Integer(default=None, bounds=(1, None), doc="""
         Maximum total size (in bytes) for all files combined. If specified,
-        uploads will be rejected if the total size exceeds this limit.""")
+        uploads exceeding this limit are rejected by the frontend before
+        upload and by the server if a client sends them anyway.""")
 
     uploaded_label = param.String(default=None, doc="""
         Label to display on the button after a file has been uploaded. Supports
@@ -425,6 +435,8 @@ class _FileUploadArea(param.Parameterized):
         super().__init__(**params)
         self._buffer = []
         self._file_buffer = {}  # Buffer for chunked file uploads
+        self._upload_size = 0
+        self._upload_rejected = False
         self._object = None
 
     @classmethod
@@ -507,54 +519,120 @@ class _FileUploadArea(param.Parameterized):
     def _handle_msg(self, msg: t.Any) -> None:
         status = msg["status"]
         if status == "upload_event":
-            self._process_chunk(msg)
+            if not self._upload_rejected:
+                self._process_chunk(msg)
             return
         elif status == "initializing":
-            self._buffer.clear()
-            self._file_buffer.clear()
+            self._reset_upload()
+            self._upload_rejected = False
             return
         elif status == "error":
             # The frontend aborted the upload (e.g. size validation failed),
             # discard any partially received files.
-            self._buffer.clear()
-            self._file_buffer.clear()
+            self._reset_upload()
             return
         elif status == "finished":
+            if self._upload_rejected:
+                return
             try:
                 self._flush_buffer()
                 self._send_msg({"status": "finished"})
             except Exception as e:
                 logger.exception(str(e))
                 self._send_msg({"status": "error", "error": str(e)})
+            finally:
+                self._reset_upload()
         else:
             raise ValueError(f"Unknown status: {status}")
 
+    def _reset_upload(self) -> None:
+        self._buffer.clear()
+        self._file_buffer.clear()
+        self._upload_size = 0
+
+    def _reject_upload(self, error: str) -> None:
+        """
+        Drop everything received for the current upload and ignore its
+        remaining chunks until the client starts a new upload.
+        """
+        self._reset_upload()
+        self._upload_rejected = True
+        self._send_msg({"status": "error", "error": error})
+
+    def _max_chunks(self) -> int | None:
+        limits = [
+            limit for limit in (self.max_file_size, self.max_total_file_size)
+            if limit is not None
+        ]
+        if not limits:
+            return None
+        return max(1, math.ceil(min(limits) / self.chunk_size))
+
     def _process_chunk(self, msg: dict) -> None:
         """Process a single chunk of a chunked file upload."""
-        name = msg["name"]
-        chunk = msg["chunk"]
-        total_chunks = msg["total_chunks"]
-        mime_type = msg["mime_type"]
+        # The size limits are also checked by the frontend, but the
+        # messages come from the client and cannot be trusted.
+        name = msg.get("name")
+        chunk = msg.get("chunk")
+        total_chunks = msg.get("total_chunks")
+        mime_type = msg.get("mime_type")
+        data = msg.get("data")
         # Files in a directory upload may share a basename, so key by
         # the position in the upload batch when the frontend provides it.
         index = msg.get("index")
+        if (
+            not isinstance(name, str)
+            or not isinstance(mime_type, str)
+            or not isinstance(data, (bytes, bytearray, memoryview))
+            or not _is_int(total_chunks)
+            or not _is_int(chunk)
+            or not (index is None or _is_int(index))
+        ):
+            self._reject_upload("Upload rejected: malformed file chunk.")
+            return
         key = name if index is None else (index, name)
 
-        data = msg["data"]
-        data = bytes(data)
+        max_chunks = self._max_chunks()
+        entry = self._file_buffer.get(key)
+        if entry is not None and total_chunks != entry["total_chunks"]:
+            self._reject_upload(f"Upload of {name!r} rejected: inconsistent chunk count.")
+            return
+        if total_chunks < 1 or (max_chunks is not None and total_chunks > max_chunks):
+            self._reject_upload(f"Upload of {name!r} rejected: invalid chunk count {total_chunks}.")
+            return
+        if not 1 <= chunk <= total_chunks:
+            self._reject_upload(f"Upload of {name!r} rejected: chunk {chunk} is out of range.")
+            return
 
-        if key not in self._file_buffer:
-            self._file_buffer[key] = {
+        data = bytes(data)
+        previous = len(entry["chunks"].get(chunk, b"")) if entry else 0
+        file_size = (entry["size"] if entry else 0) - previous + len(data)
+        upload_size = self._upload_size - previous + len(data)
+        if self.max_file_size is not None and file_size > self.max_file_size:
+            self._reject_upload(
+                f"File {name!r} exceeds the maximum file size of {self.max_file_size} bytes."
+            )
+            return
+        if self.max_total_file_size is not None and upload_size > self.max_total_file_size:
+            self._reject_upload(
+                f"Upload exceeds the maximum total size of {self.max_total_file_size} bytes."
+            )
+            return
+
+        if entry is None:
+            entry = self._file_buffer[key] = {
                 "chunks": {},
+                "size": 0,
                 "total_chunks": total_chunks,
                 "mime_type": mime_type,
                 "filename": name
             }
-
-        self._file_buffer[key]["chunks"][chunk] = data
+        entry["chunks"][chunk] = data
+        entry["size"] = file_size
+        self._upload_size = upload_size
 
         # Check if all chunks are received for this file
-        chunks = self._file_buffer[key]["chunks"]
+        chunks = entry["chunks"]
         if len(chunks) == total_chunks:
             # Chunks are 1-indexed
             file_data = b"".join(chunks[i] for i in range(1, total_chunks + 1))
