@@ -431,13 +431,29 @@ class _FileUploadArea(param.Parameterized):
 
     _mime_types = MIME_TYPES
 
+    # The upload policy the server enforces; changes the client syncs
+    # back are ignored so only Python can relax it.
+    _client_readonly: t.ClassVar[tuple[str, ...]] = (
+        "chunk_size", "directory", "max_file_size", "max_total_file_size", "multiple",
+    )
+
+    # Bounds on what an upload retains besides file contents, which empty
+    # files or chunks do not count towards.
+    _max_upload_files: t.ClassVar[int] = 10_000
+    _max_upload_metadata: t.ClassVar[int] = 1_048_576
+
     def __init__(self, **params):
         super().__init__(**params)
         self._buffer = []
         self._file_buffer = {}  # Buffer for chunked file uploads
         self._upload_size = 0
+        self._upload_metadata = 0
         self._upload_rejected = False
         self._object = None
+
+    def _process_property_change(self, props):
+        props = {k: v for k, v in props.items() if k not in self._client_readonly}
+        return super()._process_property_change(props)
 
     @classmethod
     def _single_object(cls, value: bytes, filename: str, mime_type: str):
@@ -534,6 +550,9 @@ class _FileUploadArea(param.Parameterized):
         elif status == "finished":
             if self._upload_rejected:
                 return
+            if self._file_buffer:
+                self._reject_upload("Upload rejected: not all chunks of the files were received.")
+                return
             try:
                 self._flush_buffer()
                 self._send_msg({"status": "finished"})
@@ -549,6 +568,7 @@ class _FileUploadArea(param.Parameterized):
         self._buffer.clear()
         self._file_buffer.clear()
         self._upload_size = 0
+        self._upload_metadata = 0
 
     def _reject_upload(self, error: str) -> None:
         """
@@ -604,6 +624,21 @@ class _FileUploadArea(param.Parameterized):
             self._reject_upload(f"Upload of {name!r} rejected: chunk {chunk} is out of range.")
             return
 
+        upload_metadata = self._upload_metadata
+        if entry is None:
+            multiple = (
+                'multiple' not in self.param or self.multiple
+                or getattr(self, 'directory', False)
+            )
+            max_files = self._max_upload_files if multiple else 1
+            if len(self._buffer) + len(self._file_buffer) >= max_files:
+                self._reject_upload(f"Upload rejected: at most {max_files} file(s) can be uploaded at once.")
+                return
+            upload_metadata += len(name) + len(mime_type)
+            if upload_metadata > self._max_upload_metadata:
+                self._reject_upload("Upload rejected: the file names and types are too long.")
+                return
+
         data = bytes(data)
         previous = len(entry["chunks"].get(chunk, b"")) if entry else 0
         file_size = (entry["size"] if entry else 0) - previous + len(data)
@@ -630,6 +665,7 @@ class _FileUploadArea(param.Parameterized):
         entry["chunks"][chunk] = data
         entry["size"] = file_size
         self._upload_size = upload_size
+        self._upload_metadata = upload_metadata
 
         # Check if all chunks are received for this file
         chunks = entry["chunks"]
@@ -657,7 +693,6 @@ class _FileUploadArea(param.Parameterized):
         else:
             value, filename, mime_type = None, None, None
         self._update_file(filename, mime_type, value)
-        self._buffer.clear()
 
     def _update_file(self, filename: str | list[str], mime_type: str | list[str], value: bytes | list[bytes]):
         """
@@ -692,6 +727,10 @@ class FileInput(_FileUploadArea, _ButtonBase, _PnFileInput):
     """
 
     width = param.Integer(default=None)
+
+    # File contents and metadata only arrive through the validated upload
+    # messages, never as synced properties.
+    _client_readonly = _FileUploadArea._client_readonly + ("filename", "mime_type", "value")
 
     _esm_base = "FileInput.jsx"
     _esm_transforms = [TooltipTransform, ThemedTransform]

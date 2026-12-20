@@ -117,3 +117,20 @@ def test_fileinput_empty_file(page):
     ])
     wait_until(lambda: widget.filename == ['empty.txt', 'b.txt'], page)
     assert widget.value == [b'', b'hi']
+
+
+def test_fileinput_drop_multiple_files_on_single_file_input(page):
+    widget = FileInput()
+    serve_component(page, widget)
+
+    data_transfer = page.evaluate_handle("""() => {
+        const dt = new DataTransfer()
+        dt.items.add(new File(["first"], "first.txt", {type: "text/plain"}))
+        dt.items.add(new File(["second"], "second.txt", {type: "text/plain"}))
+        return dt
+    }""")
+    page.locator('label:has(input[type="file"])').dispatch_event('drop', {'dataTransfer': data_transfer})
+
+    wait_until(lambda: widget.value == b"first", page)
+    assert widget.filename == "first.txt"
+    expect(page.locator('.MuiSvgIcon-colorError')).to_have_count(0)

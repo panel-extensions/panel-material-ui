@@ -12,6 +12,8 @@ from panel_material_ui.widgets.input import FileInput
 import base64
 import pytest
 
+from bokeh.document import Document
+
 from pathlib import Path
 
 from panel_material_ui.widgets import FileInput
@@ -19,15 +21,14 @@ from panel_material_ui.layout import Column
 from panel.pane import Markdown
 from panel.widgets import Tabulator
 
-@pytest.mark.from_panel
-def test_file_input(document, comm):
+def test_file_input_ignores_files_synced_from_client(document, comm):
     file_input = FileInput(accept='.txt')
 
     file_input._process_events({'mime_type': 'text/plain', 'value': 'U29tZSB0ZXh0Cg==', 'filename': 'testfile'})
-    assert file_input.value == b'Some text\n'
-    assert file_input.mime_type == 'text/plain'
+    assert file_input.value is None
+    assert file_input.mime_type is None
     assert file_input.accept == '.txt'
-    assert file_input.filename == 'testfile'
+    assert file_input.filename is None
 
 
 def test_file_input_view():
@@ -45,13 +46,8 @@ def test_file_input_view():
     # Test view with uploaded file
     csv_content = "name,value\ntest1,10\ntest2,20\n"
     csv_bytes = csv_content.encode('utf-8')
-    csv_b64 = base64.b64encode(csv_bytes).decode('utf-8')
 
-    file_input._process_events({
-        'mime_type': 'text/csv',
-        'value': csv_b64,
-        'filename': 'test.csv'
-    })
+    file_input.param.update(mime_type='text/csv', value=csv_bytes, filename='test.csv')
 
     view_with_file = file_input.view()
     result = view_with_file()
@@ -75,13 +71,10 @@ def test_file_input_view_multiple():
     # Test view with uploaded files
     csv_content = "name,value\ntest1,10\ntest2,20\n"
     csv_bytes = csv_content.encode('utf-8')
-    csv_b64 = base64.b64encode(csv_bytes).decode('utf-8')
 
-    file_input._process_events({
-        'mime_type': ['text/csv']*2,
-        'value': [csv_b64]*2,
-        'filename': ['test0.csv', 'test1.csv']
-    })
+    file_input.param.update(
+        mime_type=['text/csv']*2, value=[csv_bytes]*2, filename=['test0.csv', 'test1.csv']
+    )
 
     result = file_view()
     assert isinstance(result, Column)
@@ -100,7 +93,7 @@ def test_file_input_view_multiple():
 def test_file_input_save_one_file(document, comm, tmpdir):
     file_input = FileInput(accept='.txt')
 
-    file_input._process_events({'mime_type': 'text/plain', 'value': 'U29tZSB0ZXh0Cg==', 'filename': 'testfile'})
+    file_input.param.update(mime_type='text/plain', value=b'Some text\n', filename='testfile')
 
     fpath = Path(tmpdir) / 'out.txt'
     file_input.save(str(fpath))
@@ -182,7 +175,7 @@ def test_multiple_files():
     """Test handling multiple files in chunks."""
     print("\nTesting multiple file upload...")
 
-    widget = FileInput()
+    widget = FileInput(multiple=True)
 
     # File 1
     data1 = b"Content of first file"
@@ -268,7 +261,7 @@ if __name__ == "__main__":
 
 
 def test_handle_msg_error_clears_buffers():
-    widget = FileInput()
+    widget = FileInput(multiple=True)
     widget._handle_msg({"type": "status", "status": "initializing"})
     widget._process_chunk({"name": "a.txt", "chunk": 1, "total_chunks": 2, "mime_type": "text/plain", "data": b"ab"})
     widget._process_chunk({"name": "b.txt", "chunk": 1, "total_chunks": 1, "mime_type": "text/plain", "data": b"cd"})
@@ -345,7 +338,7 @@ def _upload_widget(**params):
     # total_chunks changing between chunks of one file
     ({}, [_chunk(chunk=1, total_chunks=2, data=b"x"), _chunk(chunk=2, total_chunks=3, data=b"x")]),
     # Malformed fields; an integer payload would otherwise allocate bytes(n)
-    ({}, [_chunk(data=10**9)]),
+    ({}, [_chunk(data=10)]),
     ({}, [_chunk(data="text")]),
     ({}, [_chunk(chunk="1", data=b"x")]),
     ({}, [_chunk(chunk=1.0, data=b"x")]),
@@ -420,3 +413,106 @@ def test_upload_size_does_not_carry_over_between_uploads():
         widget._handle_msg({"type": "status", "status": "finished"})
         assert widget.value == data
     assert sent == [{"status": "finished"}] * 2
+
+
+def test_upload_policy_not_changed_by_client_sync():
+    widget = FileInput(max_file_size=10, max_total_file_size=20, chunk_size=5)
+    model = widget.get_root(Document())
+
+    model.data.update(
+        max_file_size=10**12, max_total_file_size=10**12, chunk_size=1,
+        multiple=True, directory=True,
+    )
+    assert widget.max_file_size == 10
+    assert widget.max_total_file_size == 20
+    assert widget.chunk_size == 5
+    assert widget.multiple is False
+    assert widget.directory is False
+
+    widget.param.update(max_file_size=4, max_total_file_size=8, chunk_size=2, multiple=True)
+    assert model.data.max_file_size == 4
+    assert model.data.max_total_file_size == 8
+    assert model.data.chunk_size == 2
+    assert model.data.multiple is True
+
+
+def test_files_not_published_by_client_sync():
+    widget = FileInput(max_file_size=4)
+    model = widget.get_root(Document())
+
+    model.data.update(value=base64.b64encode(b"x" * 100).decode(), mime_type="text/plain")
+    assert widget.value is None
+    assert widget.mime_type is None
+
+
+@pytest.mark.parametrize("chunks", [
+    # An incomplete file on its own
+    [_chunk(name="part.bin", total_chunks=2, data=b"x")],
+    # An incomplete file alongside a complete one
+    [_chunk(name="done.bin", index=0, data=b"x"), _chunk(name="part.bin", index=1, total_chunks=2, data=b"x")],
+])
+def test_incomplete_upload_rejected_on_finish(chunks):
+    widget, sent = _upload_widget(multiple=True)
+    widget.param.update(value=[b"previous"], filename=["previous.bin"])
+    for msg in chunks:
+        widget._handle_msg(msg)
+    widget._handle_msg({"type": "status", "status": "finished"})
+
+    assert [msg["status"] for msg in sent] == ["error"]
+    assert widget._file_buffer == {}
+    assert widget._buffer == []
+    assert widget.value == [b"previous"]
+    assert widget.filename == ["previous.bin"]
+
+
+@pytest.mark.parametrize("complete", [True, False], ids=["completed", "pending"])
+def test_upload_file_count_budget(complete):
+    widget, sent = _upload_widget(directory=True)
+    widget._max_upload_files = 2
+    total_chunks = 1 if complete else 2
+    # Empty files in a directory upload that share a basename
+    for index in range(3):
+        widget._handle_msg(_chunk(name="empty.txt", index=index, total_chunks=total_chunks))
+
+    assert [msg["status"] for msg in sent] == ["error"]
+    assert widget._file_buffer == {}
+    assert widget._buffer == []
+
+
+@pytest.mark.parametrize("complete", [True, False], ids=["completed", "pending"])
+def test_upload_metadata_budget(complete):
+    widget, sent = _upload_widget(multiple=True)
+    widget._max_upload_metadata = 2 * len("a.bin" + "application/octet-stream")
+    total_chunks = 1 if complete else 2
+    widget._handle_msg(_chunk(name="a.bin", index=0, total_chunks=total_chunks))
+    widget._handle_msg(_chunk(name="a.bin", index=1, total_chunks=total_chunks))
+    assert sent == []
+    widget._handle_msg(_chunk(name="b.bin", index=2, total_chunks=total_chunks))
+
+    assert [msg["status"] for msg in sent] == ["error"]
+    assert widget._file_buffer == {}
+    assert widget._buffer == []
+    assert widget._upload_metadata == 0
+
+
+def test_upload_empty_files_within_budget_succeed():
+    widget, sent = _upload_widget(directory=True)
+    widget._max_upload_files = 2
+    for index in range(2):
+        widget._handle_msg(_chunk(name="empty.txt", index=index))
+    widget._handle_msg({"type": "status", "status": "finished"})
+
+    assert sent == [{"status": "finished"}]
+    assert widget.value == [b"", b""]
+    assert widget.filename == ["empty.txt", "empty.txt"]
+
+
+def test_single_file_mode_rejects_second_file():
+    widget, sent = _upload_widget()
+    widget.value = b"previous"
+    widget._handle_msg(_chunk(name="a.bin", index=0, data=b"a"))
+    widget._handle_msg(_chunk(name="b.bin", index=1, data=b"b"))
+    widget._handle_msg({"type": "status", "status": "finished"})
+
+    assert [msg["status"] for msg in sent] == ["error"]
+    assert widget.value == b"previous"

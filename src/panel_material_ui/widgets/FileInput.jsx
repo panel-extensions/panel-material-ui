@@ -154,7 +154,8 @@ export function render(props, ref) {
 
     const files = e.dataTransfer.files
     if (files && files.length > 0) {
-      processFiles(files)
+      // The server rejects more than one file unless multiple or directory is set
+      processFiles((multiple || directory) ? files : [files[0]])
     }
   }
 

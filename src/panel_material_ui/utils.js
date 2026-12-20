@@ -2543,8 +2543,9 @@ export function waitForRef(ref, interval = 100, timeout = 60000) {
     const id = setInterval(() => {
       if (ref.current !== null && ref.current !== undefined) {
         clearInterval(id)
+        const value = ref.current
         ref.current = null
-        resolve(ref.current)
+        resolve(value)
       } else if (Date.now() - start > timeout) {
         ref.current = null
         clearInterval(id)
@@ -2569,6 +2570,9 @@ export async function processFilesChunked(files, model, maxFileSize, maxTotalFil
       combined_chunks += Math.max(1, Math.ceil(file.size / chunkSize))
     }
 
+    if (final_ref) {
+      final_ref.current = null
+    }
     model.send_msg({status: "initializing", type: "status"})
 
     // Upload all files using chunked protocol
@@ -2583,11 +2587,19 @@ export async function processFilesChunked(files, model, maxFileSize, maxTotalFil
       setProgress(null)
     }
     if (final_ref) {
-      await waitForRef(final_ref)
+      const reply = await waitForRef(final_ref)
+      if (reply?.status === "error") {
+        // The server rejected the upload and already discarded it
+        const error = new Error(reply.error)
+        error.rejected = true
+        throw error
+      }
     }
     return fileArray.length
   } catch (error) {
-    model.send_msg({status: "error", error: error.message, type: "status"})
+    if (!error.rejected) {
+      model.send_msg({status: "error", error: error.message, type: "status"})
+    }
     throw error
   }
 }

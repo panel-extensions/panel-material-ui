@@ -452,3 +452,37 @@ def test_chat_area_enter_key_hint(page):
     expect(textarea).to_have_attribute("enterkeyhint", "send")
     widget.enter_key_hint = None
     expect(textarea).not_to_have_attribute("enterkeyhint", re.compile(".*"))
+
+
+def test_chat_area_upload_rejected_by_server_then_retried(page):
+    widget = ChatAreaInput()
+    # Only enforced on the server, so the browser sends the upload
+    widget._max_upload_files = 1
+    serve_component(page, widget)
+
+    sent = []
+    widget.param.watch(lambda event: sent.append(event.new), 'enter_pressed')
+
+    page.locator('input[type="file"]').set_input_files([
+        {"name": "a.txt", "mimeType": "text/plain", "buffer": b"a"},
+        {"name": "b.txt", "mimeType": "text/plain", "buffer": b"b"},
+    ])
+    textarea = page.locator('textarea').first
+    textarea.fill("with files")
+    page.get_by_role("button", name="Send message").click()
+
+    expect(page.get_by_role("alert")).to_contain_text("at most 1 file(s)", timeout=5000)
+    expect(page.locator('.MuiChip-label')).to_have_count(2)
+    expect(textarea).to_have_value("with files")
+    expect(page.get_by_role("button", name="Send message")).to_be_visible()
+    assert widget.value_uploaded == {}
+    assert sent == []
+
+    widget._max_upload_files = 2
+    page.get_by_role("button", name="Send message").click()
+
+    wait_until(lambda: set(widget.value_uploaded) == {"a.txt", "b.txt"}, page)
+    wait_until(lambda: len(sent) == 1, page)
+    expect(page.get_by_role("alert")).to_have_count(0)
+    expect(page.locator('.MuiChip-label')).to_have_count(0)
+    expect(textarea).to_have_value("")

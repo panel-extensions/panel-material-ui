@@ -7,6 +7,7 @@ from datetime import date, datetime, time
 import numpy as np
 import param
 import pytest
+from bokeh.document import Document
 from panel import config
 from panel.models.reactive_html import DOMEvent
 
@@ -622,6 +623,24 @@ def test_chat_area_input_enforces_max_file_size_on_server():
     chat_input._handle_msg({"type": "status", "status": "finished"})
     assert [msg["status"] for msg in sent] == ["error"]
     assert chat_input.value_uploaded == {}
+
+
+def test_chat_area_input_upload_policy_not_changed_by_client_sync():
+    chat_input = ChatAreaInput(max_file_size=4, max_total_file_size=8, chunk_size=2)
+    model = chat_input.get_root(Document())
+
+    model.data.update(max_file_size=10**12, max_total_file_size=10**12, chunk_size=1)
+    assert chat_input.max_file_size == 4
+    assert chat_input.max_total_file_size == 8
+    assert chat_input.chunk_size == 2
+
+    chat_input.param.update(max_file_size=6, max_total_file_size=12, chunk_size=3)
+    assert model.data.max_file_size == 6
+    assert model.data.max_total_file_size == 12
+    assert model.data.chunk_size == 3
+
+    model.data.value_input = "typed"
+    assert chat_input.value_input == "typed"
 
 
 def test_password_input_redacts_value_in_logs():
