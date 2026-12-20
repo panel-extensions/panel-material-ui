@@ -581,7 +581,7 @@ def _serve_narrow(page, columns, width=360, badges=None):
         "source": {"text": LONG_TOKEN, "action": "open"},
         "amount": 1234567,
     }]
-    table = Table(rows, columns=columns)
+    table = pn.ui.Table(rows, columns=columns)
     serve_component(page, pn.ui.Column(table, width=width))
     expect(page.locator(".pmui-table-row")).to_have_count(1)
     return page.locator(".pmui-table")
@@ -610,7 +610,7 @@ def test_long_text_wraps_inside_a_narrow_table(page):
     head = page.locator(".pmui-table-head-note")
     assert not _clipped(head)
     assert head.evaluate(
-        "el => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size }"
+        "el => { const r = document.createRange(); r.selectNodeContents(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size }"
     ) > 1
 
     body = page.locator(".pmui-table-body")
