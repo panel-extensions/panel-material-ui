@@ -400,6 +400,11 @@ def _is_int(value: t.Any) -> t.TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _encoded_size(value: str) -> int:
+    # JSON may carry lone surrogates, which strict UTF-8 cannot encode
+    return len(value.encode("utf-8", "surrogatepass"))
+
+
 class MissingFileChunkError(RuntimeError):
     """Exception raised when a chunk is missing during file upload processing."""
 
@@ -438,7 +443,8 @@ class _FileUploadArea(param.Parameterized):
     )
 
     # Bounds on what an upload retains besides file contents, which empty
-    # files or chunks do not count towards.
+    # files or chunks do not count towards. Metadata is counted in UTF-8
+    # bytes of the file names and MIME types.
     _max_upload_files: t.ClassVar[int] = 10_000
     _max_upload_metadata: t.ClassVar[int] = 1_048_576
 
@@ -617,6 +623,9 @@ class _FileUploadArea(param.Parameterized):
         if entry is not None and total_chunks != entry["total_chunks"]:
             self._reject_upload(f"Upload of {name!r} rejected: inconsistent chunk count.")
             return
+        if entry is not None and mime_type != entry["mime_type"]:
+            self._reject_upload(f"Upload of {name!r} rejected: inconsistent MIME type.")
+            return
         if total_chunks < 1 or (max_chunks is not None and total_chunks > max_chunks):
             self._reject_upload(f"Upload of {name!r} rejected: invalid chunk count {total_chunks}.")
             return
@@ -634,7 +643,7 @@ class _FileUploadArea(param.Parameterized):
             if len(self._buffer) + len(self._file_buffer) >= max_files:
                 self._reject_upload(f"Upload rejected: at most {max_files} file(s) can be uploaded at once.")
                 return
-            upload_metadata += len(name) + len(mime_type)
+            upload_metadata += _encoded_size(name) + _encoded_size(mime_type)
             if upload_metadata > self._max_upload_metadata:
                 self._reject_upload("Upload rejected: the file names and types are too long.")
                 return
@@ -675,8 +684,8 @@ class _FileUploadArea(param.Parameterized):
 
             self._buffer.append({
                 "value": file_data,
-                "filename": name,
-                "mime_type": mime_type
+                "filename": entry["filename"],
+                "mime_type": entry["mime_type"]
             })
 
             del self._file_buffer[key]

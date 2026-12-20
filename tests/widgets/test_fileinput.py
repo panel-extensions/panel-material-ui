@@ -319,38 +319,40 @@ def _upload_widget(**params):
     return widget, sent
 
 
-@pytest.mark.parametrize("params, chunks", [
+@pytest.mark.parametrize("params, chunks, error", [
     # A single file larger than max_file_size
-    ({"max_file_size": 10}, [_chunk(data=b"x" * 11)]),
+    ({"max_file_size": 10}, [_chunk(data=b"x" * 11)], "maximum file size"),
     # A file growing past max_file_size over several chunks
-    ({"max_file_size": 10, "chunk_size": 4}, [_chunk(chunk=i, total_chunks=3, data=b"x" * 4) for i in (1, 2, 3)]),
+    ({"max_file_size": 10, "chunk_size": 4}, [_chunk(chunk=i, total_chunks=3, data=b"x" * 4) for i in (1, 2, 3)], "maximum file size"),
     # Files together larger than max_total_file_size
-    ({"max_total_file_size": 10}, [_chunk(name=f"{i}.bin", index=i, data=b"x" * 6) for i in range(2)]),
+    ({"max_total_file_size": 10, "multiple": True}, [_chunk(name=f"{i}.bin", index=i, data=b"x" * 6) for i in range(2)], "maximum total size"),
     # Never-finished files together larger than max_total_file_size
-    ({"max_total_file_size": 10, "chunk_size": 6}, [_chunk(name=f"{i}.bin", index=i, total_chunks=2, data=b"x" * 6) for i in range(2)]),
+    ({"max_total_file_size": 10, "chunk_size": 6, "multiple": True}, [_chunk(name=f"{i}.bin", index=i, total_chunks=2, data=b"x" * 6) for i in range(2)], "maximum total size"),
     # More chunks than max_file_size / chunk_size allows
-    ({"max_file_size": 10, "chunk_size": 5}, [_chunk(total_chunks=3, data=b"x")]),
-    ({"max_total_file_size": 10, "chunk_size": 5}, [_chunk(total_chunks=3, data=b"x")]),
+    ({"max_file_size": 10, "chunk_size": 5}, [_chunk(total_chunks=3, data=b"x")], "invalid chunk count"),
+    ({"max_total_file_size": 10, "chunk_size": 5}, [_chunk(total_chunks=3, data=b"x")], "invalid chunk count"),
     # Chunk numbers outside 1..total_chunks
-    ({}, [_chunk(chunk=0, total_chunks=2, data=b"x")]),
-    ({}, [_chunk(chunk=3, total_chunks=2, data=b"x")]),
-    ({}, [_chunk(total_chunks=0, data=b"x")]),
-    # total_chunks changing between chunks of one file
-    ({}, [_chunk(chunk=1, total_chunks=2, data=b"x"), _chunk(chunk=2, total_chunks=3, data=b"x")]),
+    ({}, [_chunk(chunk=0, total_chunks=2, data=b"x")], "out of range"),
+    ({}, [_chunk(chunk=3, total_chunks=2, data=b"x")], "out of range"),
+    ({}, [_chunk(total_chunks=0, data=b"x")], "invalid chunk count"),
+    # total_chunks or the MIME type changing between chunks of one file
+    ({}, [_chunk(chunk=1, total_chunks=2, data=b"x"), _chunk(chunk=2, total_chunks=3, data=b"x")], "inconsistent chunk count"),
+    ({}, [_chunk(chunk=1, total_chunks=2, data=b"x"), _chunk(chunk=2, total_chunks=2, data=b"x", mime_type="text/plain")], "inconsistent MIME type"),
     # Malformed fields; an integer payload would otherwise allocate bytes(n)
-    ({}, [_chunk(data=10)]),
-    ({}, [_chunk(data="text")]),
-    ({}, [_chunk(chunk="1", data=b"x")]),
-    ({}, [_chunk(chunk=1.0, data=b"x")]),
-    ({}, [_chunk(chunk=True, data=b"x")]),
-    ({}, [_chunk(total_chunks=None, data=b"x")]),
-    ({}, [_chunk(name=None, data=b"x")]),
-    ({}, [_chunk(index="0", data=b"x")]),
-    ({}, [{"type": "status", "status": "upload_event"}]),
+    ({}, [_chunk(data=10)], "malformed"),
+    ({}, [_chunk(data="text")], "malformed"),
+    ({}, [_chunk(chunk="1", data=b"x")], "malformed"),
+    ({}, [_chunk(chunk=1.0, data=b"x")], "malformed"),
+    ({}, [_chunk(chunk=True, data=b"x")], "malformed"),
+    ({}, [_chunk(total_chunks=None, data=b"x")], "malformed"),
+    ({}, [_chunk(name=None, data=b"x")], "malformed"),
+    ({}, [_chunk(index="0", data=b"x")], "malformed"),
+    ({}, [{"type": "status", "status": "upload_event"}], "malformed"),
 ])
-def test_upload_rejected_on_server(params, chunks):
+def test_upload_rejected_on_server(params, chunks, error):
     widget, sent = _upload_widget(**params)
-    widget.value = b"previous"
+    widget.value = [b"previous"] if widget.multiple else b"previous"
+    previous = widget.value
     for msg in chunks:
         widget._handle_msg(msg)
 
@@ -359,13 +361,13 @@ def test_upload_rejected_on_server(params, chunks):
     assert widget._upload_size == 0
     assert len(sent) == 1
     assert sent[0]["status"] == "error"
-    assert sent[0]["error"]
+    assert error in sent[0]["error"]
 
     # The rest of the rejected upload is ignored and does not touch value
     widget._handle_msg(_chunk(name="late.bin", data=b"y"))
     widget._handle_msg({"type": "status", "status": "finished"})
     assert widget._buffer == []
-    assert widget.value == b"previous"
+    assert widget.value == previous
     assert len(sent) == 1
 
 
@@ -493,6 +495,16 @@ def test_upload_metadata_budget(complete):
     assert widget._file_buffer == {}
     assert widget._buffer == []
     assert widget._upload_metadata == 0
+
+
+def test_upload_metadata_budget_counts_utf8_bytes():
+    widget, sent = _upload_widget(multiple=True)
+    name = "\u00e9" * 4
+    widget._max_upload_metadata = len(name.encode()) + len("application/octet-stream") - 1
+    widget._handle_msg(_chunk(name=name))
+
+    assert [msg["status"] for msg in sent] == ["error"]
+    assert "too long" in sent[0]["error"]
 
 
 def test_upload_empty_files_within_budget_succeed():

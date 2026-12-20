@@ -51,6 +51,8 @@ export function render(props, ref) {
   const [errorMessage, setErrorMessage] = React.useState("")
   const [isDragOver, setIsDragOver] = React.useState(false)
   const fileInputRef = React.useRef(null)
+  // Names of the files being uploaded, shown once the server accepts them
+  const pendingFilesRef = React.useRef(null)
   const theme = useTheme()
   const buttonSx = React.useMemo(
     () => (sx ? [FILE_INPUT_BUTTON_SX, sx] : FILE_INPUT_BUTTON_SX),
@@ -94,20 +96,18 @@ export function render(props, ref) {
         }
       }
 
-      // Use chunked upload with frontend validation
-      const count = await processFilesChunked(
+      pendingFilesRef.current = Array.from(validFiles).map(file => file.name)
+      await processFilesChunked(
         validFiles,
         model,
         model.max_file_size,
         model.max_total_file_size,
         model.chunk_size || 10 * 1024 * 1024
       )
-
-      // Store filenames locally for persistent display
-      const fileNames = Array.from(validFiles).map(file => file.name)
-      setUploadedFiles(fileNames)
     } catch (error) {
       console.error("Upload error:", error)
+      pendingFilesRef.current = null
+      clearInputOnly()
       setErrorMessage(error.message)
       setStatus("error")
       setTimeout(() => {
@@ -164,12 +164,19 @@ export function render(props, ref) {
       if (msg.action === "focus") {
         fileInputRef.current?.focus()
       } else if (msg.status === "finished") {
+        if (pendingFilesRef.current !== null) {
+          setUploadedFiles(pendingFilesRef.current)
+          pendingFilesRef.current = null
+        }
         setStatus("completed")
         setTimeout(() => {
           setStatus("idle")
           clearInputOnly() // Clear only the input after successful upload to enable reupload
         }, 2000)
       } else if (msg.status === "error") {
+        // The server discarded the upload, keep showing the previous files
+        pendingFilesRef.current = null
+        clearInputOnly()
         setErrorMessage(msg.error)
         setStatus("error")
       }

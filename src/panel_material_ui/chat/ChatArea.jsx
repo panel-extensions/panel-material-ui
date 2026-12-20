@@ -372,6 +372,7 @@ export function render({model, view}) {
         return
       }
     }
+    const previous = editing
     const requeue = editing?.id
     setEditing(null)
     const sent = value_input ?? ""
@@ -384,7 +385,14 @@ export function render({model, view}) {
     history.index = null
     upload_ref.current = null
     model.send_msg(requeue ? {type: "input", value: sent, requeue} : {type: "input", value: sent})
-    await waitForRef(upload_ref)
+    const reply = await waitForRef(upload_ref)
+    if (reply?.status === "error") {
+      // The message was declined, keep the draft so it can be sent again
+      setEditing(previous)
+      setProgress(undefined)
+      setUploadError(reply.error)
+      return
+    }
     setFileData([])
     file_data_ref.current = []
     // Only clear what was sent, text typed while waiting is the next message

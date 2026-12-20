@@ -486,3 +486,31 @@ def test_chat_area_upload_rejected_by_server_then_retried(page):
     expect(page.get_by_role("alert")).to_have_count(0)
     expect(page.locator('.MuiChip-label')).to_have_count(0)
     expect(textarea).to_have_value("")
+
+
+def test_chat_area_declined_message_keeps_draft(page):
+    widget = ChatAreaInput()
+    serve_component(page, widget)
+
+    sent = []
+
+    def on_enter(event):
+        if not sent:
+            sent.append(None)
+            raise ValueError("Message declined")
+        sent.append(widget.value)
+
+    widget.param.watch(on_enter, 'enter_pressed')
+
+    textarea = page.locator('textarea').first
+    textarea.fill("draft")
+    page.get_by_role("button", name="Send message").click()
+
+    expect(page.get_by_role("alert")).to_contain_text("Message declined", timeout=5000)
+    expect(textarea).to_have_value("draft")
+
+    page.get_by_role("button", name="Send message").click()
+
+    wait_until(lambda: sent == [None, "draft"], page)
+    expect(page.get_by_role("alert")).to_have_count(0)
+    expect(textarea).to_have_value("")
