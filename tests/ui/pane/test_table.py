@@ -5,6 +5,7 @@ import pytest
 pytest.importorskip("playwright")
 
 import pandas as pd
+import panel as pn
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
@@ -567,21 +568,21 @@ LONG_SENTENCE = (
 )
 LONG_TOKEN = "https://example.com/reports/" + "x" * 90 + "/summary.csv"
 WRAP_COLUMNS = [
-    {"key": "note", "label": "Risk notes reviewed by the planning team", "width": "2fr"},
-    {"key": "source", "label": "Source", "width": "1fr", "kind": "link"},
-    {"key": "amount", "label": "Amount", "width": "1fr", "kind": "number"},
+    {"key": "note", "label": "Risk notes reviewed by the planning team"},
+    {"key": "source", "label": "Source", "kind": "link"},
+    {"key": "amount", "label": "Amount", "kind": "number"},
 ]
 
 
-def _serve_narrow(page, columns, width=360):
+def _serve_narrow(page, columns, width=360, badges=None):
     rows = [{
         "id": "a",
-        "note": {"text": LONG_SENTENCE, "secondary": LONG_TOKEN},
+        "note": {"text": LONG_SENTENCE, "secondary": LONG_TOKEN, **({"badges": badges} if badges else {})},
         "source": {"text": LONG_TOKEN, "action": "open"},
         "amount": 1234567,
     }]
     table = Table(rows, columns=columns)
-    serve_component(page, pmui.Column(table, width=width))
+    serve_component(page, pn.ui.Column(table, width=width))
     expect(page.locator(".pmui-table-row")).to_have_count(1)
     return page.locator(".pmui-table")
 
@@ -606,7 +607,11 @@ def test_long_text_wraps_inside_a_narrow_table(page):
         assert _lines(text) > 1, cell
     expect(row.locator(".pmui-cell-note .pmui-main")).to_have_text(LONG_SENTENCE)
     assert _lines(row.locator(".pmui-cell-amount .pmui-main")) == 1
-    assert not _clipped(page.locator(".pmui-table-head-note"))
+    head = page.locator(".pmui-table-head-note")
+    assert not _clipped(head)
+    assert head.evaluate(
+        "el => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size }"
+    ) > 1
 
     body = page.locator(".pmui-table-body")
     assert not _clipped(body)
@@ -621,4 +626,12 @@ def test_a_column_can_keep_long_text_on_one_line(page):
     assert _lines(main) == 1
     assert _clipped(main)
     assert main.evaluate("el => getComputedStyle(el).textOverflow") == "ellipsis"
+    assert not _clipped(page.locator(".pmui-table-body"))
+
+
+def test_an_oversized_lock_badge_stays_inside_its_cell(page):
+    _serve_narrow(page, WRAP_COLUMNS, badges=[{"lock": "Fixed by another team " * 4}])
+    cell = page.locator(".pmui-table-row .pmui-cell-note").bounding_box()
+    badge = page.locator(".pmui-table-row .pmui-lock").bounding_box()
+    assert badge["x"] + badge["width"] <= cell["x"] + cell["width"] + 1
     assert not _clipped(page.locator(".pmui-table-body"))

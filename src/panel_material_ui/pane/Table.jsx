@@ -197,8 +197,9 @@ function Chips({items, ctx}) {
     if (isObject(item) && item.lock !== undefined) {
       return (
         <Tooltip key={index} title={item.title || text.set_in_code}>
-          <Box component="span" className={cls("lock")} sx={{display: "inline-flex", alignItems: "center", gap: "3px", fontSize: "0.75rem", color: "text.secondary", whiteSpace: "nowrap", mr: 0.5}}>
-            <MIcon sx={{fontSize: 14}}>lock</MIcon>{item.lock}
+          <Box component="span" className={cls("lock")} sx={{display: "inline-flex", alignItems: "center", gap: "3px", fontSize: "0.75rem", color: "text.secondary", whiteSpace: "nowrap", mr: 0.5, maxWidth: "100%", verticalAlign: "top"}}>
+            <MIcon sx={{fontSize: 14, flex: "0 0 auto"}}>lock</MIcon>
+            <Box component="span" sx={{...ONE_LINE, minWidth: 0}}>{item.lock}</Box>
           </Box>
         </Tooltip>
       )
@@ -242,7 +243,7 @@ function Lines({value, mono, align, wrap = true, ctx}) {
         }}
       >
         {main === null || main === undefined || main === "" ? "-" : String(main)}
-        {badges ? <Box component="span" sx={{ml: 1}}><Chips items={badges} ctx={ctx}/></Box> : null}
+        {badges ? <Box component="span" sx={{display: "inline-block", ml: 1, maxWidth: "calc(100% - 8px)", verticalAlign: "top"}}><Chips items={badges} ctx={ctx}/></Box> : null}
       </Box>
       {isObject(value) && value.bar ? (
         <Box className={cls("bar")} sx={{height: 4, borderRadius: 2, mt: 0.5, overflow: "hidden", bgcolor: "action.selected"}}>
