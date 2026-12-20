@@ -239,7 +239,7 @@ class Table(MaterialPaneBase, PaneBase):
     Each column is a dict with a ``key`` into the rows, a ``label``, a
     ``width`` (``"64px"`` or a share of what is left, ``"2fr"``), an optional
     ``align``, an optional ``hide_below`` width in px under which the table
-    leaves the column out, and a ``kind``:
+    leaves the column out, an optional ``wrap`` and a ``kind``:
 
     - ``text``: a string, or ``{"text", "secondary", "mono", "code", "muted",
       "badges", "icon", "bar", "tone", "title"}`` for a second line, chips
@@ -264,6 +264,11 @@ class Table(MaterialPaneBase, PaneBase):
       :meth:`on_action` callbacks.
     - ``actions``: a list of menu items ``{"label", "icon", "action", "disabled"}``.
     - ``slot``: a Panel component, rendered in the cell.
+
+    Text wraps onto more lines when its column is too narrow for it. A
+    ``text``, ``person``, ``link`` or ``slot`` column with ``"wrap": False``
+    keeps it on one line and cuts it off with an ellipsis, as numbers and
+    dates always are.
 
     A row's ``"_search"`` text is searched as well as its cells. Any cell
     may carry ``"sort"`` to sort by. Columns sort unless they say
@@ -301,7 +306,8 @@ class Table(MaterialPaneBase, PaneBase):
         Whether clicking a row calls the on_click callbacks.""")
 
     columns = param.List(default=[], doc="""
-        The columns, one dict each with a key, label, width, align and kind.
+        The columns, one dict each with a key, label, width, align, wrap
+        and kind.
         Empty shows every key of the rows.""")
 
     density: t.Literal["compact", "standard", "comfortable"] = param.Selector(default="standard", objects=["compact", "standard", "comfortable"], doc="""

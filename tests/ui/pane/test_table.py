@@ -559,3 +559,66 @@ def test_enter_and_blur_trim_and_skip_duplicates(page, enter_first):
     page.wait_for_timeout(300)
     assert edits == [["wind"]]
     expect(page.locator(".pmui-cell-tags .MuiChip-root")).to_have_text(["wind"])
+
+
+LONG_SENTENCE = (
+    "Supplier concentration risk: three vendors supply most of the parts, "
+    "so a delay at any one of them stalls the whole line for weeks"
+)
+LONG_TOKEN = "https://example.com/reports/" + "x" * 90 + "/summary.csv"
+WRAP_COLUMNS = [
+    {"key": "note", "label": "Risk notes reviewed by the planning team", "width": "2fr"},
+    {"key": "source", "label": "Source", "width": "1fr", "kind": "link"},
+    {"key": "amount", "label": "Amount", "width": "1fr", "kind": "number"},
+]
+
+
+def _serve_narrow(page, columns, width=360):
+    rows = [{
+        "id": "a",
+        "note": {"text": LONG_SENTENCE, "secondary": LONG_TOKEN},
+        "source": {"text": LONG_TOKEN, "action": "open"},
+        "amount": 1234567,
+    }]
+    table = Table(rows, columns=columns)
+    serve_component(page, pmui.Column(table, width=width))
+    expect(page.locator(".pmui-table-row")).to_have_count(1)
+    return page.locator(".pmui-table")
+
+
+def _clipped(locator):
+    return locator.evaluate("el => el.scrollWidth > el.clientWidth + 1")
+
+
+def _lines(locator):
+    return locator.evaluate(
+        "el => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))"
+    )
+
+
+def test_long_text_wraps_inside_a_narrow_table(page):
+    table = _serve_narrow(page, WRAP_COLUMNS)
+    row = page.locator(".pmui-table-row")
+
+    for cell in (".pmui-cell-note .pmui-main", ".pmui-cell-note .pmui-secondary", ".pmui-cell-source .pmui-main"):
+        text = row.locator(cell)
+        assert not _clipped(text), cell
+        assert _lines(text) > 1, cell
+    expect(row.locator(".pmui-cell-note .pmui-main")).to_have_text(LONG_SENTENCE)
+    assert _lines(row.locator(".pmui-cell-amount .pmui-main")) == 1
+    assert not _clipped(page.locator(".pmui-table-head-note"))
+
+    body = page.locator(".pmui-table-body")
+    assert not _clipped(body)
+    assert table.bounding_box()["width"] <= 360
+
+
+def test_a_column_can_keep_long_text_on_one_line(page):
+    columns = [{**WRAP_COLUMNS[0], "wrap": False}, *WRAP_COLUMNS[1:]]
+    _serve_narrow(page, columns)
+    main = page.locator(".pmui-table-row .pmui-cell-note .pmui-main")
+
+    assert _lines(main) == 1
+    assert _clipped(main)
+    assert main.evaluate("el => getComputedStyle(el).textOverflow") == "ellipsis"
+    assert not _clipped(page.locator(".pmui-table-body"))
