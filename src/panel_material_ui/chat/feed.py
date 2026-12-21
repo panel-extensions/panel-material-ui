@@ -161,6 +161,14 @@ class ChatFeed(_PnChatFeed):
         """
         return None
 
+    def _upsert_message(self, *args, **kwargs):
+        # Callback output reaches the browser through message updates, which do not
+        # ask the feed to scroll; do it as stream() does so it releases a kept message.
+        message = super()._upsert_message(*args, **kwargs)
+        if message is not None:
+            self._chat_log.scroll_to_latest(scroll_limit=self.auto_scroll_limit)
+        return message
+
     def _build_message(self, value, user=None, avatar=None, **input_message_params):
         explicit = (
             self._message_type.placement is not None or

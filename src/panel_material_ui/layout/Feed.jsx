@@ -643,14 +643,17 @@ export function render({model, view, el}) {
         compensateAbove(root, order, changedIds)
       }
       // While the chat follows its latest output, a resize elsewhere releases the child. Its
-      // own resize is the user's doing, so it stays in view; streaming into it releases it
-      // through scroll_to_latest.
+      // own resize keeps it in view, since output reaches the chat through scroll_to_latest
+      // (stream(), add_step() and callback results), which releases it. Updating a message
+      // directly, e.g. message.object = ..., does not.
       if (isChat && following.current && !resized) {
         keepInViewRef.current = null
       }
       const target = keepInViewRef.current
       const node = target ? wrappersRef.current.get(target.id) : null
       if (resized && node && keepInViewEnabledRef.current && !pendingScrollLatestRef.current) {
+        // The chat-level observer has already scrolled to the latest message by now (observers
+        // run in creation order); this realigns the kept child on top of that.
         const delta = keep_in_view_delta(root, node, target.path)
         if (Math.abs(delta) >= 1) {
           const before = root.scrollTop

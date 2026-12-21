@@ -16,7 +16,7 @@ pytestmark = pytest.mark.ui
 FEED_HEIGHT = 400
 
 
-def _growable(index, grow_by, delay=0, lead=0):
+def _growable(index, grow_by, delay=0, lead=0, on_click=True):
     spacer = Spacer(height=80, styles={"background": "lightsteelblue"})
 
     async def grow(_):
@@ -24,7 +24,7 @@ def _growable(index, grow_by, delay=0, lead=0):
             await asyncio.sleep(delay)
         spacer.height += grow_by
 
-    button = Button(label=f"Grow {index}", on_click=grow)
+    button = Button(label=f"Grow {index}", on_click=grow if on_click else None)
     objects = (Spacer(height=lead), button, spacer) if lead else (button, spacer)
     return Column(*objects, css_classes=[f"child-{index}"]), spacer
 
@@ -213,14 +213,14 @@ def _serve_chat_at_latest(page, heights):
     """A ChatFeed following its latest message, whose button sets its spacer to each of *heights*."""
     messages, spacers = [], []
     for i in range(8):
-        child, spacer = _growable(i, grow_by=0)
+        child, spacer = _growable(i, grow_by=0, on_click=i != 7)
         messages.append(ChatMessage(child, user="Bot"))
         spacers.append(spacer)
 
-    async def resize(_):
-        for height in heights:
-            spacers[7].height = height
-            await asyncio.sleep(0.15)
+    pending = list(heights)
+
+    def resize(_):
+        spacers[7].height = pending.pop(0)
 
     messages[7].object[0].on_click(resize)
     serve_component(page, ChatFeed(*messages, height=FEED_HEIGHT, css_classes=["test-chat-latest"]))
@@ -268,6 +268,9 @@ def test_chat_feed_aligns_the_top_of_its_latest_message_grown_past_the_view(page
 def test_chat_feed_keeps_its_latest_message_in_view_when_its_content_is_swapped(page):
     # The old content goes before the new one renders, as when a message switches tabs.
     spacers, scroller = _serve_chat_at_latest(page, [20, FEED_HEIGHT - 100])
+    page.get_by_role("button", name="Grow 7").click()
+    # The shrunk content has to render before the new one is applied.
+    wait_until(lambda: page.locator(".child-7").first.bounding_box()["height"] < 120, page)
     page.get_by_role("button", name="Grow 7").click()
     wait_until(lambda: spacers[7].height == FEED_HEIGHT - 100, page)
     _frames(page)
@@ -493,3 +496,32 @@ def test_chat_feed_keep_in_view_does_not_resume_paused_following(page):
     page.wait_for_timeout(300)
     assert gap() > 20
     expect(scroller.locator(".scroll-button")).to_have_text("1 new message")
+
+
+def test_chat_feed_callback_output_keeps_following_after_a_click_in_the_response(page):
+    async def callback(contents, user, instance):
+        text = ""
+        for i in range(40):
+            text += f"Line {i}\n\n"
+            yield text
+            await asyncio.sleep(0.1)
+
+    feed = ChatFeed(
+        *(ChatMessage(f"message {i}", user="Bot") for i in range(6)),
+        callback=callback, height=FEED_HEIGHT, css_classes=["test-chat-callback"],
+    )
+    serve_component(page, feed)
+    scroller = page.locator(".test-chat-callback .chat-feed-log").first
+    wait_until(lambda: _assert_at_bottom(scroller), page)
+
+    feed.send("go", respond=True)
+    line = page.get_by_text("Line 3", exact=True)
+    line.wait_for()
+    line.click()
+    expect(page.get_by_text("Line 39", exact=True)).to_be_attached(timeout=20000)
+    page.wait_for_timeout(500)
+
+    def at_bottom():
+        assert scroller.evaluate("(el) => el.scrollHeight - el.scrollTop - el.clientHeight") <= 2
+
+    wait_until(at_bottom, page)
