@@ -575,9 +575,12 @@ WRAP_COLUMNS = [
     {"key": "source", "label": "Source", "kind": "link"},
     {"key": "amount", "label": "Amount", "kind": "number"},
 ]
+SHAPE_COLUMNS = [*WRAP_COLUMNS, {"key": "load", "label": "Load"}, {"key": "owner", "label": "Owner"}]
 SHORT_ROWS = [
-    {"id": "a", "note": "Late delivery", "source": {"text": "Q4 report", "action": "open"}, "amount": 12},
-    {"id": "b", "note": "On time", "source": {"text": "Q3 report", "action": "open"}, "amount": 1234},
+    {"id": "a", "note": "Late delivery", "source": {"text": "Q4 report", "action": "open"}, "amount": 12,
+     "load": {"text": "45%", "bar": {"share": 0.45}}, "owner": {"text": "Ana", "secondary": "Planning", "icon": "person"}},
+    {"id": "b", "note": "On time", "source": {"text": "Q3 report", "action": "open"}, "amount": 1234,
+     "load": {"text": "90%", "bar": {"share": 0.9, "tone": "warning"}}, "owner": {"text": "Ben", "secondary": "Ops", "icon": "person"}},
 ]
 CAP = 320
 
@@ -666,10 +669,10 @@ def test_long_text_columns_stop_at_the_cap_without_a_width_limit(page, parent, s
     assert page.evaluate("document.documentElement.scrollWidth") <= 1400
     assert not _clipped(page.locator(".pmui-table-body"))
     for cell in (".pmui-cell-note", ".pmui-cell-source"):
-        width = round(page.locator(f".pmui-table-row {cell}").bounding_box()["width"])
+        text = page.locator(f".pmui-table-row {cell} .pmui-main")
+        width = round(text.bounding_box()["width"])
         # A Dialog is at most 600px wide, which makes its columns narrower.
         assert width < CAP if parent == "dialog" else width == CAP, cell
-        text = page.locator(f".pmui-table-row {cell} .pmui-main")
         assert not _clipped(text), cell
         assert _lines(text) > 1, cell
     expect(page.locator(".pmui-table-row .pmui-cell-note .pmui-main")).to_have_text(LONG_NOTE)
@@ -686,9 +689,10 @@ def test_a_table_sized_to_its_content_stops_growing_at_the_cap(page):
 
 
 def test_short_values_look_the_same_with_and_without_the_cap(page):
-    capped = pn.ui.Table(SHORT_ROWS, columns=WRAP_COLUMNS, sizing_mode="fixed", css_classes=["capped"])
-    uncapped = pn.ui.Table(SHORT_ROWS, columns=WRAP_COLUMNS, sizing_mode="fixed", max_column_width=None, css_classes=["uncapped"])
-    serve_component(page, pn.ui.Column(pn.ui.Row(capped), pn.ui.Row(uncapped)))
+    page.set_viewport_size({"width": 1400, "height": 800})
+    capped = pn.ui.Table(SHORT_ROWS, columns=SHAPE_COLUMNS, width=900, css_classes=["capped"])
+    uncapped = pn.ui.Table(SHORT_ROWS, columns=SHAPE_COLUMNS, width=900, max_column_width=None, css_classes=["uncapped"])
+    serve_component(page, pn.ui.Column(capped, uncapped))
     expect(page.locator(".pmui-table-row")).to_have_count(4)
 
     tables = page.locator(".pmui-table")
@@ -699,6 +703,14 @@ def test_short_values_look_the_same_with_and_without_the_cap(page):
         assert rows.nth(i).bounding_box()["height"] == rows.nth(i + 2).bounding_box()["height"]
     for main in page.locator(".pmui-table-row .pmui-main").all():
         assert _lines(main) == 1
+    # Bars and link targets fill their column, whatever the cap.
+    for selector in (".pmui-bar", ".pmui-table-link", ".pmui-secondary"):
+        widths = page.locator(f".pmui-table >> nth=0 >> {selector}").evaluate_all("els => els.map(el => Math.round(el.getBoundingClientRect().width))")
+        assert widths == page.locator(f".pmui-table >> nth=1 >> {selector}").evaluate_all("els => els.map(el => Math.round(el.getBoundingClientRect().width))")
+    for key in ("load", "source"):
+        cell = page.locator(f".pmui-table >> nth=0 >> .pmui-table-row >> nth=0 >> .pmui-cell-{key}")
+        inner = ".pmui-bar" if key == "load" else ".pmui-table-link"
+        assert round(cell.locator(inner).bounding_box()["width"]) == round(cell.bounding_box()["width"])
 
 
 def test_an_explicit_column_width_beats_the_cap(page):
@@ -711,7 +723,7 @@ def test_an_explicit_column_width_beats_the_cap(page):
     assert round(note.bounding_box()["width"]) == 500
     assert _lines(note.locator(".pmui-main")) == 1
     assert note.locator(".pmui-main").evaluate("el => getComputedStyle(el).textOverflow") == "ellipsis"
-    assert round(page.locator(".pmui-table-row .pmui-cell-source").bounding_box()["width"]) <= CAP
+    assert round(page.locator(".pmui-table-row .pmui-cell-source .pmui-main").bounding_box()["width"]) <= CAP
 
 
 def test_a_column_max_width_overrides_the_tables(page):
@@ -721,9 +733,9 @@ def test_a_column_max_width_overrides_the_tables(page):
     expect(page.locator(".pmui-table-row")).to_have_count(1)
 
     note = page.locator(".pmui-table-row .pmui-cell-note")
-    assert round(note.bounding_box()["width"]) == 200
+    assert round(note.locator(".pmui-main").bounding_box()["width"]) == 200
     assert _lines(note.locator(".pmui-main")) > 1
-    assert round(page.locator(".pmui-table-row .pmui-cell-source").bounding_box()["width"]) == CAP
+    assert round(page.locator(".pmui-table-row .pmui-cell-source .pmui-main").bounding_box()["width"]) == CAP
 
 
 def test_no_cap_keeps_long_text_on_one_line(page):
