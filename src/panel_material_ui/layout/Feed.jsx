@@ -642,7 +642,10 @@ export function render({model, view, el}) {
       if (keepInViewEnabledRef.current && !pendingScrollLatestRef.current) {
         compensateAbove(root, order, changedIds)
       }
-      if (isChat && following.current) {
+      // While the chat follows its latest output, a resize elsewhere releases the child. Its
+      // own resize is the user's doing, so it stays in view; streaming into it releases it
+      // through scroll_to_latest.
+      if (isChat && following.current && !resized) {
         keepInViewRef.current = null
       }
       const target = keepInViewRef.current
