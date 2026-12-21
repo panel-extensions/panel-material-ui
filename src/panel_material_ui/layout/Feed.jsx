@@ -30,7 +30,8 @@ function keep_in_view_delta(el, node, path) {
     if (bottom - top <= view) {
       return bottom > view ? bottom - view : Math.min(top, 0)
     }
-    return top > 0 || bottom < view ? top : 0
+    // Taller than the view: align the top
+    return top
   }
   const [top, bottom] = span(node)
   if (bottom <= 0 || top >= view) {
@@ -199,11 +200,14 @@ export function render({model, view, el}) {
       captureTopAnchor(el)
     }
     const childOf = (event) => {
+      if (!keepInViewEnabledRef.current) {
+        return null
+      }
       const path = []
       for (const node of event.composedPath()) {
         const id = node.getAttribute?.("data-feed-child-id")
         if (id != null && wrappersRef.current.get(id) === node) {
-          return {id, path, leftLatest: false}
+          return {id, path, shift: 0}
         }
         if (node instanceof Element) {
           path.push(node)
@@ -268,11 +272,14 @@ export function render({model, view, el}) {
       if (msg?.type === "scroll_to") {
         scrollToIndex(msg.index)
       } else if (msg?.type === "scroll_latest") {
-        // Following the latest output wins over keeping a child in view, including when
-        // keeping it in view has just moved the feed away from the latest output.
-        const leftLatest = keepInViewRef.current?.leftLatest
+        // Following the latest output wins over keeping a child in view. The limit applies
+        // to the distance the feed would have from the latest output had keeping the child
+        // in view not scrolled it, so streaming resumes following while an explicit limit
+        // still holds back a scroll after the content grew by more than the limit.
         const limit = msg.scroll_limit ?? null
-        if (scrollToLatest(leftLatest && limit !== 0 ? null : limit)) {
+        const shift = keepInViewRef.current?.shift ?? 0
+        const within = limit !== null && boxRef.current && distance_from_latest(boxRef.current) + shift <= limit
+        if (scrollToLatest(within ? null : limit)) {
           keepInViewRef.current = null
           startScrollLatestSettlement()
         }
@@ -366,40 +373,67 @@ export function render({model, view, el}) {
     }, {root, threshold: 0.01})
     observerRef.current = observer
 
+    // A child above the anchor changed height. Browsers with scroll anchoring have
+    // already moved the view by then, leaving no residual, otherwise this does it.
+    const compensateAbove = (root, order, changedIds) => {
+      const anchor = topAnchorRef.current
+      const anchorNode = anchor ? wrappersRef.current.get(anchor.id) : null
+      if (!anchorNode) {
+        return
+      }
+      const anchorIndex = order.indexOf(anchor.id)
+      if (!changedIds.some((id) => order.indexOf(id) < anchorIndex)) {
+        return
+      }
+      const residual = (anchorNode.offsetTop - root.offsetTop - root.scrollTop) - anchor.viewportOffset
+      if (Math.abs(residual) >= 1) {
+        root.scrollTo({top: root.scrollTop + residual, behavior: "instant"})
+        setScrollPosition(Math.round(root.scrollTop))
+        updateScrollButton(root)
+      }
+    }
+
     const resizeObserver = new ResizeObserver((entries) => {
       const wasAtLatest = distanceFromLatestRef.current <= 1
       const order = model.objects.map((m) => m.id)
       let resized = false
+      const changedIds = []
       for (const entry of entries) {
         const node = entry.target
         const {width, height} = entry.contentRect
         const previous = childSizesRef.current.get(node)
         childSizesRef.current.set(node, {width, height})
-        const target = keepInViewRef.current
-        if (!previous || Math.abs(previous.height - height) < 1 || !target) {
+        if (!previous || Math.abs(previous.height - height) < 1) {
           continue
         }
         const id = node.getAttribute("data-feed-child-id")
+        changedIds.push(id)
+        const target = keepInViewRef.current
+        if (!target) {
+          continue
+        }
         if (id === target.id) {
           resized = true
-        } else if (Math.abs(previous.width - width) < 1 && order.indexOf(id) > order.indexOf(target.id)) {
-          // Content below the child changed (e.g. a new answer streams in), so the
-          // user's attention moves on with it.
+        } else if (wasAtLatest && Math.abs(previous.width - width) < 1 && order.indexOf(id) > order.indexOf(target.id)) {
+          // The feed follows output below the child (e.g. a new answer streams in), so
+          // the user's attention moves on with it.
           keepInViewRef.current = null
         }
+      }
+      if (keepInViewEnabledRef.current && !pendingScrollLatestRef.current) {
+        compensateAbove(root, order, changedIds)
       }
       const target = keepInViewRef.current
       const node = target ? wrappersRef.current.get(target.id) : null
       if (resized && node && keepInViewEnabledRef.current && !pendingScrollLatestRef.current) {
         const delta = keep_in_view_delta(root, node, target.path)
         if (Math.abs(delta) >= 1) {
-          root.scrollTo({top: root.scrollTop + delta, behavior: "instant"})
+          const before = root.scrollTop
+          root.scrollTo({top: before + delta, behavior: "instant"})
+          target.shift += root.scrollTop - before
           setScrollPosition(Math.round(root.scrollTop))
           updateScrollButton(root)
           captureTopAnchor(root)
-          if (wasAtLatest && distance_from_latest(root) > 1) {
-            target.leftLatest = true
-          }
         }
       }
       distanceFromLatestRef.current = distance_from_latest(root)
@@ -444,9 +478,19 @@ export function render({model, view, el}) {
       }
     }
 
+    const target = keepInViewRef.current
+    if (target && !currentNodes.has(target.id)) {
+      keepInViewRef.current = null
+    }
+
     // Observe any newly mounted nodes.
+    const order = model.objects.map((m) => m.id)
     for (const [id, node] of currentNodes) {
       if (observedNodesRef.current.get(id) !== node) {
+        if (keepInViewRef.current && order.indexOf(id) > order.indexOf(keepInViewRef.current.id)) {
+          // A new child below the one in view takes over the user's attention.
+          keepInViewRef.current = null
+        }
         observer.observe(node)
         resizeObserverRef.current?.observe(node)
         observedNodesRef.current.set(id, node)
