@@ -239,7 +239,7 @@ class Table(MaterialPaneBase, PaneBase):
     Each column is a dict with a ``key`` into the rows, a ``label``, a
     ``width`` (``"64px"`` or a share of what is left, ``"2fr"``), an optional
     ``align``, an optional ``hide_below`` width in px under which the table
-    leaves the column out, and a ``kind``:
+    leaves the column out, an optional ``max_width`` and a ``kind``:
 
     - ``text``: a string, or ``{"text", "secondary", "mono", "code", "muted",
       "badges", "icon", "bar", "tone", "title"}`` for a second line, chips
@@ -264,6 +264,12 @@ class Table(MaterialPaneBase, PaneBase):
       :meth:`on_action` callbacks.
     - ``actions``: a list of menu items ``{"label", "icon", "action", "disabled"}``.
     - ``slot``: a Panel component, rendered in the cell.
+
+    A ``text``, ``person``, ``link`` or plain-text ``slot`` column without a
+    ``width`` shows its text at most ``max_column_width`` px wide, so a long
+    value can't stretch a table sized to its content, and longer text wraps;
+    the column's own ``"max_width"`` (px, or None for no cap) overrides the
+    table's. Text without a cap stays on one line, cut off with an ellipsis.
 
     A row's ``"_search"`` text is searched as well as its cells. Any cell
     may carry ``"sort"`` to sort by. Columns sort unless they say
@@ -321,6 +327,11 @@ class Table(MaterialPaneBase, PaneBase):
         Text the table shows or reads out, overriding the defaults in
         panel_material_ui.pane.table.LOCALE_TEXT, e.g. to translate it.
         Placeholders in braces, such as {query} or {label}, are filled in.""")
+
+    max_column_width = param.Integer(default=320, allow_None=True, bounds=(1, None), doc="""
+        The widest, in px, a text column without a width shows its text;
+        longer text wraps. None lets such a column grow to its longest
+        value and keeps text on one line.""")
 
     page = param.Integer(default=0, bounds=(0, None), doc="""
         The current page, from 0.""")
@@ -475,12 +486,21 @@ class Table(MaterialPaneBase, PaneBase):
             msg["selection"] = kept
         return msg
 
+    def _init_params(self):
+        params = super()._init_params()
+        params.setdefault("max_column_width", self.max_column_width)
+        return params
+
     def _process_param_change(self, params):
         changed = {"object", "columns", "row_key", "show_index"} & set(params)
         locale = params.pop("locale_text", None)
         empty = params.pop("empty", None)
         placeholder = params.pop("search_placeholder", None)
         props = super()._process_param_change(params)
+        # Panel leaves a None out of the model, which would keep the
+        # default, so 0 stands for no cap.
+        if "max_column_width" in props and props["max_column_width"] is None:
+            props["max_column_width"] = 0
         if "selection" in props:
             props["selection"] = [key for value in self.selection if (key := _row_id(value)) is not None]
         if changed:

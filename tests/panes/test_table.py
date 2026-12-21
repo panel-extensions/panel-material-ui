@@ -697,3 +697,13 @@ def test_table_keeps_its_data_frame_when_rendered_rows_come_back_from_the_model(
     model.data.object = [{"a": 1}]
 
     assert table.object is df
+
+
+def test_no_column_cap_reaches_the_browser_as_zero():
+    table = Table([{"id": "a"}], max_column_width=None)
+    model = table.get_root()
+    assert model.data.max_column_width == 0
+    table.max_column_width = 200
+    assert model.data.max_column_width == 200
+    table.max_column_width = None
+    assert model.data.max_column_width == 0

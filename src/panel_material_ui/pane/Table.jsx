@@ -24,12 +24,15 @@ const MIN_FR_WIDTH = 56
 const GAP = 12
 const PAD_X = 12
 const INTERACTIVE = new Set(["switch", "tags", "actions", "button", "link", "slot"])
+const TEXT_KINDS = new Set(["text", "person", "link", "slot"])
 const DENSITY = {
   compact: {row: "4px", header: "8px"},
   standard: {row: "10px", header: "14px"},
   comfortable: {row: "16px", header: "18px"},
 }
 const MONO = '"Roboto Mono", ui-monospace, monospace'
+const WRAP = {whiteSpace: "normal", overflowWrap: "anywhere"}
+const ONE_LINE = {overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}
 
 // A tone's colour, darker in light mode and lighter in dark mode where the
 // main shade lacks contrast against its own tint.
@@ -172,6 +175,17 @@ function gridTemplate(columns, selectable) {
   return (selectable ? ["40px", ...tracks] : tracks).join(" ")
 }
 
+// A text column without an explicit width shows its text at most this many
+// px wide, so in a table sized to its content one long value can't stretch
+// the table; longer text wraps instead.
+function capOf(column, cap) {
+  if (column.width || !TEXT_KINDS.has(column.kind || "text")) {
+    return null
+  }
+  const value = "max_width" in column ? column.max_width : cap
+  return typeof value === "number" && value > 0 ? value : null
+}
+
 function minWidth(columns, selectable) {
   let total = 2 * PAD_X + (selectable ? 40 + GAP : 0) + GAP * Math.max(0, columns.length - 1)
   for (const column of columns) {
@@ -180,6 +194,15 @@ function minWidth(columns, selectable) {
     total += width.endsWith("fr") ? size * MIN_FR_WIDTH : (width.endsWith("px") ? size : 0)
   }
   return Math.round(total)
+}
+
+// A header over a capped column wraps its label at the cap rather than
+// clipping it, so a long label can't widen the column either.
+function capped(cap, align) {
+  if (!cap) {
+    return {whiteSpace: "nowrap", overflow: "hidden"}
+  }
+  return {maxWidth: `${cap}px`, justifySelf: justify(align), textAlign: align, overflowWrap: "anywhere"}
 }
 
 function toneSx(tone) {
@@ -195,8 +218,9 @@ function Chips({items, ctx}) {
     if (isObject(item) && item.lock !== undefined) {
       return (
         <Tooltip key={index} title={item.title || text.set_in_code}>
-          <Box component="span" className={cls("lock")} sx={{display: "inline-flex", alignItems: "center", gap: "3px", fontSize: "0.75rem", color: "text.secondary", whiteSpace: "nowrap", mr: 0.5}}>
-            <MIcon sx={{fontSize: 14}}>lock</MIcon>{item.lock}
+          <Box component="span" className={cls("lock")} sx={{display: "inline-flex", alignItems: "center", gap: "3px", fontSize: "0.75rem", color: "text.secondary", whiteSpace: "nowrap", mr: 0.5, maxWidth: "100%", verticalAlign: "top"}}>
+            <MIcon sx={{fontSize: 14, flex: "0 0 auto"}}>lock</MIcon>
+            <Box component="span" sx={{...ONE_LINE, minWidth: 0}}>{item.lock}</Box>
           </Box>
         </Tooltip>
       )
@@ -220,7 +244,16 @@ function Chips({items, ctx}) {
   })
 }
 
-function Lines({value, mono, align, ctx}) {
+// A capped text block stops at the cap while its cell still fills the column,
+// so bars and link targets keep the column's width.
+function textSx(cap, align) {
+  if (!cap) {
+    return ONE_LINE
+  }
+  return {...WRAP, maxWidth: `${cap}px`, ...(align === "right" ? {ml: "auto"} : (align === "center" ? {mx: "auto"} : {}))}
+}
+
+function Lines({value, mono, align, cap, capAlign, ctx}) {
   const {cls} = ctx
   const main = isObject(value) ? (value.text ?? value.value ?? "") : value
   const secondary = isObject(value) ? value.secondary : null
@@ -234,13 +267,13 @@ function Lines({value, mono, align, ctx}) {
         component="span"
         className={cls("main")}
         sx={{
-          display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+          display: "block", ...textSx(cap, capAlign),
           color: isObject(value) && value.tone ? toneSx(value.tone).color : (muted ? "text.secondary" : "text.primary"),
           ...(style === "mono" || style === "code" ? {fontFamily: MONO, fontSize: "0.8125rem"} : {}),
         }}
       >
         {main === null || main === undefined || main === "" ? "-" : String(main)}
-        {badges ? <Box component="span" sx={{ml: 1}}><Chips items={badges} ctx={ctx}/></Box> : null}
+        {badges ? <Box component="span" sx={{display: "inline-block", ml: 1, maxWidth: "calc(100% - 8px)", verticalAlign: "top"}}><Chips items={badges} ctx={ctx}/></Box> : null}
       </Box>
       {isObject(value) && value.bar ? (
         <Box className={cls("bar")} sx={{height: 4, borderRadius: 2, mt: 0.5, overflow: "hidden", bgcolor: "action.selected"}}>
@@ -248,7 +281,7 @@ function Lines({value, mono, align, ctx}) {
         </Box>
       ) : null}
       {secondary ? (
-        <Box component="span" className={cls("secondary")} sx={{display: "block", fontSize: "0.75rem", letterSpacing: "0.4px", color: "text.secondary", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", ...(isObject(value) && value.mono_secondary ? {fontFamily: MONO} : {})}}>
+        <Box component="span" className={cls("secondary")} sx={{display: "block", fontSize: "0.75rem", letterSpacing: "0.4px", color: "text.secondary", ...textSx(cap, capAlign), ...(isObject(value) && value.mono_secondary ? {fontFamily: MONO} : {})}}>
           {secondary}
         </Box>
       ) : null}
@@ -406,7 +439,7 @@ function TagsInput({value, options, disabled, size, placeholder, onChange}) {
   )
 }
 
-function Cell({column, value, row, emit, local, setLocal, ctx}) {
+function Cell({column, value, row, cap, emit, local, setLocal, ctx}) {
   const {cls, text, size, slots} = ctx
   const kind = column.kind || "text"
   const align = alignOf(column)
@@ -421,7 +454,7 @@ function Cell({column, value, row, emit, local, setLocal, ctx}) {
       const timeZone = /^\d{4}-\d{2}-\d{2}$/.test(value) ? "UTC" : undefined
       value = Number.isNaN(time) ? value : new Date(time).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric", timeZone})
     }
-    return <Lines value={value} align={align} mono={column.mono ? "mono" : null} ctx={ctx}/>
+    return <Lines value={value} align={align} mono={column.mono ? "mono" : null} cap={cap} capAlign={align} ctx={ctx}/>
   }
   if (kind === "chip") {
     return <Box sx={{display: "flex", flexWrap: "wrap", alignItems: "center", minWidth: 0}}><Chips items={value} ctx={ctx}/></Box>
@@ -455,7 +488,7 @@ function Cell({column, value, row, emit, local, setLocal, ctx}) {
         <Avatar sx={{width: 32, height: 32, fontSize: "0.8125rem", fontWeight: 500, color: themed ? `${color}.contrastText` : "common.white", bgcolor: themed ? `${color}.main` : color}}>
           {spec.initials || initials(spec.name)}
         </Avatar>
-        <Lines value={{text: spec.name, secondary: spec.secondary}} ctx={ctx}/>
+        <Lines value={{text: spec.name, secondary: spec.secondary}} cap={cap} capAlign={align} ctx={ctx}/>
       </Box>
     )
   }
@@ -551,7 +584,7 @@ function Cell({column, value, row, emit, local, setLocal, ctx}) {
         onClick={(event) => { event.stopPropagation(); emit({type: "action", row: rowId, action: spec.action ?? column.key}) }}
         sx={{all: "unset", cursor: "pointer", minWidth: 0, display: "block", width: "100%", borderRadius: 1, [`&:hover .${cls("main")}`]: {textDecoration: "underline"}, "&:focus-visible": {outline: "2px solid", outlineColor: "primary.main"}}}
       >
-        <Lines value={{...spec, title: undefined}} mono={column.mono ? "mono" : null} ctx={ctx}/>
+        <Lines value={{...spec, title: undefined}} mono={column.mono ? "mono" : null} cap={cap} capAlign={align} ctx={ctx}/>
       </Box>
     )
   }
@@ -561,7 +594,7 @@ function Cell({column, value, row, emit, local, setLocal, ctx}) {
   if (kind === "slot") {
     const index = isObject(value) ? value.slot : undefined
     if (index === undefined) {
-      return <Lines value={value} ctx={ctx}/>
+      return <Lines value={value} cap={cap} capAlign={align} ctx={ctx}/>
     }
     return (
       <Box sx={{minWidth: 0, width: "100%"}} onClick={(event) => event.stopPropagation()}>
@@ -569,7 +602,7 @@ function Cell({column, value, row, emit, local, setLocal, ctx}) {
       </Box>
     )
   }
-  return <Lines value={value} ctx={ctx}/>
+  return <Lines value={value} cap={cap} capAlign={align} ctx={ctx}/>
 }
 
 export function render({model}) {
@@ -593,6 +626,7 @@ export function render({model}) {
   const [size] = model.useState("size")
   const [loading] = model.useState("loading")
   const [localeText] = model.useState("locale_text")
+  const [maxColumnWidth] = model.useState("max_column_width")
   const [sx] = model.useState("sx")
   const [query, setQuery] = React.useState(search)
   const root = React.useRef(null)
@@ -620,7 +654,7 @@ export function render({model}) {
 
   const columns = React.useMemo(() => allColumns.filter(
     (c) => !c.hide_below || width === null || width >= c.hide_below
-  ), [allColumns, width])
+  ).map((c) => ({...c, __cap: capOf(c, maxColumnWidth)})), [allColumns, width, maxColumnWidth])
 
   React.useEffect(() => setQuery(search), [search])
   // A fresh set of rows from Python replaces what was toggled here, and so
@@ -807,7 +841,7 @@ export function render({model}) {
             const sortable = column.sortable ?? !INTERACTIVE.has(column.kind || "text")
             const active = sort && sort[0] === column.key
             return (
-              <Box key={column.key} role="columnheader" aria-sort={sortable && column.label ? (active ? (sort[1] === "desc" ? "descending" : "ascending") : "none") : undefined} className={`${cls("table-head")} ${cls(`table-head-${cssKey(column.key)}`)}`} sx={{minWidth: 0, display: "flex", alignItems: "center", justifyContent: justify(align), whiteSpace: "nowrap", overflow: "hidden", minHeight: 24}}>
+              <Box key={column.key} role="columnheader" aria-sort={sortable && column.label ? (active ? (sort[1] === "desc" ? "descending" : "ascending") : "none") : undefined} className={`${cls("table-head")} ${cls(`table-head-${cssKey(column.key)}`)}`} sx={{minWidth: 0, display: "flex", alignItems: "center", justifyContent: justify(align), minHeight: 24, ...capped(column.__cap, align)}}>
                 {sortable && column.label ? (
                   <TableSortLabel
                     active={Boolean(active)}
@@ -846,11 +880,16 @@ export function render({model}) {
                 sx={{p: "6px", my: "-6px"}}
               />
             ) : null}
-            {columns.map((column) => (
-              <Box key={column.key} role="cell" className={`${cls("cell")} ${cls(`cell-${cssKey(column.key)}`)}`} sx={{minWidth: 0, display: "flex", alignItems: "center", justifyContent: justify(alignOf(column))}}>
-                <Cell column={column} value={row[column.key]} row={row} emit={emit} local={local} setLocal={setLocal} ctx={ctx}/>
-              </Box>
-            ))}
+            {columns.map((column) => {
+              const value = row[column.key]
+              const cap = column.kind === "slot" && isObject(value) && value.slot !== undefined ? null : column.__cap
+              const align = alignOf(column)
+              return (
+                <Box key={column.key} role="cell" className={`${cls("cell")} ${cls(`cell-${cssKey(column.key)}`)}`} sx={{minWidth: 0, display: "flex", alignItems: "center", justifyContent: justify(align)}}>
+                  <Cell column={column} value={value} row={row} cap={cap} emit={emit} local={local} setLocal={setLocal} ctx={ctx}/>
+                </Box>
+              )
+            })}
           </Box>
         )) : (
           <Box className={cls("table-empty")} sx={{px: `${PAD_X}px`, py: "14px", color: "text.secondary"}}>
