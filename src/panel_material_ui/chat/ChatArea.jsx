@@ -245,6 +245,7 @@ export function render({model, view}) {
   const placeholder_text = render_icon_text_as_string(placeholder)
 
   const [progress, setProgress] = React.useState(undefined)
+  const [upload_error, setUploadError] = React.useState(null)
   const [file_data, setFileData] = React.useState([])
   const [pending_uploads, setPendingUploads] = model.useState("pending_uploads")
   const upload_ref = React.useRef(null)
@@ -254,6 +255,7 @@ export function render({model, view}) {
   React.useEffect(() => {
     file_data_ref.current = file_data
     setPendingUploads(file_data.length)
+    setUploadError(null)
   }, [file_data])
 
   const focusInput = () => {
@@ -265,7 +267,7 @@ export function render({model, view}) {
 
   React.useEffect(() => {
     const onMsg = (msg) => {
-      if (msg.status === "finished") {
+      if (msg.status === "finished" || msg.status === "error") {
         upload_ref.current = msg
       } else if (msg.type === "sync") {
         // Programmatically trigger file sync using ref to get current file_data
@@ -322,15 +324,21 @@ export function render({model, view}) {
       if (accept) {
         validFiles = Array.from(currentFiles).filter(file => isFileAccepted(file, accept))
       }
-      const count = await processFilesChunked(
-        validFiles,
-        model,
-        model.max_file_size,
-        model.max_total_file_size,
-        model.chunk_size || 10 * 1024 * 1024,
-        setProgress,
-        upload_ref
-      )
+      try {
+        await processFilesChunked(
+          validFiles,
+          model,
+          model.max_file_size,
+          model.max_total_file_size,
+          model.chunk_size || 10 * 1024 * 1024,
+          setProgress,
+          upload_ref
+        )
+      } catch (error) {
+        setProgress(undefined)
+        setUploadError(error.message)
+        return
+      }
       setFileData([])
       file_data_ref.current = []
       setProgress(undefined)
@@ -341,23 +349,32 @@ export function render({model, view}) {
     if (disabled || (editing && !(value_input ?? "").trim() && !file_data.length)) {
       return
     }
-    const requeue = editing?.id
-    setEditing(null)
     if (file_data.length) {
       let validFiles = file_data
       if (accept) {
         validFiles = Array.from(file_data).filter(file => isFileAccepted(file, accept))
       }
-      const count = await processFilesChunked(
-        validFiles,
-        model,
-        model.max_file_size,
-        model.max_total_file_size,
-        model.chunk_size || 10 * 1024 * 1024,
-        setProgress,
-        upload_ref
-      )
+      setUploadError(null)
+      try {
+        await processFilesChunked(
+          validFiles,
+          model,
+          model.max_file_size,
+          model.max_total_file_size,
+          model.chunk_size || 10 * 1024 * 1024,
+          setProgress,
+          upload_ref
+        )
+      } catch (error) {
+        // Keep the text and attachments so the message can be sent again
+        setProgress(undefined)
+        setUploadError(error.message)
+        return
+      }
     }
+    const previous = editing
+    const requeue = editing?.id
+    setEditing(null)
     const sent = value_input ?? ""
     const edited = editing ? history.entries.lastIndexOf(editing.text) : -1
     if (sent.trim() && edited !== -1) {
@@ -366,8 +383,16 @@ export function render({model, view}) {
       history.entries.push(sent)
     }
     history.index = null
+    upload_ref.current = null
     model.send_msg(requeue ? {type: "input", value: sent, requeue} : {type: "input", value: sent})
-    await waitForRef(upload_ref)
+    const reply = await waitForRef(upload_ref)
+    if (reply?.status === "error") {
+      // The message was declined, keep the draft so it can be sent again
+      setEditing(previous)
+      setProgress(undefined)
+      setUploadError(reply.error)
+      return
+    }
     setFileData([])
     file_data_ref.current = []
     // Only clear what was sent, text typed while waiting is the next message
@@ -778,7 +803,7 @@ export function render({model, view}) {
               </IconButton>
             </InputAdornment>
           }
-          error={error_state}
+          error={error_state || upload_error !== null}
           label={render_icon_text_as_string(label)}
           variant={variant}
           fullWidth
@@ -794,6 +819,11 @@ export function render({model, view}) {
           }}
         />
       </Box>
+      {upload_error !== null && (
+        <Typography role="alert" variant="caption" color="error" sx={{px: 1}}>
+          {upload_error}
+        </Typography>
+      )}
     </Box>
   )
 }

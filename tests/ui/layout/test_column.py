@@ -1,3 +1,4 @@
+import panel as pn
 import pytest
 
 pytest.importorskip("playwright")
@@ -29,6 +30,17 @@ def test_column_scroll_features_render(page):
     assert col.scroll_button_threshold == 20
     assert col.scroll_position >= 0
     assert col.view_latest is True
+
+
+def test_panel_column_scroll_in_material_layout(page):
+    """A nested Panel Column keeps its own scroll viewport and latest button."""
+    inner = pn.Column(*range(30), height=200, scroll=True, scroll_button_threshold=20, css_classes=["inner-log"])
+    serve_component(page, Column(inner, height=320))
+    log = page.locator(".inner-log")
+    expect(log.locator("pre").first).to_be_in_viewport()
+    log.locator(".scroll-button").click()
+    expect(log.locator("pre").last).to_be_in_viewport()
+    wait_until(lambda: inner.scroll_position > 0, page)
 
 
 def test_column_scroll_button_click_event(page):

@@ -410,6 +410,13 @@ class Feed(Column):
         When scrolled halfway into the buffer, the feed will automatically
         load additional objects while unloading objects on the opposite side.""")
 
+    keep_in_view = param.Boolean(default=True, doc="""
+        Whether to keep the child the user last clicked or typed in visible
+        when its height changes, e.g. when it switches to a taller tab. The
+        feed scrolls just enough to show the whole child, or aligns its top
+        when it is taller than the feed. Scrolling the feed or following the
+        latest output stops it until the next interaction.""")
+
     scroll: t.Literal["both-auto", "y-auto", "x-auto", "both", "x", "y"] | bool = param.Selector(
         default="y",
         objects=[False, True, "both-auto", "y-auto", "x-auto", "both", "x", "y"],
@@ -429,6 +436,12 @@ class Feed(Column):
     visible_range = param.Range(readonly=True, doc="""
         Read-only upper and lower bounds of the currently visible feed objects.
         This range is automatically updated based on scrolling.""")
+
+    _message_count = param.Integer(default=None, allow_refs=True, doc="""
+        Internal chat message total, excluding the placeholder. None for ordinary feeds.""")
+
+    _window_start = param.Integer(default=0, doc="""
+        Index of the first child in the browser's buffered window.""")
 
     _esm_base = "Feed.jsx"
     _rename: t.ClassVar[dict[str, str | None]] = {
@@ -469,7 +482,7 @@ class Feed(Column):
 
     def _trigger_view_latest(self, event):
         if (
-            event.type == "triggered" or not self.view_latest or
+            event.type == "triggered" or not self.view_latest or self._message_count is not None or
             not event.new or event.new[-1] in event.old
         ):
             return
@@ -534,6 +547,8 @@ class Feed(Column):
         from panel.pane.base import RerenderError
         new_models, old_models = [], []
         self._last_synced = self._synced_range
+        if self._message_count is not None:
+            parent.data._window_start = self._last_synced[0]
 
         current_objects = list(self.objects)  # type: ignore[call-overload]
         ref = root.ref["id"]
@@ -591,7 +606,9 @@ class Feed(Column):
             If this is not set, it will always scroll to the latest while setting this to 0 disables scrolling.
         """
         rerender = bool(self._last_synced and self._last_synced[-1] < len(self.objects))
-        if rerender:
+        # A limited request must not replace the reader's window before the
+        # browser has decided whether to follow. It reports at_latest if it does.
+        if rerender and (scroll_limit is None or self._message_count is None):
             self._move_to_latest()
         self._send_msg({"type": "scroll_latest", "rerender": rerender, "scroll_limit": scroll_limit})
 

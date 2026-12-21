@@ -1,6 +1,9 @@
 import Box from "@mui/material/Box"
+import Fab from "@mui/material/Fab"
+import useMediaQuery from "@mui/material/useMediaQuery"
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown"
 import {
-  apply_flex, child_at_latest, scroll_to_child, scroll_to_latest,
+  apply_flex, child_at_latest, distance_from_latest, scroll_to_child, scroll_to_latest,
   update_scroll_button, use_latest_scroll_settlement
 } from "./utils"
 
@@ -13,6 +16,93 @@ const FEED_BASE_SX = {
   minWidth: 0,
 }
 
+// Keys whose default action scrolls the feed rather than acting on a child.
+const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "])
+
+// How far to scroll so a child the user is looking at is fully visible, or
+// starts at the top of the view when it is taller than the view. `path` holds the
+// elements between the child and what the user interacted with in it.
+function keep_in_view_delta(el, node, path) {
+  const viewTop = el.getBoundingClientRect().top + el.clientTop
+  const view = el.clientHeight
+  const span = (element) => {
+    const rect = element.getBoundingClientRect()
+    return [rect.top - viewTop, rect.bottom - viewTop]
+  }
+  const reveal = ([top, bottom]) => {
+    if (bottom - top <= view) {
+      return bottom > view ? bottom - view : Math.min(top, 0)
+    }
+    // Taller than the view: align the top
+    return top
+  }
+  const [top, bottom] = span(node)
+  if (bottom <= 0 || top >= view) {
+    return 0
+  }
+  const delta = reveal([top, bottom])
+  if (bottom - top <= view) {
+    return delta
+  }
+  // Aligning the child's top must not cut off the largest part of it around the
+  // interaction that fits the view, e.g. a card inside a padded message.
+  const part = path.filter((element) => element.isConnected).map(span)
+    .filter(([partTop, partBottom]) => partBottom > partTop && partBottom - partTop <= view).pop()
+  if (part && (part[0] - delta < 0 || part[1] - delta > view)) {
+    return reveal(part)
+  }
+  return delta
+}
+
+function ChatScrollButton({visible, count, onClick}) {
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const label = count ? `${count} new message${count === 1 ? "" : "s"}` : ""
+  return (
+    <Box sx={{
+      position: "sticky", bottom: 0, height: 0, zIndex: 1, alignSelf: "stretch",
+      "&::before": visible && {
+        content: '""', position: "absolute", insetInline: 0, bottom: 0,
+        height: theme => theme.spacing(8), pointerEvents: "none", bgcolor: "background.paper",
+        maskImage: "linear-gradient(transparent, rgba(0, 0, 0, 0.85))",
+      },
+    }}>
+      <Box component="span" role="status" sx={{position: "absolute", bottom: 0, clipPath: "inset(50%)"}}>
+        {visible && label}
+      </Box>
+      <Fab
+        className="scroll-button"
+        disableRipple={reducedMotion}
+        aria-label={label ? `Scroll to latest, ${label}` : "Scroll to latest"}
+        tabIndex={visible ? 0 : -1}
+        aria-hidden={!visible}
+        color={count ? "primary" : "default"}
+        variant={count ? "extended" : "circular"}
+        size="small"
+        onClick={() => onClick(reducedMotion)}
+        sx={{
+          "&&": {
+            position: "absolute", left: "50%", top: "auto", bottom: theme => theme.spacing(1.5),
+            width: count ? "auto" : "2.5rem", height: "2.5rem", minWidth: "2.5rem", maxWidth: "95%",
+            borderRadius: "1.25rem", boxShadow: 3, textTransform: "none", gap: 0.5,
+            ...(!count && {
+              bgcolor: "background.paper", backgroundImage: "var(--mui-overlays-3, none)",
+              color: "primary.text", border: "1px solid", borderColor: "divider",
+            }),
+            transform: visible ? "translateX(-50%)" : "translate(-50%, 15%)",
+            opacity: visible ? 1 : 0, visibility: visible ? "visible" : "hidden",
+            transition: "opacity 150ms, transform 150ms, visibility 150ms",
+            "@media (prefers-reduced-motion: reduce)": {transition: "none"},
+            "&:focus-visible": {outline: "2px solid", outlineColor: "primary.main", outlineOffset: 3},
+          },
+        }}
+      >
+        <KeyboardArrowDownIcon />
+        {label}
+      </Fab>
+    </Box>
+  )
+}
+
 export function render({model, view, el}) {
   view.manages_scroll_anchor = true
   const [sx] = model.useState("sx")
@@ -20,6 +110,15 @@ export function render({model, view, el}) {
   const [scroll_index] = model.useState("scroll_index")
   const [scroll_position, setScrollPosition] = model.useState("scroll_position")
   const [view_latest] = model.useState("view_latest")
+  const [keep_in_view] = model.useState("keep_in_view")
+  const [messageCount] = model.useState("_message_count")
+  const [windowStart] = model.useState("_window_start")
+  const isChat = messageCount != null
+  const [readCount, setReadCount] = React.useState(messageCount)
+  const following = React.useRef(view_latest || !messageCount)
+  const jumpTimer = React.useRef(null)
+  const previousTop = React.useRef(0)
+  const contentRef = React.useRef(null)
   const [visibleChildren, setVisibleChildren] = model.useState("visible_children")
   const objects = model.get_child("objects")
   const flexDirection = model.esm_constants.direction
@@ -35,6 +134,17 @@ export function render({model, view, el}) {
   const layoutUpdatedRef = React.useRef(false)
   const observerRef = React.useRef(null)
   const observedNodesRef = React.useRef(new Map())
+  const resizeObserverRef = React.useRef(null)
+  const childSizesRef = React.useRef(new Map())
+  // The child the user last interacted with, kept in view while it resizes until
+  // the user scrolls or the feed follows the latest output.
+  const keepInViewRef = React.useRef(null)
+  const keepInViewEnabledRef = React.useRef(keep_in_view)
+  keepInViewEnabledRef.current = keep_in_view
+  const distanceFromLatestRef = React.useRef(0)
+  // The scrollTop a keep_in_view scroll moved to, so its scroll event is not read as
+  // the user catching up with the latest output while following is paused.
+  const keptScrollTopRef = React.useRef(null)
 
   el.style.width = "100%"
 
@@ -45,12 +155,29 @@ export function render({model, view, el}) {
     return object?.props?.model ?? model.objects.find((m) => m.id === id) ?? model.objects[index]
   }
 
+  const hasLatest = () => {
+    const {_window_start, _message_count, objects} = view.model.data
+    return !_message_count || (
+      _window_start + objects.length >= _message_count && wrappersRef.current.has(objects.at(-1)?.id)
+    )
+  }
+
   const updateScrollButton = React.useCallback((el) => {
-    update_scroll_button(el, view.model.data.scroll_button_threshold, setShowScrollButton)
+    const {scroll_button_threshold: threshold, _message_count} = view.model.data
+    if (isChat && !_message_count) {
+      setShowScrollButton(false)
+    } else if (isChat && threshold > 0 && !hasLatest()) {
+      setShowScrollButton(true)
+    } else {
+      update_scroll_button(el, threshold, setShowScrollButton)
+    }
   }, [])
 
   const scrollToLatest = React.useCallback((scrollLimit = null) => {
-    return scroll_to_latest(boxRef.current, syncingScrollRef, setScrollPosition, updateScrollButton, scrollLimit)
+    const log = boxRef.current
+    const scrolled = scroll_to_latest(log, syncingScrollRef, setScrollPosition, updateScrollButton, scrollLimit)
+    if (isChat && scrolled) { previousTop.current = log.scrollTop }
+    return scrolled
   }, [])
 
   const latestChildAtBottom = React.useCallback((el) => {
@@ -77,6 +204,7 @@ export function render({model, view, el}) {
   }, [])
 
   const setBoxRef = React.useCallback((node) => {
+    contentRef.current = node
     if (!node) {
       boxRef.current = null
       return
@@ -89,6 +217,13 @@ export function render({model, view, el}) {
       host ??
       node
     )
+    if (isChat) {
+      const log = boxRef.current
+      log.setAttribute("role", "log")
+      log.setAttribute("aria-live", "off")
+      log.setAttribute("aria-label", "Chat messages")
+      log.tabIndex = 0
+    }
     updateScrollbarWidth(boxRef.current)
   }, [])
 
@@ -103,20 +238,64 @@ export function render({model, view, el}) {
   })
 
   const armScrollLatestAfterRender = React.useCallback(() => {
+    keepInViewRef.current = null
     pendingScrollLatestRef.current = true
     topAnchorRef.current = null
   }, [])
+
+  const cancelJump = () => {
+    clearTimeout(jumpTimer.current)
+    jumpTimer.current = null
+  }
+
+  const finishJump = () => {
+    if (jumpTimer.current == null) { return }
+    cancelJump()
+    following.current = true
+    startScrollLatestSettlement()
+    model.send_event("click", {})
+  }
+
+  // A no-op scroll fires neither scroll nor scrollend. Only time out an idle jump.
+  const armJumpTimeout = () => {
+    cancelJump()
+    jumpTimer.current = setTimeout(finishJump, 1000)
+  }
+
+  const jumpToLatest = (reducedMotion) => {
+    const log = boxRef.current
+    log.focus({preventScroll: true})
+    armJumpTimeout()
+    log.scrollTo({top: log.scrollHeight, behavior: reducedMotion ? "instant" : "smooth"})
+  }
+
+  const cancelFollow = () => {
+    cancelJump()
+    following.current = false
+    keepInViewRef.current = null
+    initialLatestDoneRef.current = true
+    pendingScrollLatestRef.current = false
+    stopScrollLatestSettlement()
+  }
 
   const scrollToIndex = React.useCallback((index) => {
     const el = boxRef.current
     if (!el || index === null || index < 0) {
       return
     }
-    const child = wrappersRef.current.get(model.objects[index]?.id)
+    const offset = isChat ? view.model.data._window_start : 0
+    const child = wrappersRef.current.get(model.objects[index - offset]?.id)
     if (!child) {
       return
     }
-    scroll_to_child(el, child, setScrollPosition)
+    keepInViewRef.current = null
+    if (isChat) {
+      cancelFollow()
+      const top = child.getBoundingClientRect().top - el.getBoundingClientRect().top
+      el.scrollBy({top, behavior: "instant"})
+    } else {
+      scroll_to_child(el, child, setScrollPosition)
+    }
   }, [])
 
   const captureTopAnchor = React.useCallback((el) => {
@@ -141,20 +320,143 @@ export function render({model, view, el}) {
     if (!el) {
       return
     }
+    previousTop.current = el.scrollTop
+    let userScrolling = false
+    const onInput = (event) => {
+      if (event.type === "keydown") {
+        userScrolling = ["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.shiftKey && event.key === " ")
+      } else if (event.type === "wheel") {
+        userScrolling = event.deltaY < 0 && !event.ctrlKey
+      } else {
+        userScrolling = event.type === "touchmove" || event.composedPath()[0] === el
+      }
+    }
+    const onScrollEnd = () => {
+      userScrolling = false
+      finishJump()
+    }
     const onScroll = () => {
+      distanceFromLatestRef.current = distance_from_latest(el)
       if (syncingScrollRef.current) {
         return
+      }
+      const kept = keptScrollTopRef.current !== null && Math.abs(el.scrollTop - keptScrollTopRef.current) <= 1
+      keptScrollTopRef.current = null
+      if (isChat && kept && !userScrolling) {
+        previousTop.current = el.scrollTop
+      } else if (isChat) {
+        const distance = distance_from_latest(el)
+        const atBottom = distance <= 2
+        const latest = hasLatest()
+        // A gesture takes precedence over both the limit and rounding at the bottom.
+        // Reflow and anchor restoration can also decrease scrollTop without input.
+        if (userScrolling && distance > 0 && el.scrollTop < previousTop.current) {
+          cancelFollow()
+        } else if (jumpTimer.current) {
+          if (atBottom) {
+            finishJump()
+          } else {
+            armJumpTimeout()
+          }
+        } else if (!pendingScrollLatestRef.current) {
+          // Only the last page can resume follow or clear the unread count.
+          const withinLimit = distance <= view.model.data.auto_scroll_limit
+          following.current = latest && (atBottom || (following.current && withinLimit))
+          if (latest && atBottom) { setReadCount(view.model.data._message_count) }
+        }
+        previousTop.current = el.scrollTop
       }
       setScrollPosition(Math.round(el.scrollTop))
       updateScrollButton(el)
       captureTopAnchor(el)
     }
+    const childOf = (event) => {
+      if (!keepInViewEnabledRef.current) {
+        return null
+      }
+      const path = []
+      for (const node of event.composedPath()) {
+        const id = node.getAttribute?.("data-feed-child-id")
+        if (id != null && wrappersRef.current.get(id) === node) {
+          return {id, path, shift: 0}
+        }
+        if (node instanceof Element) {
+          path.push(node)
+        }
+      }
+      return null
+    }
+    const release = () => {
+      keepInViewRef.current = null
+    }
+    const onPointerDown = (event) => {
+      keepInViewRef.current = childOf(event)
+    }
+    const onKeyDown = (event) => {
+      const child = childOf(event)
+      const target = event.composedPath()[0]
+      const editable = target?.isContentEditable || target?.matches?.("input, textarea, select")
+      const scrolls = (
+        SCROLL_KEYS.has(event.key) && !event.defaultPrevented && !editable &&
+        (event.key !== " " || child === null)
+      )
+      keepInViewRef.current = scrolls ? null : child
+    }
+    const inputs = isChat ? ["wheel", "touchmove", "keydown", "pointerdown"] : []
+    for (const type of inputs) { el.addEventListener(type, onInput, {passive: true}) }
+    if (isChat) { el.addEventListener("scrollend", onScrollEnd) }
     el.addEventListener("scroll", onScroll)
+    el.addEventListener("pointerdown", onPointerDown, true)
+    el.addEventListener("keydown", onKeyDown)
+    el.addEventListener("wheel", release, {passive: true})
+    el.addEventListener("touchmove", release, {passive: true})
+    distanceFromLatestRef.current = distance_from_latest(el)
     updateScrollButton(el)
     updateScrollbarWidth(el)
     captureTopAnchor(el)
-    return () => el.removeEventListener("scroll", onScroll)
+    return () => {
+      for (const type of inputs) { el.removeEventListener(type, onInput) }
+      el.removeEventListener("scrollend", onScrollEnd)
+      el.removeEventListener("scroll", onScroll)
+      el.removeEventListener("pointerdown", onPointerDown, true)
+      el.removeEventListener("keydown", onKeyDown)
+      el.removeEventListener("wheel", release)
+      el.removeEventListener("touchmove", release)
+    }
   }, [])
+
+  React.useEffect(() => {
+    if (!isChat) { return }
+    const log = boxRef.current
+    // Observe the viewport as well as the content: the input can grow
+    // without changing a single message, and tokens can do the reverse.
+    const observer = new ResizeObserver(() => {
+      if (following.current && !jumpTimer.current && view.model.data.auto_scroll_limit > 0) {
+        scrollToLatest()
+      } else {
+        updateScrollButton(log)
+      }
+    })
+    observer.observe(log)
+    observer.observe(contentRef.current)
+    return () => {
+      cancelJump()
+      observer.disconnect()
+    }
+  }, [])
+
+  React.useEffect(() => {
+    if (!isChat || messageCount === readCount) { return }
+    if (!messageCount) {
+      following.current = true
+      setReadCount(0)
+    } else if (following.current && !jumpTimer.current && view.model.data.auto_scroll_limit > 0) {
+      setReadCount(messageCount)
+      startScrollLatestSettlement()
+    } else {
+      setReadCount(previous => Math.min(previous, messageCount))
+    }
+  }, [messageCount, readCount])
 
   React.useEffect(() => {
     const el = boxRef.current
@@ -179,7 +481,22 @@ export function render({model, view, el}) {
       if (msg?.type === "scroll_to") {
         scrollToIndex(msg.index)
       } else if (msg?.type === "scroll_latest") {
-        if (scrollToLatest(msg.scroll_limit ?? null)) {
+        if (isChat && msg.scroll_limit != null && (!following.current || jumpTimer.current || !msg.scroll_limit)) {
+          return
+        }
+        if (isChat && msg.scroll_limit == null) {
+          following.current = true
+          setReadCount(view.model.data._message_count)
+        }
+        // Following the latest output wins over keeping a child in view. The limit applies
+        // to the distance the feed would have from the latest output had keeping the child
+        // in view not scrolled it, so streaming resumes following while an explicit limit
+        // still holds back a scroll after the content grew by more than the limit.
+        const limit = msg.scroll_limit ?? null
+        const shift = keepInViewRef.current?.shift ?? 0
+        const within = limit !== null && boxRef.current && distance_from_latest(boxRef.current) + shift <= limit
+        if (scrollToLatest(within ? null : limit)) {
+          keepInViewRef.current = null
           startScrollLatestSettlement()
         }
       }
@@ -240,7 +557,8 @@ export function render({model, view, el}) {
       return
     }
     const observer = new IntersectionObserver((entries) => {
-      if (pendingScrollLatestRef.current) {
+      // Loading an intermediate window can interrupt the smooth jump.
+      if (pendingScrollLatestRef.current || jumpTimer.current) {
         return
       }
       let changed = false
@@ -272,6 +590,79 @@ export function render({model, view, el}) {
     }, {root, threshold: 0.01})
     observerRef.current = observer
 
+    // A child above the anchor changed height. Browsers with scroll anchoring have
+    // already moved the view by then, leaving no residual, otherwise this does it.
+    const compensateAbove = (root, order, changedIds) => {
+      const anchor = topAnchorRef.current
+      const anchorNode = anchor ? wrappersRef.current.get(anchor.id) : null
+      if (!anchorNode) {
+        return
+      }
+      const anchorIndex = order.indexOf(anchor.id)
+      if (!changedIds.some((id) => order.indexOf(id) < anchorIndex)) {
+        return
+      }
+      const residual = (anchorNode.offsetTop - root.offsetTop - root.scrollTop) - anchor.viewportOffset
+      if (Math.abs(residual) >= 1) {
+        const before = root.scrollTop
+        root.scrollTo({top: before + residual, behavior: "instant"})
+        keptScrollTopRef.current = root.scrollTop !== before ? root.scrollTop : null
+        setScrollPosition(Math.round(root.scrollTop))
+        updateScrollButton(root)
+      }
+    }
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      const wasAtLatest = distanceFromLatestRef.current <= 1
+      const order = model.objects.map((m) => m.id)
+      let resized = false
+      const changedIds = []
+      for (const entry of entries) {
+        const node = entry.target
+        const {width, height} = entry.contentRect
+        const previous = childSizesRef.current.get(node)
+        childSizesRef.current.set(node, {width, height})
+        if (!previous || Math.abs(previous.height - height) < 1) {
+          continue
+        }
+        const id = node.getAttribute("data-feed-child-id")
+        changedIds.push(id)
+        const target = keepInViewRef.current
+        if (!target) {
+          continue
+        }
+        if (id === target.id) {
+          resized = true
+        } else if (wasAtLatest && Math.abs(previous.width - width) < 1 && order.indexOf(id) > order.indexOf(target.id)) {
+          // The feed follows output below the child (e.g. a new answer streams in), so
+          // the user's attention moves on with it.
+          keepInViewRef.current = null
+        }
+      }
+      if (keepInViewEnabledRef.current && !pendingScrollLatestRef.current) {
+        compensateAbove(root, order, changedIds)
+      }
+      if (isChat && following.current) {
+        keepInViewRef.current = null
+      }
+      const target = keepInViewRef.current
+      const node = target ? wrappersRef.current.get(target.id) : null
+      if (resized && node && keepInViewEnabledRef.current && !pendingScrollLatestRef.current) {
+        const delta = keep_in_view_delta(root, node, target.path)
+        if (Math.abs(delta) >= 1) {
+          const before = root.scrollTop
+          root.scrollTo({top: before + delta, behavior: "instant"})
+          target.shift += root.scrollTop - before
+          keptScrollTopRef.current = root.scrollTop !== before ? root.scrollTop : null
+          setScrollPosition(Math.round(root.scrollTop))
+          updateScrollButton(root)
+          captureTopAnchor(root)
+        }
+      }
+      distanceFromLatestRef.current = distance_from_latest(root)
+    })
+    resizeObserverRef.current = resizeObserver
+
     return () => {
       stopScrollLatestSettlement()
       for (const node of observedNodesRef.current.values()) {
@@ -280,6 +671,9 @@ export function render({model, view, el}) {
       observedNodesRef.current.clear()
       observer.disconnect()
       observerRef.current = null
+      resizeObserver.disconnect()
+      resizeObserverRef.current = null
+      childSizesRef.current.clear()
     }
   }, [])
 
@@ -298,6 +692,8 @@ export function render({model, view, el}) {
       const currentNode = currentNodes.get(id)
       if (!currentNode || currentNode !== node) {
         observer.unobserve(node)
+        resizeObserverRef.current?.unobserve(node)
+        childSizesRef.current.delete(node)
         observedNodesRef.current.delete(id)
         if (nextVisible.delete(id)) {
           changedVisible = true
@@ -305,10 +701,21 @@ export function render({model, view, el}) {
       }
     }
 
+    const target = keepInViewRef.current
+    if (target && !currentNodes.has(target.id)) {
+      keepInViewRef.current = null
+    }
+
     // Observe any newly mounted nodes.
+    const order = model.objects.map((m) => m.id)
     for (const [id, node] of currentNodes) {
       if (observedNodesRef.current.get(id) !== node) {
+        if (keepInViewRef.current && order.indexOf(id) > order.indexOf(keepInViewRef.current.id)) {
+          // A new child below the one in view takes over the user's attention.
+          keepInViewRef.current = null
+        }
         observer.observe(node)
+        resizeObserverRef.current?.observe(node)
         observedNodesRef.current.set(id, node)
       }
     }
@@ -320,8 +727,10 @@ export function render({model, view, el}) {
       return
     }
     updateScrollbarWidth(el)
-    updateScrollButton(el)
+    if (jumpTimer.current) { return }
     if (pendingScrollLatestRef.current) {
+      // A new window can clamp the scroll position as the old rows unmount.
+      previousTop.current = el.scrollTop
       startScrollLatestSettlement(scrollSettledCallbackRef.current)
       return
     }
@@ -342,8 +751,18 @@ export function render({model, view, el}) {
     el.scrollTo({top: desired, behavior: "instant"})
     setScrollPosition(Math.round(el.scrollTop))
     syncingScrollRef.current = false
-    updateScrollButton(el)
   }, [objects])
+
+  // The message count and buffered rows can arrive in separate updates.
+  React.useLayoutEffect(() => {
+    if (boxRef.current) { updateScrollButton(boxRef.current) }
+  }, [objects, messageCount, windowStart, scroll_button_threshold])
+
+  React.useLayoutEffect(() => {
+    if (isChat && !showScrollButton && contentRef.current.querySelector(".scroll-button:focus")) {
+      boxRef.current.focus({preventScroll: true})
+    }
+  }, [showScrollButton])
 
   const boxSx = React.useMemo(
     () => [
@@ -380,7 +799,14 @@ export function render({model, view, el}) {
           </div>
         )
       })}
-      {scroll_button_threshold > 0 && (
+      {scroll_button_threshold > 0 && isChat && (
+        <ChatScrollButton
+          visible={showScrollButton}
+          count={Math.max(messageCount - readCount, 0)}
+          onClick={jumpToLatest}
+        />
+      )}
+      {scroll_button_threshold > 0 && !isChat && (
         <div
           role="button"
           tabIndex={0}
