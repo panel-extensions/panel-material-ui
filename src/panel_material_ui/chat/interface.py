@@ -31,6 +31,10 @@ class ChatInterface(ChatFeed, PnChatInterface):
     """
     A chat interface that uses Material UI components.
 
+    Like ChatFeed, the interface follows new replies when you are within
+    `auto_scroll_limit` pixels of the bottom before an update (default 200).
+    Set the limit to 0 to disable automatic scrolling.
+
     :References:
 
     - https://panel-material-ui.holoviz.org/reference/chat/ChatInterface.html
@@ -71,9 +75,6 @@ class ChatInterface(ChatFeed, PnChatInterface):
             self.param.watch(self._sync_queued, "queued")
             self.param.watch(self._update_widget_disabled, ["disabled", "when_busy"])
             self._update_widget_disabled()
-        # Keep the larger limit for stream requests that arrive after a tall update.
-        if 'auto_scroll_limit' not in params:
-            self.auto_scroll_limit = 2000
 
     @param.depends("_callback_state", watch=True)
     async def _update_input_disabled(self):

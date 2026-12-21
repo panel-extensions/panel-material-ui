@@ -1,5 +1,7 @@
 import panel as pn
+from bokeh.document import Document
 from panel.chat import ChatReactionIcons
+from panel.util import edit_readonly
 
 from panel_material_ui import ChatFeed, ChatInterface, ChatMessage, ChatStep, Column
 
@@ -36,6 +38,19 @@ def test_chat_feed_counts_messages_outside_the_rendered_window():
     assert feed._chat_log._message_count == 4
     feed.clear()
     assert feed._chat_log._message_count == 0
+
+
+def test_chat_feed_only_moves_window_for_unlimited_scroll():
+    """The browser must decide whether to follow before the server replaces the window."""
+    chat = ChatFeed(*(ChatMessage(str(i)) for i in range(20)), load_buffer=3, view_latest=False)
+    log = chat._chat_log
+    log.get_root(Document())
+    with edit_readonly(log):
+        log.visible_range = (1, 3)
+    log.scroll_to_latest(scroll_limit=100)
+    assert log.visible_range == (1, 3)
+    log.scroll_to_latest()
+    assert log.visible_range == (18, 20)
 
 
 def test_chat_feed_groups_consecutive_messages():

@@ -38,10 +38,11 @@ class ChatFeed(_PnChatFeed):
     - Undo a number of sent `ChatMessage` objects.
     - Clear the chat log of all `ChatMessage` objects.
 
-    Scroll up to pause automatic scrolling. The down arrow shows how many
-    messages arrived while you were reading. Click it or scroll to the bottom
-    to follow replies again. Set `scroll_button_threshold` to 0 to hide the
-    button, or `auto_scroll_limit` to 0 to disable automatic scrolling.
+    New replies stay in view if you were within `auto_scroll_limit` pixels
+    of the bottom before the update. Scroll farther up to pause, or set
+    the limit to 0 to disable automatic scrolling. The down arrow counts
+    messages that arrive while you read. Click it to return to the latest
+    reply, or set `scroll_button_threshold` to 0 to hide it.
 
     :References:
 

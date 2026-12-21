@@ -430,8 +430,11 @@ class Feed(Column):
         Read-only upper and lower bounds of the currently visible feed objects.
         This range is automatically updated based on scrolling.""")
 
-    # A chat log can receive messages beyond the window synced to the browser.
-    _message_count = param.Integer(default=None, allow_refs=True)
+    _message_count = param.Integer(default=None, allow_refs=True, doc="""
+        Internal chat message total, excluding the placeholder. None for ordinary feeds.""")
+
+    _window_start = param.Integer(default=0, doc="""
+        Index of the first child in the browser's buffered window.""")
 
     _esm_base = "Feed.jsx"
     _rename: t.ClassVar[dict[str, str | None]] = {
@@ -471,12 +474,15 @@ class Feed(Column):
             self.param.trigger("objects")
 
     def _trigger_view_latest(self, event):
-        if (
-            self._message_count is not None or event.type == "triggered" or not self.view_latest or
-            not event.new or event.new[-1] in event.old
-        ):
+        if event.type == "triggered" or not self.view_latest or not event.new:
             return
-        self.scroll_to_latest()
+        if self._message_count is not None:
+            # Appends leave the decision to the browser. A new conversation
+            # has no reading position to preserve.
+            if not event.old or event.old[0] in event.new:
+                return
+        if event.new[-1] not in event.old:
+            self.scroll_to_latest()
 
     @property
     def _synced_range(self) -> tuple[int, int]:
@@ -537,6 +543,8 @@ class Feed(Column):
         from panel.pane.base import RerenderError
         new_models, old_models = [], []
         self._last_synced = self._synced_range
+        if self._message_count is not None:
+            parent.data._window_start = self._last_synced[0]
 
         current_objects = list(self.objects)  # type: ignore[call-overload]
         ref = root.ref["id"]

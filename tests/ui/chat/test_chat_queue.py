@@ -9,7 +9,7 @@ from panel.pane import PNG, Markdown
 from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
-from panel_material_ui.chat import ChatInterface
+from panel_material_ui.chat import ChatInterface, ChatMessage
 from panel_material_ui.chat.interface import _HAS_QUEUE
 
 pytestmark = [
@@ -243,6 +243,36 @@ def test_chat_queue_enter_sends_when_idle(page):
     assert chat.queued == []
     gate.release()
     wait_until(lambda: chat.objects[-1].object == "Re: Second now", page)
+
+
+def test_chat_queue_and_stop_while_reading_history(page):
+    """Queueing and stopping a stream must not pull the reader back to the reply."""
+    gate = Gate()
+
+    async def stream(contents, user, instance):
+        yield "Streaming reply"
+        yield await gate.callback(contents, user, instance)
+
+    chat = ChatInterface(
+        objects=[ChatMessage(f"Line {i}") for i in range(16)], height=420,
+        callback=stream, when_busy="queue", placeholder_threshold=0,
+    )
+    serve_component(page, chat)
+    textarea = page.locator("textarea").first
+    textarea.fill("First")
+    textarea.press("Enter")
+    log = page.locator(".chat-feed-log")
+    expect(log.get_by_text("Streaming reply")).to_be_in_viewport()
+    log.evaluate("el => el.scrollTop -= 300")
+    expect(log.get_by_role("button", name="Scroll to latest")).to_be_visible()
+    top = log.evaluate("el => el.scrollTop")
+    textarea.fill("Next")
+    textarea.press("Enter")
+    expect(page.locator(".queued-message")).to_have_count(1)
+    page.get_by_role("button", name="Stop").click()
+    expect(page.get_by_role("button", name="Stop")).to_have_count(0)
+    assert abs(log.evaluate("el => el.scrollTop") - top) <= 1
+    gate.release()
 
 
 def test_chat_queue_stop_keeps_queue(page):

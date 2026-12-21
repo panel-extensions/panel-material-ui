@@ -42,9 +42,9 @@ def test_chat_interface_basic_creation():
 
 
 def test_chat_interface_auto_scroll_limit_default():
-    """auto_scroll_limit should default to 2000."""
+    """ChatInterface uses the same pre-update distance as ChatFeed."""
     chat = ChatInterface()
-    assert chat.auto_scroll_limit == 2000
+    assert chat.auto_scroll_limit == chat._chat_log.auto_scroll_limit == 200
 
 
 def test_chat_interface_auto_scroll_limit_override():
