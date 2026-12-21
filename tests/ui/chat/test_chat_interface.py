@@ -119,6 +119,9 @@ def test_chat_feed_follows_stream_after_scrolling_to_latest(page):
     page.mouse.wheel(0, -250)
     expect(latest).to_be_visible()
     assert log.evaluate("el => el.scrollHeight") == height
+    fade = "el => getComputedStyle(el.parentElement, '::before')"
+    assert "linear-gradient" in latest.evaluate(fade + ".maskImage")
+    assert latest.evaluate(fade + ".pointerEvents") == "none"
     top = log.evaluate("el => el.scrollTop")
     page.get_by_role("button", name="Append").click()
     expect(latest).to_have_text("1 new message")
@@ -127,14 +130,54 @@ def test_chat_feed_follows_stream_after_scrolling_to_latest(page):
     expect(latest).to_have_text("1 new message")
     page.get_by_role("button", name="Append").click()
     expect(latest).to_have_text("2 new messages")
+    expect(log.get_by_role("status").filter(has_text="2 new messages")).to_be_attached()
     assert abs(log.evaluate("el => el.scrollTop") - top) <= 1
 
     latest.click()
     wait_until(lambda: _bottom_gap(log) <= 1, page)
     expect(latest).to_be_hidden()
+    assert log.locator(".scroll-button").evaluate(fade + ".content") == "none"
     height = log.evaluate("el => el.scrollHeight")
     page.get_by_role("button", name="Stream").click()
     wait_until(lambda: log.evaluate("el => el.scrollHeight") > height + 300 and _bottom_gap(log) <= 1, page)
+
+
+@pytest.mark.parametrize("movement", [1, 100, "ArrowUp", "programmatic"])
+def test_chat_feed_scroll_during_stream(page, movement):
+    """Even a one-pixel gesture pauses a stream, but a layout adjustment does not."""
+    chat = ChatFeed(*(ChatMessage(f"Line {i}") for i in range(12)), height=260)
+    stream = pn.widgets.Button(label="Stream")
+    stream.on_click(lambda _: chat.stream("\n\n" + "More text\n\n" * 10, message=chat.objects[-1]))
+    serve_component(page, pn.Column(chat, stream))
+    log = page.get_by_role("log", name="Chat messages")
+    button = page.get_by_role("button", name="Stream")
+    wait_until(lambda: chat._chat_log.visible_range == (11, 12), page)
+    lines = log.get_by_text("More text", exact=True)
+    if movement == "programmatic":
+        log.evaluate("el => el.scrollTop -= 100")
+        wait_until(lambda: _bottom_gap(log) >= 99, page)
+        button.click()
+        expect(lines.last).to_be_in_viewport()
+        wait_until(lambda: _bottom_gap(log) <= 1, page)
+        return
+
+    button.click()
+    expect(lines.last).to_be_in_viewport()
+    wait_until(lambda: _bottom_gap(log) <= 1, page)
+    if movement == "ArrowUp":
+        log.focus()
+        log.evaluate("el => el.addEventListener('scrollend', () => el.dataset.done = 'yes', {once: true})")
+        log.press("ArrowUp")
+        expect(log).to_have_attribute("data-done", "yes")
+    else:
+        log.hover()
+        page.mouse.wheel(0, -movement)
+    wait_until(lambda: _bottom_gap(log) >= 1, page)
+    top = log.evaluate("el => el.scrollTop")
+    button.click()
+    expect(lines).to_have_count(20)
+    expect(log.get_by_role("button", name="Scroll to latest")).to_be_visible()
+    assert abs(log.evaluate("el => el.scrollTop") - top) <= 1
 
 
 @pytest.mark.parametrize("no_movement", [False, True])
@@ -186,23 +229,26 @@ def test_chat_feed_auto_scroll_limit(page, limit):
         assert abs(log.evaluate("el => el.scrollTop") - top) <= 1
 
 
-@pytest.mark.parametrize("scrolled_up", [False, True])
-def test_chat_feed_replace_history(page, scrolled_up):
+@pytest.mark.parametrize(("scrolled_up", "keep_first"), [(False, False), (True, False), (True, True)])
+def test_chat_feed_replace_history(page, scrolled_up, keep_first):
     """A different conversation opens at its own latest message, without a backlog."""
     chat = ChatFeed(*(ChatMessage(f"Line {i}") for i in range(12)), height=240, load_buffer=6)
     replace = pn.widgets.Button(label="Replace")
-    replace.on_click(lambda _: chat.param.update(objects=[ChatMessage(f"Other {i}") for i in range(25)]))
+    prefix = chat.objects[:1] if keep_first else []
+    replace.on_click(lambda _: chat.param.update(objects=prefix + [ChatMessage(f"Other {i}") for i in range(25)]))
     serve_component(page, pn.Column(chat, replace))
     log = page.locator(".chat-feed-log")
     latest = log.get_by_role("button", name="Scroll to latest")
     wait_until(lambda: chat._chat_log.visible_range == (11, 12), page)
     if scrolled_up:
-        log.evaluate("el => el.scrollTop = 0")
+        log.hover()
+        page.mouse.wheel(0, -300)
         expect(latest).to_be_visible()
     page.get_by_role("button", name="Replace").click()
     expect(log.get_by_text("Other 24")).to_be_in_viewport()
     expect(latest).to_be_hidden()
-    log.evaluate("el => el.scrollTop -= 260")
+    log.hover()
+    page.mouse.wheel(0, -260)
     expect(latest).to_have_accessible_name("Scroll to latest")
 
 
@@ -216,7 +262,8 @@ def test_chat_feed_follows_new_conversation_after_clear(page):
     serve_component(page, pn.Column(chat, pn.Row(clear, send)))
     log = page.locator(".chat-feed-log")
     expect(log.get_by_text("Line 11")).to_be_in_viewport()
-    log.evaluate("el => el.scrollTop = 0")
+    log.hover()
+    page.mouse.wheel(0, -300)
     latest = log.get_by_role("button", name="Scroll to latest")
     expect(latest).to_be_visible()
     page.get_by_role("button", name="Clear").click()
@@ -275,9 +322,16 @@ def test_chat_interface_keeps_latest_above_growing_input(page):
     log = page.locator(".chat-feed-log")
     wait_until(lambda: log.evaluate("el => el.scrollTop > 0") and _bottom_gap(log) <= 1, page)
     initial = log.evaluate("el => el.clientHeight")
-    page.locator("textarea").first.fill("draft\n" * 5)
+    area = page.locator("textarea").first
+    area.fill("draft\n" * 5)
     wait_until(lambda: log.evaluate("el => el.clientHeight") < initial and _bottom_gap(log) <= 1, page)
-    log.evaluate("el => el.scrollTop -= 100")
+    # Shrinking the composer clamps scrollTop without an upward gesture.
+    area.clear()
+    wait_until(lambda: log.evaluate("el => el.clientHeight") == initial, page)
+    area.fill("draft\n" * 5)
+    wait_until(lambda: log.evaluate("el => el.clientHeight") < initial and _bottom_gap(log) <= 1, page)
+    log.hover()
+    page.mouse.wheel(0, -100)
     latest = log.get_by_role("button", name="Scroll to latest")
     expect(latest).to_be_visible()
     assert abs(_bottom_gap(log) - 100) <= 1

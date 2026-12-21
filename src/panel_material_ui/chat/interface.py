@@ -33,7 +33,8 @@ class ChatInterface(ChatFeed, PnChatInterface):
 
     Like ChatFeed, the interface follows new replies when you are within
     `auto_scroll_limit` pixels of the bottom before an update (default 200).
-    Set the limit to 0 to disable automatic scrolling.
+    Scroll up to pause and return to the bottom to resume. Set the limit
+    to 0 to disable automatic scrolling.
 
     :References:
 

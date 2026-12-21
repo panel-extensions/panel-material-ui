@@ -474,15 +474,12 @@ class Feed(Column):
             self.param.trigger("objects")
 
     def _trigger_view_latest(self, event):
-        if event.type == "triggered" or not self.view_latest or not event.new:
+        if (
+            event.type == "triggered" or not self.view_latest or self._message_count is not None or
+            not event.new or event.new[-1] in event.old
+        ):
             return
-        if self._message_count is not None:
-            # Appends leave the decision to the browser. A new conversation
-            # has no reading position to preserve.
-            if not event.old or event.old[0] in event.new:
-                return
-        if event.new[-1] not in event.old:
-            self.scroll_to_latest()
+        self.scroll_to_latest()
 
     @property
     def _synced_range(self) -> tuple[int, int]:

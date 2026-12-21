@@ -53,6 +53,24 @@ def test_chat_feed_only_moves_window_for_unlimited_scroll():
     assert log.visible_range == (18, 20)
 
 
+def test_chat_feed_replace_history_with_help_text():
+    """Keeping the help message does not turn a conversation switch into an append."""
+    chat = ChatFeed(help_text="Welcome", load_buffer=2)
+    for i in range(10):
+        chat.send(str(i), respond=False)
+    log = chat._chat_log
+    log.get_root(Document())
+    with edit_readonly(log):
+        log.visible_range = (1, 3)
+    chat.send("More", respond=False)
+    assert log.visible_range == (1, 3)
+    chat.append(chat._placeholder)
+    chat._replace_placeholder(ChatMessage("Reply"))
+    assert log.visible_range == (1, 3)
+    chat.objects = [chat.objects[0], *(ChatMessage(str(i)) for i in range(15))]
+    assert log.visible_range == (14, 16)
+
+
 def test_chat_feed_groups_consecutive_messages():
     feed = ChatFeed()
     first = feed.send("One", user="Assistant", respond=False)
