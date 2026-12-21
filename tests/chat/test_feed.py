@@ -26,6 +26,18 @@ def test_chat_interface_respects_message_params_placement():
     assert chat.send("Hi", user="Philipp", respond=False).placement == "left"
 
 
+def test_chat_feed_counts_messages_outside_the_rendered_window():
+    """Tokens and the temporary placeholder are not separate arrivals."""
+    feed = ChatFeed(load_buffer=1)
+    for i in range(4):
+        message = feed.send(str(i), respond=False)
+    feed.stream("!", message=message)
+    feed.append(feed._placeholder)
+    assert feed._chat_log._message_count == 4
+    feed.clear()
+    assert feed._chat_log._message_count == 0
+
+
 def test_chat_feed_groups_consecutive_messages():
     feed = ChatFeed()
     first = feed.send("One", user="Assistant", respond=False)

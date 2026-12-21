@@ -38,6 +38,11 @@ class ChatFeed(_PnChatFeed):
     - Undo a number of sent `ChatMessage` objects.
     - Clear the chat log of all `ChatMessage` objects.
 
+    Scroll up to pause automatic scrolling. The down arrow shows how many
+    messages arrived while you were reading. Click it or scroll to the bottom
+    to follow replies again. Set `scroll_button_threshold` to 0 to hide the
+    button, or `auto_scroll_limit` to 0 to disable automatic scrolling.
+
     :References:
 
     - https://panel-material-ui.holoviz.org/reference/chat/ChatFeed.html
@@ -86,6 +91,15 @@ class ChatFeed(_PnChatFeed):
             theme_config=self.param.theme_config,
         )
         self._chat_log.sx = FEED_SX
+        # Allow the log to shrink in a bounded card, or grow with its messages
+        # when there is no height. apply_flex sets the host's flex explicitly.
+        self._chat_log.stylesheets = [
+            *self._chat_log.stylesheets,
+            ":host { flex: 1 1 auto !important; min-height: 0 !important; }",
+        ]
+        self._chat_log._message_count = self.param["objects"].rx.pipe(
+            lambda objects: len(objects) - (self._placeholder in objects)
+        )
         if self.help_text and self.objects and isinstance(self.objects[0], ChatMessage):
             help_message = self.objects[0]
             help_message._internal_state.help = True

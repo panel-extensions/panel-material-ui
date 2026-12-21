@@ -1,6 +1,8 @@
 import Box from "@mui/material/Box"
+import Fab from "@mui/material/Fab"
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown"
 import {
-  apply_flex, child_at_latest, scroll_to_child, scroll_to_latest,
+  apply_flex, child_at_latest, distance_from_latest, scroll_to_child, scroll_to_latest,
   update_scroll_button, use_latest_scroll_settlement
 } from "./utils"
 
@@ -13,6 +15,43 @@ const FEED_BASE_SX = {
   minWidth: 0,
 }
 
+function ChatScrollButton({visible, count, onClick}) {
+  const label = count ? `${count} new message${count === 1 ? "" : "s"}` : ""
+  return (
+    <Box sx={{position: "sticky", bottom: 0, height: 0, zIndex: 1, alignSelf: "stretch"}}>
+      <Fab
+        className="scroll-button"
+        aria-label={label ? `Scroll to latest, ${label}` : "Scroll to latest"}
+        tabIndex={visible ? 0 : -1}
+        aria-hidden={!visible}
+        color={count ? "primary" : "default"}
+        variant={count ? "extended" : "circular"}
+        size="small"
+        onClick={onClick}
+        sx={{
+          "&&": {
+            position: "absolute", left: "50%", top: "auto", bottom: 12,
+            width: count ? "auto" : 40, height: 40, minWidth: 40, maxWidth: "95%",
+            borderRadius: "20px", boxShadow: 3, textTransform: "none", gap: 0.5,
+            ...(!count && {
+              bgcolor: "background.paper", backgroundImage: "var(--mui-overlays-3, none)",
+              color: "primary.text", border: "1px solid", borderColor: "divider",
+            }),
+            transform: `translate(-50%, ${visible ? 0 : 6}px)`,
+            opacity: visible ? 1 : 0, visibility: visible ? "visible" : "hidden",
+            transition: "opacity 150ms, transform 150ms, visibility 150ms",
+            "@media (prefers-reduced-motion: reduce)": {transition: "none"},
+            "&:focus-visible": {outline: "2px solid", outlineColor: "primary.main", outlineOffset: 3},
+          },
+        }}
+      >
+        <KeyboardArrowDownIcon />
+        {label}
+      </Fab>
+    </Box>
+  )
+}
+
 export function render({model, view, el}) {
   view.manages_scroll_anchor = true
   const [sx] = model.useState("sx")
@@ -20,6 +59,12 @@ export function render({model, view, el}) {
   const [scroll_index] = model.useState("scroll_index")
   const [scroll_position, setScrollPosition] = model.useState("scroll_position")
   const [view_latest] = model.useState("view_latest")
+  const [messageCount] = model.useState("_message_count")
+  const isChat = messageCount != null
+  const [readCount, setReadCount] = React.useState(messageCount)
+  const following = React.useRef(view_latest || !messageCount)
+  const jumping = React.useRef(false)
+  const contentRef = React.useRef(null)
   const [visibleChildren, setVisibleChildren] = model.useState("visible_children")
   const objects = model.get_child("objects")
   const flexDirection = model.esm_constants.direction
@@ -77,6 +122,7 @@ export function render({model, view, el}) {
   }, [])
 
   const setBoxRef = React.useCallback((node) => {
+    contentRef.current = node
     if (!node) {
       boxRef.current = null
       return
@@ -106,6 +152,16 @@ export function render({model, view, el}) {
     pendingScrollLatestRef.current = true
     topAnchorRef.current = null
   }, [])
+
+  const jumpToLatest = () => {
+    const log = boxRef.current
+    // Keep keyboard navigation in the log when the button disappears.
+    if (!log.hasAttribute("tabindex")) { log.tabIndex = 0 }
+    log.focus({preventScroll: true})
+    jumping.current = true
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    log.scrollTo({top: log.scrollHeight, behavior: reduceMotion ? "instant" : "smooth"})
+  }
 
   const scrollToIndex = React.useCallback((index) => {
     const el = boxRef.current
@@ -141,9 +197,25 @@ export function render({model, view, el}) {
     if (!el) {
       return
     }
+    let previousTop = el.scrollTop
     const onScroll = () => {
       if (syncingScrollRef.current) {
         return
+      }
+      if (isChat) {
+        const atBottom = distance_from_latest(el) <= 1
+        if (!atBottom && el.scrollTop < previousTop) {
+          // A reader can scroll up while the last append is still settling.
+          jumping.current = false
+          initialLatestDoneRef.current = true
+          pendingScrollLatestRef.current = false
+          stopScrollLatestSettlement()
+        }
+        if (!pendingScrollLatestRef.current || atBottom) {
+          following.current = atBottom
+        }
+        if (atBottom) { setReadCount(view.model.data._message_count) }
+        previousTop = el.scrollTop
       }
       setScrollPosition(Math.round(el.scrollTop))
       updateScrollButton(el)
@@ -155,6 +227,45 @@ export function render({model, view, el}) {
     captureTopAnchor(el)
     return () => el.removeEventListener("scroll", onScroll)
   }, [])
+
+  React.useEffect(() => {
+    if (!isChat) { return }
+    const log = boxRef.current
+    // Let native smooth scrolling finish before requesting a newer window.
+    const finishJump = () => {
+      if (!jumping.current) { return }
+      jumping.current = false
+      following.current = true
+      startScrollLatestSettlement()
+      model.send_event("click", {})
+    }
+    log.addEventListener("scrollend", finishJump)
+    // Observe the viewport as well as the content: the input can grow
+    // without changing a single message, and tokens can do the reverse.
+    const observer = new ResizeObserver(() => {
+      if (following.current && !jumping.current && view.model.data.auto_scroll_limit > 0) {
+        scrollToLatest()
+      } else {
+        updateScrollButton(log)
+      }
+    })
+    observer.observe(log)
+    observer.observe(contentRef.current)
+    return () => {
+      observer.disconnect()
+      log.removeEventListener("scrollend", finishJump)
+    }
+  }, [])
+
+  React.useEffect(() => {
+    if (!isChat || messageCount === readCount) { return }
+    if (following.current && !jumping.current && view.model.data.auto_scroll_limit > 0) {
+      setReadCount(messageCount)
+      startScrollLatestSettlement()
+    } else {
+      setReadCount(previous => Math.min(previous, messageCount))
+    }
+  }, [messageCount, readCount])
 
   React.useEffect(() => {
     const el = boxRef.current
@@ -179,6 +290,9 @@ export function render({model, view, el}) {
       if (msg?.type === "scroll_to") {
         scrollToIndex(msg.index)
       } else if (msg?.type === "scroll_latest") {
+        if (isChat && msg.scroll_limit != null && (!following.current || jumping.current || !msg.scroll_limit)) {
+          return
+        }
         if (scrollToLatest(msg.scroll_limit ?? null)) {
           startScrollLatestSettlement()
         }
@@ -240,7 +354,8 @@ export function render({model, view, el}) {
       return
     }
     const observer = new IntersectionObserver((entries) => {
-      if (pendingScrollLatestRef.current) {
+      // Loading an intermediate window can interrupt the smooth jump.
+      if (pendingScrollLatestRef.current || jumping.current) {
         return
       }
       let changed = false
@@ -321,6 +436,7 @@ export function render({model, view, el}) {
     }
     updateScrollbarWidth(el)
     updateScrollButton(el)
+    if (jumping.current) { return }
     if (pendingScrollLatestRef.current) {
       startScrollLatestSettlement(scrollSettledCallbackRef.current)
       return
@@ -343,7 +459,7 @@ export function render({model, view, el}) {
     setScrollPosition(Math.round(el.scrollTop))
     syncingScrollRef.current = false
     updateScrollButton(el)
-  }, [objects])
+  }, [objects, scroll_button_threshold])
 
   const boxSx = React.useMemo(
     () => [
@@ -380,7 +496,14 @@ export function render({model, view, el}) {
           </div>
         )
       })}
-      {scroll_button_threshold > 0 && (
+      {scroll_button_threshold > 0 && isChat && (
+        <ChatScrollButton
+          visible={showScrollButton}
+          count={Math.max(messageCount - readCount, 0)}
+          onClick={jumpToLatest}
+        />
+      )}
+      {scroll_button_threshold > 0 && !isChat && (
         <div
           role="button"
           tabIndex={0}

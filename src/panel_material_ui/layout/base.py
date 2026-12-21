@@ -430,6 +430,9 @@ class Feed(Column):
         Read-only upper and lower bounds of the currently visible feed objects.
         This range is automatically updated based on scrolling.""")
 
+    # A chat log can receive messages beyond the window synced to the browser.
+    _message_count = param.Integer(default=None, allow_refs=True)
+
     _esm_base = "Feed.jsx"
     _rename: t.ClassVar[dict[str, str | None]] = {
         **Column._rename, "load_buffer": None, "visible_range": None,
@@ -469,7 +472,7 @@ class Feed(Column):
 
     def _trigger_view_latest(self, event):
         if (
-            event.type == "triggered" or not self.view_latest or
+            self._message_count is not None or event.type == "triggered" or not self.view_latest or
             not event.new or event.new[-1] in event.old
         ):
             return
@@ -591,7 +594,9 @@ class Feed(Column):
             If this is not set, it will always scroll to the latest while setting this to 0 disables scrolling.
         """
         rerender = bool(self._last_synced and self._last_synced[-1] < len(self.objects))
-        if rerender:
+        # A limited request must not replace the reader's window before the
+        # browser has decided whether to follow. It reports at_latest if it does.
+        if rerender and (scroll_limit is None or self._message_count is None):
             self._move_to_latest()
         self._send_msg({"type": "scroll_latest", "rerender": rerender, "scroll_limit": scroll_limit})
 

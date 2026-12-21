@@ -1,9 +1,10 @@
+import panel as pn
 import pytest
 
 pytest.importorskip("playwright")
 
 from panel.tests.util import serve_component, wait_until
-from panel_material_ui.chat import ChatInterface
+from panel_material_ui.chat import ChatFeed, ChatInterface, ChatMessage
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.ui
@@ -94,6 +95,87 @@ def test_chat_interface_auto_scroll_on_new_message(page):
     last_msg = page.get_by_text("Echo: New message")
     expect(last_msg).to_be_attached(timeout=5000)
     expect(last_msg).to_be_visible(timeout=5000)
+
+
+def _bottom_gap(log):
+    return log.evaluate("el => el.scrollHeight - el.clientHeight - el.scrollTop")
+
+
+def test_chat_feed_follows_stream_after_scrolling_to_latest(page):
+    """Reading history pauses follow, including during settlement and later token updates."""
+    chat = ChatFeed(*(ChatMessage(f"Line {i}") for i in range(18)), height=320, width=500)
+    append = pn.widgets.Button(label="Append")
+    stream = pn.widgets.Button(label="Stream")
+    append.on_click(lambda _: chat.send(f"Reply {len(chat)}", respond=False))
+    stream.on_click(lambda _: chat.stream("\n\n" + "More text\n\n" * 20, message=chat.objects[-1]))
+    serve_component(page, pn.Column(chat, pn.Row(append, stream)))
+    log = page.locator(".chat-feed-log")
+    latest = log.get_by_role("button", name="Scroll to latest")
+    expect(log.get_by_text("Line 17")).to_be_in_viewport()
+    wait_until(lambda: log.evaluate("el => el.scrollTop > 300") and _bottom_gap(log) <= 1, page)
+    height = log.evaluate("el => el.scrollHeight")
+    log.hover()
+    page.mouse.wheel(0, -250)
+    expect(latest).to_be_visible()
+    assert log.evaluate("el => el.scrollHeight") == height
+    top = log.evaluate("el => el.scrollTop")
+    page.get_by_role("button", name="Append").click()
+    expect(latest).to_have_text("1 new message")
+    page.get_by_role("button", name="Stream").click()
+    expect(log.get_by_text("More text", exact=True).last).to_be_attached()
+    expect(latest).to_have_text("1 new message")
+    page.get_by_role("button", name="Append").click()
+    expect(latest).to_have_text("2 new messages")
+    assert log.evaluate("el => el.scrollTop") == top
+
+    latest.click()
+    wait_until(lambda: _bottom_gap(log) <= 1, page)
+    expect(latest).to_be_hidden()
+    height = log.evaluate("el => el.scrollHeight")
+    page.get_by_role("button", name="Stream").click()
+    wait_until(lambda: log.evaluate("el => el.scrollHeight") > height + 300 and _bottom_gap(log) <= 1, page)
+
+
+def test_chat_feed_counts_arrivals_beyond_the_loaded_window(page):
+    """A limited scroll request must not replace the reader's history with the tail."""
+    chat = ChatFeed(
+        *(ChatMessage(f"Line {i}") for i in range(40)),
+        height=240, width=500, view_latest=False, load_buffer=6,
+    )
+    append = pn.widgets.Button(label="Append")
+    append.on_click(lambda _: chat.stream("Newest"))
+    serve_component(page, pn.Column(chat, append))
+    log = page.locator(".chat-feed-log")
+    first = log.get_by_text("Line 0", exact=True)
+    expect(first).to_be_in_viewport()
+    page.get_by_role("button", name="Append").click()
+    latest = log.get_by_role("button", name="Scroll to latest")
+    expect(latest).to_have_text("1 new message")
+    expect(first).to_be_in_viewport()
+    expect(log.get_by_text("Newest")).not_to_be_attached()
+    latest.click()
+    expect(log.get_by_text("Newest")).to_be_in_viewport()
+    expect(latest).to_be_hidden()
+
+
+def test_chat_interface_keeps_latest_above_growing_input(page):
+    """A smaller viewport should not strand a reader who was at the bottom."""
+    chat = ChatInterface(objects=[ChatMessage(f"Line {i}") for i in range(15)], height=440)
+    serve_component(page, chat)
+    log = page.locator(".chat-feed-log")
+    wait_until(lambda: log.evaluate("el => el.scrollTop > 0") and _bottom_gap(log) <= 1, page)
+    initial = log.evaluate("el => el.clientHeight")
+    page.locator("textarea").first.fill("draft\n" * 5)
+    wait_until(lambda: log.evaluate("el => el.clientHeight") < initial and _bottom_gap(log) <= 1, page)
+    log.evaluate("el => el.scrollTop -= 100")
+    latest = log.get_by_role("button", name="Scroll to latest")
+    expect(latest).to_be_visible()
+    assert _bottom_gap(log) == 100
+    page.emulate_media(reduced_motion="reduce")
+    latest.focus()
+    latest.press("Enter")
+    expect(log).to_be_focused()
+    wait_until(lambda: _bottom_gap(log) <= 1, page)
 
 
 def test_chat_interface_recalls_sent_messages(page):
