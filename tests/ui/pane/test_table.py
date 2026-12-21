@@ -635,3 +635,35 @@ def test_an_oversized_lock_badge_stays_inside_its_cell(page):
     badge = page.locator(".pmui-table-row .pmui-lock").bounding_box()
     assert badge["x"] + badge["width"] <= cell["x"] + cell["width"] + 1
     assert not _clipped(page.locator(".pmui-table-body"))
+
+
+
+LONG_NOTE = " ".join(["The supplier missed two deliveries this quarter and the backlog is growing."] * 6)
+LONG_URL = "https://example.com/" + "/".join(["reports-2026-q4-supplier-risk"] * 5)
+PARENTS = {
+    "column": lambda table: pn.ui.Column(table),
+    "fixed-column-in-row": lambda table: pn.ui.Row(pn.ui.Column(table, sizing_mode="fixed")),
+    "page": lambda table: pn.ui.Page(main=[table]),
+    "card": lambda table: pn.ui.Card(table, title="Notes"),
+    "tabs": lambda table: pn.ui.Tabs(("Notes", table)),
+    "dialog": lambda table: pn.ui.Dialog(table, open=True),
+}
+
+
+@pytest.mark.parametrize("sizing_mode", ["stretch_width", "fixed"])
+@pytest.mark.parametrize("parent", list(PARENTS))
+def test_long_text_wraps_without_a_width_limit(page, parent, sizing_mode):
+    page.set_viewport_size({"width": 1000, "height": 800})
+    rows = [{"id": "a", "note": LONG_NOTE, "source": {"text": LONG_URL, "action": "open"}, "amount": 12}]
+    table = pn.ui.Table(rows, columns=WRAP_COLUMNS, sizing_mode=sizing_mode)
+    serve_component(page, PARENTS[parent](table))
+    expect(page.locator(".pmui-table-row")).to_have_count(1)
+
+    box = page.locator(".pmui-table").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 1000
+    assert page.evaluate("document.documentElement.scrollWidth") <= 1000
+    assert not _clipped(page.locator(".pmui-table-body"))
+    for cell in (".pmui-cell-note .pmui-main", ".pmui-cell-source .pmui-main"):
+        text = page.locator(f".pmui-table-row {cell}")
+        assert not _clipped(text), cell
+        assert _lines(text) > 1, cell
