@@ -16,7 +16,7 @@ pytestmark = pytest.mark.ui
 FEED_HEIGHT = 400
 
 
-def _growable(index, grow_by, delay=0, lead=0, on_click=True):
+def _growable(index, grow_by, delay=0, lead=0):
     spacer = Spacer(height=80, styles={"background": "lightsteelblue"})
 
     async def grow(_):
@@ -24,7 +24,7 @@ def _growable(index, grow_by, delay=0, lead=0, on_click=True):
             await asyncio.sleep(delay)
         spacer.height += grow_by
 
-    button = Button(label=f"Grow {index}", on_click=grow if on_click else None)
+    button = Button(label=f"Grow {index}", on_click=grow)
     objects = (Spacer(height=lead), button, spacer) if lead else (button, spacer)
     return Column(*objects, css_classes=[f"child-{index}"]), spacer
 
@@ -213,14 +213,14 @@ def _serve_chat_at_latest(page, heights):
     """A ChatFeed following its latest message, whose button sets its spacer to each of *heights*."""
     messages, spacers = [], []
     for i in range(8):
-        child, spacer = _growable(i, grow_by=0, on_click=i != 7)
+        child, spacer = _growable(i, grow_by=0)
         messages.append(ChatMessage(child, user="Bot"))
         spacers.append(spacer)
 
-    pending = list(heights)
-
-    def resize(_):
-        spacers[7].height = pending.pop(0)
+    async def resize(_):
+        for height in heights:
+            spacers[7].height = height
+            await asyncio.sleep(0.15)
 
     messages[7].object[0].on_click(resize)
     serve_component(page, ChatFeed(*messages, height=FEED_HEIGHT, css_classes=["test-chat-latest"]))
@@ -268,9 +268,14 @@ def test_chat_feed_aligns_the_top_of_its_latest_message_grown_past_the_view(page
 def test_chat_feed_keeps_its_latest_message_in_view_when_its_content_is_swapped(page):
     # The old content goes before the new one renders, as when a message switches tabs.
     spacers, scroller = _serve_chat_at_latest(page, [20, FEED_HEIGHT - 100])
-    page.get_by_role("button", name="Grow 7").click()
-    # The shrunk content has to render before the new one is applied.
-    wait_until(lambda: page.locator(".child-7").first.bounding_box()["height"] < 120, page)
+    page.locator(".child-7").first.evaluate(
+        """(el) => {
+          window.__h7 = []
+          new ResizeObserver((entries) => {
+            for (const e of entries) window.__h7.push(e.contentRect.height)
+          }).observe(el)
+        }"""
+    )
     page.get_by_role("button", name="Grow 7").click()
     wait_until(lambda: spacers[7].height == FEED_HEIGHT - 100, page)
     _frames(page)
@@ -282,6 +287,8 @@ def test_chat_feed_keeps_its_latest_message_in_view_when_its_content_is_swapped(
         assert bounds["bottom"] <= bounds["view"] + 1
 
     wait_until(fully_visible, page)
+    # The shrunk content must have rendered, or the swap was merged into one resize.
+    assert min(page.evaluate("window.__h7")) < 120
 
 
 def test_chat_feed_streaming_into_an_interacted_message_keeps_following(page):
