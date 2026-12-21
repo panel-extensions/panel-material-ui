@@ -5,7 +5,10 @@ import pytest
 pytest.importorskip("playwright")
 
 from panel.tests.util import serve_component, wait_until
-from panel.ui import Button, ChatFeed, ChatMessage, Column, Feed, Spacer
+from panel.layout.spacer import Spacer
+from panel_material_ui.chat import ChatFeed, ChatMessage
+from panel_material_ui.layout import Column, Feed
+from panel_material_ui.widgets import Button
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.ui
@@ -385,3 +388,36 @@ def test_feed_new_child_below_releases_the_child_in_view(page):
     page.get_by_role("button", name="Grow outside").click()
     _rendered_growth(page, 3, before, 150)
     assert _scroll_top(scroller) == scroll_top
+
+
+def test_chat_feed_keep_in_view_does_not_resume_paused_following(page):
+    messages, spacers = [], []
+    for i in range(8):
+        child, spacer = _growable(i, grow_by=150)
+        messages.append(ChatMessage(child, user="Bot"))
+        spacers.append(spacer)
+    feed = ChatFeed(*messages, height=FEED_HEIGHT, css_classes=["test-chat-paused"])
+    send = Button(label="Send", on_click=lambda _: feed.send("late reply", user="Bot", respond=False))
+    serve_component(page, Column(send, feed))
+    scroller = page.locator(".test-chat-paused .chat-feed-log").first
+    expect(page.locator(".child-7").first).to_be_visible()
+
+    def gap():
+        return scroller.evaluate("(el) => el.scrollHeight - el.scrollTop - el.clientHeight")
+
+    wait_until(lambda: gap() <= 1, page)
+    scroller.hover()
+    page.mouse.wheel(0, -120)
+    wait_until(lambda: gap() > 60, page)
+
+    page.get_by_role("button", name="Grow 7").click()
+    wait_until(lambda: spacers[7].height == 230, page)
+    _frames(page)
+    wait_until(lambda: gap() <= 1, page)
+
+    page.get_by_role("button", name="Send").click()
+    expect(page.get_by_text("late reply")).to_be_attached()
+    _frames(page)
+    page.wait_for_timeout(300)
+    assert gap() > 20
+    expect(scroller.locator(".scroll-button")).to_have_text("1 new message")
