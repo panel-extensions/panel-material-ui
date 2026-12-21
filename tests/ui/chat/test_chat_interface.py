@@ -5,6 +5,8 @@ pytest.importorskip("playwright")
 
 from panel.tests.util import serve_component, wait_until
 from panel_material_ui.chat import ChatFeed, ChatInterface, ChatMessage, ChatStep
+from panel_material_ui.layout import Column
+from panel_material_ui.widgets import Button
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.ui
@@ -373,13 +375,15 @@ def test_chat_interface_follows_step_and_attachment(page):
     """Both a taller answer and a taller composer should leave the last line visible."""
     step = ChatStep("Result\n\n" * 18, title="Details", collapsed=True)
     chat = ChatInterface(objects=[ChatMessage(f"Line {i}") for i in range(12)] + [ChatMessage(step)], height=500)
-    serve_component(page, chat)
+    # The answer grows from the server. A reader expanding it would keep it in view instead.
+    expand = Button(label="Expand", on_click=lambda _: setattr(step, "collapsed", False))
+    serve_component(page, Column(chat, expand))
     log = page.locator(".chat-feed-log")
     toggle = log.get_by_role("button", name="Show more").last
     wait_until(lambda: chat._chat_log.visible_range == (12, 13), page)
     expect(toggle).to_be_in_viewport()
     height = log.evaluate("el => el.scrollHeight")
-    toggle.click()
+    page.get_by_role("button", name="Expand").click()
     wait_until(lambda: log.evaluate("el => el.scrollHeight") > height + 400 and _bottom_gap(log) <= 1, page)
     viewport = log.evaluate("el => el.clientHeight")
     page.locator('input[type="file"]').set_input_files(dict(name="notes.txt", mimeType="text/plain", buffer=b"Notes"))
