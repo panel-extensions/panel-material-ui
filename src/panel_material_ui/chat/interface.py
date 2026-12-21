@@ -31,6 +31,11 @@ class ChatInterface(ChatFeed, PnChatInterface):
     """
     A chat interface that uses Material UI components.
 
+    Like ChatFeed, the interface follows new replies when you are within
+    `auto_scroll_limit` pixels of the bottom before an update (default 200).
+    Scroll up to pause and return to the bottom to resume. Set the limit
+    to 0 to disable automatic scrolling.
+
     :References:
 
     - https://panel-material-ui.holoviz.org/reference/chat/ChatInterface.html
@@ -71,24 +76,6 @@ class ChatInterface(ChatFeed, PnChatInterface):
             self.param.watch(self._sync_queued, "queued")
             self.param.watch(self._update_widget_disabled, ["disabled", "when_busy"])
             self._update_widget_disabled()
-        # Make the chat log fill available space in the Card's flex layout
-        # and scroll when content overflows. Without this, the Feed grows
-        # unbounded and pushes the input off-screen.
-        # Note: sizing_mode alone doesn't work because _chat_log.height_policy
-        # is bound to a reactive expression from _stretches_height(self) that
-        # reads the ChatInterface's sizing_mode, not the Feed's. We must use
-        # CSS !important to override the flex value that apply_flex computes.
-        # An auto basis lets the log grow with its messages when the interface
-        # has no height, while min-height 0 lets it shrink and scroll when it does.
-        self._chat_log.stylesheets = [
-            *self._chat_log.stylesheets,
-            ":host { flex: 1 1 auto !important; min-height: 0 !important; }"
-        ]
-        # Panel's default auto_scroll_limit (200px) is too small — when
-        # streaming replaces message content with taller text, the distance
-        # from the bottom can exceed 200px and scroll_to_latest bails out.
-        if 'auto_scroll_limit' not in params:
-            self.auto_scroll_limit = 2000
 
     @param.depends("_callback_state", watch=True)
     async def _update_input_disabled(self):
