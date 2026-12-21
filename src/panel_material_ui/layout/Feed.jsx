@@ -17,19 +17,37 @@ const FEED_BASE_SX = {
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "])
 
 // How far to scroll so a child the user is looking at is fully visible, or
-// starts at the top of the view when it is taller than the view.
-function keep_in_view_delta(el, node) {
-  const rect = node.getBoundingClientRect()
-  const top = rect.top - el.getBoundingClientRect().top - el.clientTop
-  const bottom = top + rect.height
+// starts at the top of the view when it is taller than the view. `path` holds the
+// elements between the child and what the user interacted with in it.
+function keep_in_view_delta(el, node, path) {
+  const viewTop = el.getBoundingClientRect().top + el.clientTop
   const view = el.clientHeight
+  const span = (element) => {
+    const rect = element.getBoundingClientRect()
+    return [rect.top - viewTop, rect.bottom - viewTop]
+  }
+  const reveal = ([top, bottom]) => {
+    if (bottom - top <= view) {
+      return bottom > view ? bottom - view : Math.min(top, 0)
+    }
+    return top > 0 || bottom < view ? top : 0
+  }
+  const [top, bottom] = span(node)
   if (bottom <= 0 || top >= view) {
     return 0
   }
-  if (rect.height <= view) {
-    return bottom > view ? bottom - view : Math.min(top, 0)
+  const delta = reveal([top, bottom])
+  if (bottom - top <= view) {
+    return delta
   }
-  return top > 0 || bottom < view ? top : 0
+  // Aligning the child's top must not cut off the largest part of it around the
+  // interaction that fits the view, e.g. a card inside a padded message.
+  const part = path.filter((element) => element.isConnected).map(span)
+    .filter(([partTop, partBottom]) => partBottom > partTop && partBottom - partTop <= view).pop()
+  if (part && (part[0] - delta < 0 || part[1] - delta > view)) {
+    return reveal(part)
+  }
+  return delta
 }
 
 export function render({model, view, el}) {
@@ -181,10 +199,14 @@ export function render({model, view, el}) {
       captureTopAnchor(el)
     }
     const childOf = (event) => {
+      const path = []
       for (const node of event.composedPath()) {
         const id = node.getAttribute?.("data-feed-child-id")
         if (id != null && wrappersRef.current.get(id) === node) {
-          return id
+          return {id, path, leftLatest: false}
+        }
+        if (node instanceof Element) {
+          path.push(node)
         }
       }
       return null
@@ -193,22 +215,17 @@ export function render({model, view, el}) {
       keepInViewRef.current = null
     }
     const onPointerDown = (event) => {
-      const id = childOf(event)
-      keepInViewRef.current = id === null ? null : {id, leftLatest: false}
+      keepInViewRef.current = childOf(event)
     }
     const onKeyDown = (event) => {
-      const id = childOf(event)
+      const child = childOf(event)
       const target = event.composedPath()[0]
       const editable = target?.isContentEditable || target?.matches?.("input, textarea, select")
       const scrolls = (
         SCROLL_KEYS.has(event.key) && !event.defaultPrevented && !editable &&
-        (event.key !== " " || id === null)
+        (event.key !== " " || child === null)
       )
-      if (scrolls || id === null) {
-        release()
-      } else {
-        keepInViewRef.current = {id, leftLatest: false}
-      }
+      keepInViewRef.current = scrolls ? null : child
     }
     el.addEventListener("scroll", onScroll)
     el.addEventListener("pointerdown", onPointerDown, true)
@@ -374,7 +391,7 @@ export function render({model, view, el}) {
       const target = keepInViewRef.current
       const node = target ? wrappersRef.current.get(target.id) : null
       if (resized && node && keepInViewEnabledRef.current && !pendingScrollLatestRef.current) {
-        const delta = keep_in_view_delta(root, node)
+        const delta = keep_in_view_delta(root, node, target.path)
         if (Math.abs(delta) >= 1) {
           root.scrollTo({top: root.scrollTop + delta, behavior: "instant"})
           setScrollPosition(Math.round(root.scrollTop))

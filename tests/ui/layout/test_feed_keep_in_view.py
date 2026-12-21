@@ -95,6 +95,30 @@ def test_feed_aligns_the_top_of_a_child_taller_than_the_view(page):
     wait_until(top_aligned, page)
 
 
+def test_feed_reveals_the_part_of_a_taller_child_that_fits(page):
+    # The part around the button fits the view, but its padded child does not, so
+    # aligning the child's top would cut off the bottom of the part.
+    part, spacer = _growable(3, grow_by=FEED_HEIGHT - 140)
+    padded = Column(Spacer(height=40), part, Spacer(height=100))
+    children = [_growable(i, grow_by=0)[0] for i in range(3)] + [padded]
+    children += [_growable(i, grow_by=0)[0] for i in range(4, 8)]
+    serve_component(page, Feed(*children, height=FEED_HEIGHT, css_classes=["test-keep-in-view"]))
+    scroller = page.locator(".test-keep-in-view").first
+    expect(page.locator(".child-0").first).to_be_visible()
+    _scroll_bottom_to(page, scroller, 3, gap=110)
+
+    page.get_by_role("button", name="Grow 3").click()
+    wait_until(lambda: spacer.height == FEED_HEIGHT - 60, page)
+
+    def part_fully_visible():
+        bounds = _bounds(page, scroller, 3)
+        assert bounds["bottom"] - bounds["top"] > FEED_HEIGHT - 60
+        assert bounds["top"] >= -1
+        assert bounds["bottom"] <= bounds["view"] + 1
+
+    wait_until(part_fully_visible, page)
+
+
 def test_feed_child_growing_above_the_view_does_not_move_visible_children(page):
     spacers = []
 
