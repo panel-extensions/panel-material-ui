@@ -410,6 +410,13 @@ class Feed(Column):
         When scrolled halfway into the buffer, the feed will automatically
         load additional objects while unloading objects on the opposite side.""")
 
+    keep_in_view = param.Boolean(default=True, doc="""
+        Whether to keep the child the user last clicked or typed in visible
+        when its height changes, e.g. when it switches to a taller tab. The
+        feed scrolls just enough to show the whole child, or aligns its top
+        when it is taller than the feed. Scrolling the feed or following the
+        latest output stops it until the next interaction.""")
+
     scroll: t.Literal["both-auto", "y-auto", "x-auto", "both", "x", "y"] | bool = param.Selector(
         default="y",
         objects=[False, True, "both-auto", "y-auto", "x-auto", "both", "x", "y"],
