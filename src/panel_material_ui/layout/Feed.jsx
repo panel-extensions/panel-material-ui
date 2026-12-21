@@ -1,6 +1,6 @@
 import Box from "@mui/material/Box"
 import {
-  apply_flex, child_at_latest, scroll_to_child, scroll_to_latest,
+  apply_flex, child_at_latest, distance_from_latest, scroll_to_child, scroll_to_latest,
   update_scroll_button, use_latest_scroll_settlement
 } from "./utils"
 
@@ -13,6 +13,25 @@ const FEED_BASE_SX = {
   minWidth: 0,
 }
 
+// Keys whose default action scrolls the feed rather than acting on a child.
+const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "])
+
+// How far to scroll so a child the user is looking at is fully visible, or
+// starts at the top of the view when it is taller than the view.
+function keep_in_view_delta(el, node) {
+  const rect = node.getBoundingClientRect()
+  const top = rect.top - el.getBoundingClientRect().top - el.clientTop
+  const bottom = top + rect.height
+  const view = el.clientHeight
+  if (bottom <= 0 || top >= view) {
+    return 0
+  }
+  if (rect.height <= view) {
+    return bottom > view ? bottom - view : Math.min(top, 0)
+  }
+  return top > 0 || bottom < view ? top : 0
+}
+
 export function render({model, view, el}) {
   view.manages_scroll_anchor = true
   const [sx] = model.useState("sx")
@@ -20,6 +39,7 @@ export function render({model, view, el}) {
   const [scroll_index] = model.useState("scroll_index")
   const [scroll_position, setScrollPosition] = model.useState("scroll_position")
   const [view_latest] = model.useState("view_latest")
+  const [keep_in_view] = model.useState("keep_in_view")
   const [visibleChildren, setVisibleChildren] = model.useState("visible_children")
   const objects = model.get_child("objects")
   const flexDirection = model.esm_constants.direction
@@ -35,6 +55,14 @@ export function render({model, view, el}) {
   const layoutUpdatedRef = React.useRef(false)
   const observerRef = React.useRef(null)
   const observedNodesRef = React.useRef(new Map())
+  const resizeObserverRef = React.useRef(null)
+  const childSizesRef = React.useRef(new Map())
+  // The child the user last interacted with, kept in view while it resizes until
+  // the user scrolls or the feed follows the latest output.
+  const keepInViewRef = React.useRef(null)
+  const keepInViewEnabledRef = React.useRef(keep_in_view)
+  keepInViewEnabledRef.current = keep_in_view
+  const distanceFromLatestRef = React.useRef(0)
 
   el.style.width = "100%"
 
@@ -103,6 +131,7 @@ export function render({model, view, el}) {
   })
 
   const armScrollLatestAfterRender = React.useCallback(() => {
+    keepInViewRef.current = null
     pendingScrollLatestRef.current = true
     topAnchorRef.current = null
   }, [])
@@ -116,6 +145,7 @@ export function render({model, view, el}) {
     if (!child) {
       return
     }
+    keepInViewRef.current = null
     scroll_to_child(el, child, setScrollPosition)
   }, [])
 
@@ -142,6 +172,7 @@ export function render({model, view, el}) {
       return
     }
     const onScroll = () => {
+      distanceFromLatestRef.current = distance_from_latest(el)
       if (syncingScrollRef.current) {
         return
       }
@@ -149,11 +180,52 @@ export function render({model, view, el}) {
       updateScrollButton(el)
       captureTopAnchor(el)
     }
+    const childOf = (event) => {
+      for (const node of event.composedPath()) {
+        const id = node.getAttribute?.("data-feed-child-id")
+        if (id != null && wrappersRef.current.get(id) === node) {
+          return id
+        }
+      }
+      return null
+    }
+    const release = () => {
+      keepInViewRef.current = null
+    }
+    const onPointerDown = (event) => {
+      const id = childOf(event)
+      keepInViewRef.current = id === null ? null : {id, leftLatest: false}
+    }
+    const onKeyDown = (event) => {
+      const id = childOf(event)
+      const target = event.composedPath()[0]
+      const editable = target?.isContentEditable || target?.matches?.("input, textarea, select")
+      const scrolls = (
+        SCROLL_KEYS.has(event.key) && !event.defaultPrevented && !editable &&
+        (event.key !== " " || id === null)
+      )
+      if (scrolls || id === null) {
+        release()
+      } else {
+        keepInViewRef.current = {id, leftLatest: false}
+      }
+    }
     el.addEventListener("scroll", onScroll)
+    el.addEventListener("pointerdown", onPointerDown, true)
+    el.addEventListener("keydown", onKeyDown)
+    el.addEventListener("wheel", release, {passive: true})
+    el.addEventListener("touchmove", release, {passive: true})
+    distanceFromLatestRef.current = distance_from_latest(el)
     updateScrollButton(el)
     updateScrollbarWidth(el)
     captureTopAnchor(el)
-    return () => el.removeEventListener("scroll", onScroll)
+    return () => {
+      el.removeEventListener("scroll", onScroll)
+      el.removeEventListener("pointerdown", onPointerDown, true)
+      el.removeEventListener("keydown", onKeyDown)
+      el.removeEventListener("wheel", release)
+      el.removeEventListener("touchmove", release)
+    }
   }, [])
 
   React.useEffect(() => {
@@ -179,7 +251,12 @@ export function render({model, view, el}) {
       if (msg?.type === "scroll_to") {
         scrollToIndex(msg.index)
       } else if (msg?.type === "scroll_latest") {
-        if (scrollToLatest(msg.scroll_limit ?? null)) {
+        // Following the latest output wins over keeping a child in view, including when
+        // keeping it in view has just moved the feed away from the latest output.
+        const leftLatest = keepInViewRef.current?.leftLatest
+        const limit = msg.scroll_limit ?? null
+        if (scrollToLatest(leftLatest && limit !== 0 ? null : limit)) {
+          keepInViewRef.current = null
           startScrollLatestSettlement()
         }
       }
@@ -272,6 +349,46 @@ export function render({model, view, el}) {
     }, {root, threshold: 0.01})
     observerRef.current = observer
 
+    const resizeObserver = new ResizeObserver((entries) => {
+      const wasAtLatest = distanceFromLatestRef.current <= 1
+      const order = model.objects.map((m) => m.id)
+      let resized = false
+      for (const entry of entries) {
+        const node = entry.target
+        const {width, height} = entry.contentRect
+        const previous = childSizesRef.current.get(node)
+        childSizesRef.current.set(node, {width, height})
+        const target = keepInViewRef.current
+        if (!previous || Math.abs(previous.height - height) < 1 || !target) {
+          continue
+        }
+        const id = node.getAttribute("data-feed-child-id")
+        if (id === target.id) {
+          resized = true
+        } else if (Math.abs(previous.width - width) < 1 && order.indexOf(id) > order.indexOf(target.id)) {
+          // Content below the child changed (e.g. a new answer streams in), so the
+          // user's attention moves on with it.
+          keepInViewRef.current = null
+        }
+      }
+      const target = keepInViewRef.current
+      const node = target ? wrappersRef.current.get(target.id) : null
+      if (resized && node && keepInViewEnabledRef.current && !pendingScrollLatestRef.current) {
+        const delta = keep_in_view_delta(root, node)
+        if (Math.abs(delta) >= 1) {
+          root.scrollTo({top: root.scrollTop + delta, behavior: "instant"})
+          setScrollPosition(Math.round(root.scrollTop))
+          updateScrollButton(root)
+          captureTopAnchor(root)
+          if (wasAtLatest && distance_from_latest(root) > 1) {
+            target.leftLatest = true
+          }
+        }
+      }
+      distanceFromLatestRef.current = distance_from_latest(root)
+    })
+    resizeObserverRef.current = resizeObserver
+
     return () => {
       stopScrollLatestSettlement()
       for (const node of observedNodesRef.current.values()) {
@@ -280,6 +397,9 @@ export function render({model, view, el}) {
       observedNodesRef.current.clear()
       observer.disconnect()
       observerRef.current = null
+      resizeObserver.disconnect()
+      resizeObserverRef.current = null
+      childSizesRef.current.clear()
     }
   }, [])
 
@@ -298,6 +418,8 @@ export function render({model, view, el}) {
       const currentNode = currentNodes.get(id)
       if (!currentNode || currentNode !== node) {
         observer.unobserve(node)
+        resizeObserverRef.current?.unobserve(node)
+        childSizesRef.current.delete(node)
         observedNodesRef.current.delete(id)
         if (nextVisible.delete(id)) {
           changedVisible = true
@@ -309,6 +431,7 @@ export function render({model, view, el}) {
     for (const [id, node] of currentNodes) {
       if (observedNodesRef.current.get(id) !== node) {
         observer.observe(node)
+        resizeObserverRef.current?.observe(node)
         observedNodesRef.current.set(id, node)
       }
     }
