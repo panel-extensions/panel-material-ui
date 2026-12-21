@@ -10,6 +10,7 @@ import unittest
 from contextlib import contextmanager
 from functools import cache
 
+import param
 import pytest
 
 from bokeh.document import Document
@@ -135,6 +136,20 @@ def cleanup_panel_servers():
         yield
     finally:
         state.reset()
+
+
+@pytest.fixture(autouse=True)
+def restore_global_design():
+    """
+    Importing panel.ui, e.g. through the first ``pn.ui`` lookup, switches the
+    global design to its own MaterialUIDesign, which would change how every
+    later test in the same worker renders.
+    """
+    design = param.Parameterized.__getattribute__(config, 'design')
+    try:
+        yield
+    finally:
+        param.Parameterized.__setattr__(config, 'design', design)
 
 
 def _current_event_loop():
