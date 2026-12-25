@@ -154,3 +154,16 @@ def test_button_compact_below(widget_type, document, comm):
 def test_button_badge_rejects_other_types():
     with pytest.raises(ValueError):
         Button(badge=[1])
+
+
+@pytest.mark.skipif('_file_bytes' not in pn.widgets.FileDownload.param, reason='requires Panel with binary file downloads')
+def test_file_download_sends_binary_data_in_pyodide(tmp_path, monkeypatch):
+    path = tmp_path / 'a.bin'
+    path.write_bytes(b'\x00\xff\x80')
+    widget = FileDownload(file=path)
+    monkeypatch.setattr(type(pn.state), '_is_pyodide', property(lambda _: True))
+
+    widget._clicks += 1
+
+    assert widget.data is None
+    assert widget._file_bytes == (b'\x00\xff\x80', 'application/octet-stream')
