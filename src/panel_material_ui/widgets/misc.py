@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import typing as t
+
 import param
 from panel.widgets.misc import FileDownload as _FileDownload
 
@@ -30,6 +32,13 @@ class FileDownload(_ButtonBase, _FileDownload):
 
     _syncing = param.Boolean(default=False, doc="""
         If `auto` is False track syncing data state.""")
+
+    # Declared here too so that the frontend can read it with older Panel versions.
+    _file_bytes = param.Tuple(default=None, length=2)
+
+    # Tells Panel that the frontend reads _file_bytes, so that in Pyodide it can
+    # send a file as binary instead of a base64 data URI.
+    _supports_bytes: t.ClassVar[bool] = True
 
     # Panel < 1.10 normalizes the aliases again in FileDownload.__init__ and
     # warns when both an alias and its target are passed.
