@@ -1,4 +1,5 @@
 import numpy as np
+import param
 import pytest
 
 from panel_material_ui.widgets import (
@@ -503,6 +504,55 @@ def test_toggle_group_validates_arguments():
         ToggleGroup(options=['a'], behavior='toggle')
     with pytest.raises(ValueError, match='single value'):
         ToggleGroup(options=['a'], behavior='radio', value=['a'])
+
+
+class _ToggleParams(param.Parameterized):
+    single = param.Selector(default='b', objects=['a', 'b', 'c'])
+    multi = param.ListSelector(default=['b'], objects=['a', 'b', 'c'])
+
+
+@pytest.mark.parametrize(('widget_cls', 'kwargs', 'expected'), [
+    (RadioButtonGroup, {}, RadioButtonGroup),
+    (RadioBoxGroup, {}, RadioBoxGroup),
+    (ToggleGroup, {}, RadioButtonGroup),
+    (ToggleGroup, {'widget_type': 'box'}, RadioBoxGroup),
+    (ToggleGroup, {'behavior': 'radio', 'widget_type': 'box'}, RadioBoxGroup),
+])
+def test_single_select_group_from_param_selector(widget_cls, kwargs, expected):
+    obj = _ToggleParams()
+    group = widget_cls.from_param(obj.param.single, **kwargs)
+
+    assert type(group) is expected
+    assert list(group.options) == ['a', 'b', 'c']
+    assert group.value == 'b'
+
+    group.value = 'c'
+    assert obj.single == 'c'
+    obj.single = 'a'
+    assert group.value == 'a'
+
+
+@pytest.mark.parametrize(('kwargs', 'expected'), [
+    ({}, CheckButtonGroup),
+    ({'widget_type': 'box'}, CheckBoxGroup),
+])
+def test_toggle_group_from_param_list_selector_builds_check_group(kwargs, expected):
+    obj = _ToggleParams()
+    group = ToggleGroup.from_param(obj.param.multi, **kwargs)
+
+    assert type(group) is expected
+    assert group.value == ['b']
+
+    group.value = ['a', 'c']
+    assert obj.multi == ['a', 'c']
+
+
+def test_toggle_group_from_param_validates_arguments():
+    obj = _ToggleParams()
+    with pytest.raises(ValueError, match='widget_type'):
+        ToggleGroup.from_param(obj.param.single, widget_type='switch')
+    with pytest.raises(ValueError, match='behavior'):
+        ToggleGroup.from_param(obj.param.single, behavior='toggle')
 
 
 @pytest.mark.parametrize('widget_cls', [RadioBoxGroup, CheckBoxGroup])
