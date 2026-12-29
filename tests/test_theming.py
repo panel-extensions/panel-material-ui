@@ -147,6 +147,7 @@ def test_external_esm_imports_error_boundary_from_bundle():
 
     esm = _External._render_esm_base()
     assert 'const ComponentErrorBoundary = pnmui.ComponentErrorBoundary;' in esm
+    assert 'const StyleRootBaseline = pnmui.StyleRootBaseline;' in esm
     assert 'from "./utils"' not in esm
 
 

@@ -223,7 +223,8 @@ class ESMTransform:
 class ThemedTransform(ESMTransform):
     """
     ThemedTransform is a transform that applies a theme to a component.
-    It adds a ThemeProvider and CssBaseline to the component.
+    It adds a ThemeProvider and CssBaseline to the component; components
+    that share a style root share one CssBaseline.
     """
 
     _transform = """\
@@ -233,8 +234,7 @@ import '@fontsource/roboto/700.css';
 import 'material-icons/iconfont/filled.css';
 import 'material-icons/iconfont/outlined.css';
 import {{ ThemeProvider }} from '@mui/material/styles';
-import CssBaseline from '@mui/material/CssBaseline';
-import {{apply_global_css, install_theme_hooks, setup_global_styles as setup_root_styles, ComponentErrorBoundary}} from "./utils"
+import {{apply_global_css, install_theme_hooks, setup_global_styles as setup_root_styles, ComponentErrorBoundary, StyleRootBaseline}} from "./utils"
 
 {esm}
 
@@ -250,9 +250,10 @@ function {output}Themed(props) {{
   }}
   return (
     <ThemeProvider theme={{theme}}>
-      <CssBaseline />
-      <{input} {{...props}}/>
-      {{attached.length ? <div class="attached">{{attached}}</div> : null}}
+      <StyleRootBaseline>
+        <{input} {{...props}}/>
+        {{attached.length ? <div class="attached">{{attached}}</div> : null}}
+      </StyleRootBaseline>
     </ThemeProvider>
   )
 }}
@@ -640,7 +641,7 @@ class MaterialComponent(ReactComponent):
     def _exports__(cls):
         exports = super()._exports__
         exports.update({
-            "./utils": [("apply_global_css","install_theme_hooks","setup_global_styles","ComponentErrorBoundary",)],
+            "./utils": [("apply_global_css","install_theme_hooks","setup_global_styles","ComponentErrorBoundary","StyleRootBaseline",)],
         })
         merge_exports(exports, bundle_exports(SHARED_MODULES))
         return exports
@@ -1113,10 +1114,10 @@ class MaterialUIComponent(MaterialComponent):
             esm_base += f'\nexport default {{ render: {component_name} }}'
         esm_base = esm_base.replace(
             'import {apply_global_css, install_theme_hooks, setup_global_styles as setup_root_styles, '
-            'ComponentErrorBoundary} from "./utils"',
+            'ComponentErrorBoundary, StyleRootBaseline} from "./utils"',
             'import pnmui from "panel-material-ui"; const install_theme_hooks = pnmui.install_theme_hooks; '
             'const apply_global_css = pnmui.apply_global_css; const setup_root_styles = pnmui.setup_global_styles; '
-            'const ComponentErrorBoundary = pnmui.ComponentErrorBoundary;'
+            'const ComponentErrorBoundary = pnmui.ComponentErrorBoundary; const StyleRootBaseline = pnmui.StyleRootBaseline;'
         ).replace(
             'import * as React from "react"', ''
         )

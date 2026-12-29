@@ -1,11 +1,13 @@
 import * as React from "react"
 import Badge from "@mui/material/Badge"
 import Box from "@mui/material/Box"
+import CssBaseline from "@mui/material/CssBaseline"
 import Icon from "@mui/material/Icon"
 import Tooltip from "@mui/material/Tooltip"
 import {blue, grey} from "@mui/material/colors"
 import {createTheme} from "@mui/material/styles"
 import {deepmerge} from "@mui/utils"
+import {withEmotionCache} from "@emotion/react"
 import {elevated_surface, primary_text_color} from "./theme_colors"
 import {commit_plot_theme, custom_theme_props, model_classes, plot_theme_updates} from "./bokeh_theme"
 
@@ -1805,6 +1807,26 @@ export const install_theme_hooks = (props) => {
   }, [theme])
   return theme
 }
+
+const BaselineCache = React.createContext(null)
+
+/**
+ * Renders MUI's CssBaseline once per style root. Its global rules go wherever
+ * the emotion cache inserts styles, so a component whose nearest ancestor with
+ * a baseline uses the same cache, e.g. one rendered into its parent's React
+ * tree without a shadow root of its own, skips it. Thousands of copies of the
+ * baseline's `*`, `html` and `body` rules in one root make style
+ * recalculation very slow.
+ */
+export const StyleRootBaseline = withEmotionCache(({children}, cache) => {
+  const ancestor_cache = React.useContext(BaselineCache)
+  return (
+    <BaselineCache.Provider value={cache}>
+      {ancestor_cache === cache ? null : <CssBaseline/>}
+      {children}
+    </BaselineCache.Provider>
+  )
+})
 
 // Panel only wraps components in an error boundary in dev mode, so without
 // one a component that throws while rendering unmounts its React root for
