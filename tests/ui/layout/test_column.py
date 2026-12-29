@@ -1,3 +1,5 @@
+import re
+
 import panel as pn
 import pytest
 
@@ -38,7 +40,12 @@ def test_panel_column_scroll_in_material_layout(page):
     serve_component(page, Column(inner, height=320))
     log = page.locator(".inner-log")
     expect(log.locator("pre").first).to_be_in_viewport()
-    log.locator(".scroll-button").click()
+    button = log.locator(".scroll-button")
+    expect(button).to_have_class(re.compile(r"\bvisible\b"))
+    # The button trails the content, so a pointer click makes Playwright scroll
+    # the log to the end, where the scroll handler hides the button before the
+    # click lands. Dispatch the click instead of racing that.
+    button.dispatch_event("click")
     expect(log.locator("pre").last).to_be_in_viewport()
     wait_until(lambda: inner.scroll_position > 0, page)
 
