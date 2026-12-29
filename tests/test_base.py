@@ -7,7 +7,7 @@ import pytest
 from panel.config import config
 from panel.theme.base import Design
 
-from panel_material_ui.base import MaterialUIComponent
+from panel_material_ui.base import FONT_CSS_SPECIFIERS, MaterialUIComponent
 from panel_material_ui.theme import MaterialDesign
 from panel_material_ui.widgets import Button
 
@@ -281,7 +281,38 @@ def test_material_ui_component_react_shim_exports_the_hooks_panel_uses():
 def test_material_ui_component_externals_cover_the_shims():
     imports = MaterialUIComponent._process_importmap()['imports']
 
-    assert set(imports) == set(MaterialUIComponent._esm_externals)
+    # The font stylesheets are covered by the material-icons/ and
+    # @fontsource/roboto/ externals.
+    assert set(imports) - set(FONT_CSS_SPECIFIERS) == set(MaterialUIComponent._esm_externals)
+
+
+def test_material_ui_component_source_does_not_import_fonts():
+    esm = _TestComponentESM._render_esm_base()
+
+    assert 'esm.sh' not in esm
+    for spec in FONT_CSS_SPECIFIERS:
+        assert spec not in esm
+        assert spec not in _TestComponentESM._render_esm('compiling')
+
+
+def test_material_component_bundle_keeps_the_font_imports():
+    esm = Button._render_esm('compiling')
+
+    for spec in FONT_CSS_SPECIFIERS:
+        assert f"import '{spec}';" in esm
+
+
+@pytest.mark.parametrize('spec', FONT_CSS_SPECIFIERS)
+def test_material_ui_component_resolves_font_imports_next_to_the_bundle(spec):
+    imports = MaterialUIComponent._process_importmap('https://cdn.example.org/v1/panel-material-ui.bundle.js')['imports']
+
+    assert imports[spec] == 'https://cdn.example.org/v1/font-css.js'
+
+
+def test_material_ui_component_font_imports_module_is_shipped():
+    from panel_material_ui.base import DIST_PATH
+
+    assert (DIST_PATH / 'font-css.js').is_file()
 
 
 def test_material_ui_component_compiles_without_react_and_material_ui():

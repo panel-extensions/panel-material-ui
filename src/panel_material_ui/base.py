@@ -220,6 +220,18 @@ class ESMTransform:
         ), output
 
 
+FONT_CSS_SPECIFIERS = (
+    '@fontsource/roboto/400.css',
+    '@fontsource/roboto/700.css',
+    'material-icons/iconfont/filled.css',
+    'material-icons/iconfont/outlined.css',
+)
+
+# Bundled into the stylesheet of the bundle of this package, which the
+# page loads, so custom components leave them out.
+FONT_CSS_IMPORTS = ''.join(f"import '{spec}';\n" for spec in FONT_CSS_SPECIFIERS)
+
+
 class ThemedTransform(ESMTransform):
     """
     ThemedTransform is a transform that applies a theme to a component.
@@ -228,10 +240,7 @@ class ThemedTransform(ESMTransform):
 
     _transform = """\
 import * as React from "react"
-import '@fontsource/roboto/400.css';
-import '@fontsource/roboto/700.css';
-import 'material-icons/iconfont/filled.css';
-import 'material-icons/iconfont/outlined.css';
+""" + FONT_CSS_IMPORTS + """\
 import {{ ThemeProvider }} from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import {{apply_global_css, install_theme_hooks, setup_global_styles as setup_root_styles, ComponentErrorBoundary}} from "./utils"
@@ -1016,6 +1025,9 @@ class MaterialUIComponent(MaterialComponent):
             "material-icons/": "https://esm.sh/material-icons@1.13.14/",
             "@fontsource/roboto/": "https://esm.sh/@fontsource/roboto@5.2.5/",
         })
+        # Bundles compiled by earlier releases import the font stylesheets,
+        # which the page already loads from the bundle of this package.
+        imports.update({spec: f"{base}/font-css.js" for spec in FONT_CSS_SPECIFIERS})
         imports.update({module: f"{base}/{entry['file']}" for module, entry in SHARED_MODULES.items()})
         return importmap
 
@@ -1119,7 +1131,7 @@ class MaterialUIComponent(MaterialComponent):
             'const ComponentErrorBoundary = pnmui.ComponentErrorBoundary;'
         ).replace(
             'import * as React from "react"', ''
-        )
+        ).replace(FONT_CSS_IMPORTS, '')
         esm_base = rewrite_deep_imports(esm_base, SHARED_MODULES, cls._importmap.get('imports', {}))
         return textwrap.dedent(esm_base)
 

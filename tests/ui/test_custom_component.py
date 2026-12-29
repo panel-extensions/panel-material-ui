@@ -1,7 +1,9 @@
 import os
 import pathlib
+import re
 import shutil
 import subprocess
+from urllib.parse import urlparse
 
 import pytest
 
@@ -15,7 +17,7 @@ from panel.tests.util import serve_component, wait_until
 from playwright.sync_api import expect
 
 from panel_material_ui._shims import load_shared_modules, shim_names
-from panel_material_ui.base import MaterialUIComponent
+from panel_material_ui.base import FONT_CSS_IMPORTS, MaterialUIComponent
 from panel_material_ui.template import Page
 
 pytestmark = pytest.mark.ui
@@ -64,26 +66,35 @@ class CompiledCard(MaterialUIComponent):
     _esm = THEMED_CARD
 
 
-@pytest.fixture(scope='module')
-def compiled_card():
+def _compile(cls, source, build):
     if shutil.which('esbuild') is None:
         pytest.skip('esbuild is not available')
-    worker = os.environ.get('PYTEST_XDIST_WORKER', 'main')
-    build = pathlib.Path(__file__).parent / f'_build_{worker}'
     build.mkdir(exist_ok=True)
-    out = build / 'CompiledCard.bundle.js'
-    (build / 'CompiledCard.jsx').write_text(CompiledCard._render_esm('compiling'), encoding='utf-8')
-    index = generate_index('import CompiledCard from "./CompiledCard"\n', ['CompiledCard'], CompiledCard._exports__)
+    name = cls.__name__
+    out = build / f'{name}.bundle.js'
+    (build / f'{name}.jsx').write_text(source, encoding='utf-8')
+    index = generate_index(f'import {name} from "./{name}"\n', [name], cls._exports__)
     (build / 'index.js').write_text(index, encoding='utf-8')
     externals = [
         f'--external:{e}*' if e.endswith('/') else f'--external:{e}'
-        for e in CompiledCard._esm_externals
+        for e in cls._esm_externals
     ]
     subprocess.run(
         ['esbuild', 'index.js', '--bundle', '--format=esm', '--loader:.js=jsx', f'--outfile={out.name}', *externals],
         cwd=build, check=True, capture_output=True,
     )
-    CompiledCard._bundle = out
+    return out
+
+
+def _build_dir(suffix=''):
+    worker = os.environ.get('PYTEST_XDIST_WORKER', 'main')
+    return pathlib.Path(__file__).parent / f'_build_{worker}{suffix}'
+
+
+@pytest.fixture(scope='module')
+def compiled_card():
+    build = _build_dir()
+    CompiledCard._bundle = out = _compile(CompiledCard, CompiledCard._render_esm('compiling'), build)
     try:
         yield out
     finally:
@@ -218,3 +229,71 @@ def test_compiled_custom_component_loads_after_in_page_navigation(page, compiled
     assert page.evaluate('window.location.pathname') == f'{prefix}{target}'
     assert errors == []
     assert failed == []
+
+
+def _block_external_requests(page):
+    blocked = []
+
+    def handle(route):
+        host = urlparse(route.request.url).hostname
+        if host in ('localhost', '127.0.0.1'):
+            route.continue_()
+        else:
+            blocked.append(route.request.url)
+            route.abort()
+
+    page.route('**/*', handle)
+    return blocked
+
+
+@pytest.mark.parametrize('compiled', [False, True], ids=['source', 'compiled'])
+@pytest.mark.parametrize('in_page', [False, True], ids=['bare', 'page'])
+def test_custom_component_renders_with_fonts_offline(page, compiled, in_page, request):
+    if compiled:
+        request.getfixturevalue('compiled_card')
+    card = (CompiledCard if compiled else SourceCard)()
+    blocked = _block_external_requests(page)
+
+    serve_component(page, Page(main=[card]) if in_page else card)
+
+    expect(page.locator('.MuiChip-root')).to_have_count(1)
+    expect(page.locator('.font-icon')).to_have_css('font-family', '"Material Icons"')
+    expect(page.locator('.MuiButton-root', has_text='clicks')).to_have_css('font-family', re.compile('^"?Roboto'))
+    wait_until(lambda: page.evaluate("""async () => {
+      await document.fonts.ready
+      return ['Material Icons', 'Roboto'].every(family => [...document.fonts].some(
+        face => face.family.replace(/"/g, '') === family && face.status === 'loaded'
+      ))
+    }"""), page)
+    assert not [url for url in blocked if 'fontsource' in url or 'material-icons' in url]
+
+
+class LegacyCard(MaterialUIComponent):
+
+    clicks = param.Integer(default=0)
+
+    _esm = THEMED_CARD
+
+
+@pytest.fixture
+def legacy_card():
+    # Bundles compiled by earlier releases import the font stylesheets.
+    build = _build_dir('_legacy')
+    source = FONT_CSS_IMPORTS + LegacyCard._render_esm('compiling')
+    LegacyCard._bundle = out = _compile(LegacyCard, source, build)
+    try:
+        yield out
+    finally:
+        LegacyCard._bundle = None
+        shutil.rmtree(build, ignore_errors=True)
+
+
+def test_custom_component_compiled_with_font_imports_renders_offline(page, legacy_card):
+    assert "@fontsource/roboto/400.css" in legacy_card.read_text(encoding='utf-8')
+    blocked = _block_external_requests(page)
+
+    serve_component(page, LegacyCard())
+
+    expect(page.locator('.MuiChip-root')).to_have_count(1)
+    expect(page.locator('.font-icon')).to_have_css('font-family', '"Material Icons"')
+    assert blocked == []
