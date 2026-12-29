@@ -42,6 +42,7 @@ def test_panel_column_scroll_in_material_layout(page):
     expect(log.locator("pre").first).to_be_in_viewport()
     button = log.locator(".scroll-button")
     expect(button).to_have_class(re.compile(r"\bvisible\b"))
+    expect(button).to_be_visible()
     # The button trails the content, so a pointer click makes Playwright scroll
     # the log to the end, where the scroll handler hides the button before the
     # click lands. Dispatch the click instead of racing that.
