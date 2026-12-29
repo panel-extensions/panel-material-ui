@@ -214,7 +214,7 @@ class _TextInputBase(_EnterKeyHintMixin, MaterialInputWidget):
         self._enqueue_event(doc, event)
         super()._server_event(doc, event)
 
-    def _change_event(self, doc: Document) -> None:
+    def _change_event(self, doc: Document, events: dict[str, t.Any] | None = None) -> None:
         with _EVENTS_LOCK:
             if isinstance(self._events, dict):
                 self._events = {}
