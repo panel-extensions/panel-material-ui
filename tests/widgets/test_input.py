@@ -513,13 +513,17 @@ def test_text_input_commit_from_comm(document, comm):
     assert submitted == ['new', 'new']
 
 
-@pytest.mark.parametrize('events', [(), ({},), ({'value': 'x'},)])
+@pytest.mark.parametrize('events', [(), (None,), ({},), ({'value': 'x'},)])
 def test_text_input_change_event_accepts_optional_events(document, events):
     """Panel >=1.12 passes the pending events to _change_event."""
     widget = TextInput()
     widget.get_root(document)
+    widget._enqueue_change(document, 'value_input', 'queued')
+    widget._events[document] = {'value': 'ignored'}
     widget._change_event(document, *events)
+    assert widget.value_input == 'queued'
     assert widget.value == ''
+    assert document not in widget._events
 
 
 def test_text_input_server_event_without_thread_pool(document):
