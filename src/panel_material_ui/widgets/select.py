@@ -739,7 +739,7 @@ class ToggleGroup(_PnToggleGroup):
         return RadioButtonGroup if widget_type == 'button' else RadioBoxGroup
 
     @classmethod
-    def from_param(cls, parameter: param.Parameter, widget_type='button', behavior=None, **params) -> Widget:
+    def from_param(cls, parameter: param.Parameter, widget_type='button', behavior=None, **params) -> Widget:  # type: ignore[override]
         """
         Construct a toggle group from a Parameter and link the two
         bi-directionally.
