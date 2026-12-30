@@ -11,6 +11,46 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.ui
 
 
+def _drag_file(textarea, event="drop"):
+    prevented = textarea.evaluate("""(el, event) => {
+        const dataTransfer = new DataTransfer()
+        dataTransfer.items.add(new File(["sample"], "probe.txt", {type: "text/plain"}))
+        const drag = new DragEvent(event, {dataTransfer, bubbles: true, cancelable: true})
+        el.dispatchEvent(drag)
+        return drag.defaultPrevented
+    }""", event)
+    assert prevented
+
+
+@pytest.mark.parametrize("sync", [False, True])
+def test_chat_area_ignores_drops_when_uploads_off(page, sync):
+    """Neither sending a caption nor explicit sync may transfer a hidden file."""
+    widget = ChatAreaInput(enable_upload=False)
+    frames, pending, sent = [], [], []
+    page.on("websocket", lambda ws: ws.on("framesent", lambda frame: frames.append(frame)))
+    widget.param.watch(lambda e: pending.append(e.new), "pending_uploads")
+    widget.param.watch(lambda e: sent.append(widget.value), "enter_pressed")
+    serve_component(page, widget)
+
+    textarea = page.get_by_role("textbox")
+    send = page.get_by_role("button", name="Send message")
+    _drag_file(textarea, "dragenter")
+    _drag_file(textarea, "dragover")
+    _drag_file(textarea)
+    _drag_file(textarea)
+    file_only_enabled = send.is_enabled()
+    if sync:
+        widget.sync()
+    textarea.fill("caption")
+    send.click()
+    wait_until(lambda: sent == ["caption"], page)
+
+    assert not [f for f in frames if isinstance(f, bytes) or "upload_event" in f or "probe.txt" in f]
+    assert not file_only_enabled
+    assert not pending
+    assert widget.value_uploaded == {}
+
+
 def test_chat_area_pending_uploads(page):
     widget = ChatAreaInput()
     serve_component(page, widget)
