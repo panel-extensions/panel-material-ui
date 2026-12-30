@@ -9,7 +9,7 @@ from panel_material_ui._shims import (
     rewrite_deep_imports,
     scan_partial_imports,
 )
-from panel_material_ui.base import MaterialUIComponent
+from panel_material_ui.base import FONT_CSS_SPECIFIERS, MaterialUIComponent
 from panel_material_ui.widgets import Button
 
 MODULES = load_shared_modules()
@@ -43,7 +43,7 @@ def test_import_map_externals_and_bundle_exports_agree():
         spec.lstrip('*') for specs in exports.values() for spec in specs if isinstance(spec, str)
     } | {name for specs in exports.values() for spec in specs if isinstance(spec, tuple) for name in spec}
 
-    assert set(imports) == set(MaterialUIComponent._esm_externals)
+    assert set(imports) - set(FONT_CSS_SPECIFIERS) == set(MaterialUIComponent._esm_externals)
     for module, entry in MODULES.items():
         assert imports[module].endswith(f'/{entry["file"]}')
         assert entry['export'] in bundle_keys
