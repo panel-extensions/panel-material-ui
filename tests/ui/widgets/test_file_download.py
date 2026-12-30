@@ -81,3 +81,29 @@ def test_file_download_clear_data(page):
     expect(page.locator('.MuiButton-root')).to_have_count(1)
     assert page.evaluate("window.__revoked") >= 1
     assert not errors
+
+
+@pytest.mark.parametrize('auto', [True, False])
+def test_file_download_binary_data(page, auto):
+    payload = bytes(range(256))
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    widget = FileDownload(filename='a.bin', auto=auto, label='Download')
+    serve_component(page, widget)
+    button = page.locator('.MuiButton-root')
+
+    # What Panel sends in Pyodide, where auto=True downloads as soon as it arrives.
+    def send():
+        widget.param.update(data=None, _file_bytes=(payload, 'application/zip'))
+
+    if auto:
+        with page.expect_download() as download_info:
+            send()
+    else:
+        send()
+        expect(button.locator('a')).to_have_attribute('href', re.compile('^blob:'))
+        with page.expect_download() as download_info:
+            button.click()
+
+    assert download_info.value.path().read_bytes() == payload
+    assert not errors
