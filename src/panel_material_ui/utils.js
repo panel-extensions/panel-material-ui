@@ -2525,7 +2525,7 @@ export function formatBytes(bytes) {
 }
 
 // Chunked upload function using FileDropper's protocol
-export async function uploadFileChunked(file, model, chunkSize = 10 * 1024 * 1024, setProgress = null, combined_chunks = null, index = null, chunk_offset = 0) {
+export async function uploadFileChunked(file, model, chunkSize = 10 * 1024 * 1024, setProgress = null, combined_chunks = null, index = null, chunk_offset = 0, signal = null) {
   // Empty files are still sent as a single empty chunk
   const total_chunks = Math.max(1, Math.ceil(file.size / chunkSize))
 
@@ -2542,7 +2542,8 @@ export async function uploadFileChunked(file, model, chunkSize = 10 * 1024 * 102
       reader.readAsArrayBuffer(chunk)
     });
 
-    // Send chunk using FileDropper's protocol
+    // Uploads can be revoked while the FileReader is busy.
+    signal?.throwIfAborted()
     model.send_msg({
       type: "status",
       status: "upload_event",
@@ -2559,11 +2560,14 @@ export async function uploadFileChunked(file, model, chunkSize = 10 * 1024 * 102
   }
 }
 
-export function waitForRef(ref, interval = 100, timeout = 60000) {
+export function waitForRef(ref, interval = 100, timeout = 60000, signal = null) {
   return new Promise((resolve, reject) => {
     const start = Date.now();
     const id = setInterval(() => {
-      if (ref.current !== null && ref.current !== undefined) {
+      if (signal?.aborted) {
+        clearInterval(id)
+        reject(signal.reason)
+      } else if (ref.current !== null && ref.current !== undefined) {
         clearInterval(id)
         const value = ref.current
         ref.current = null
@@ -2578,7 +2582,7 @@ export function waitForRef(ref, interval = 100, timeout = 60000) {
 }
 
 // New chunked file processing function
-export async function processFilesChunked(files, model, maxFileSize, maxTotalFileSize, chunkSize = 10 * 1024 * 1024, setProgress = null, final_ref = null) {
+export async function processFilesChunked(files, model, maxFileSize, maxTotalFileSize, chunkSize = 10 * 1024 * 1024, setProgress = null, final_ref = null, signal = null) {
   try {
     const fileArray = Array.from(files);
 
@@ -2600,7 +2604,7 @@ export async function processFilesChunked(files, model, maxFileSize, maxTotalFil
     // Upload all files using chunked protocol
     let chunk_offset = 0
     for (const [index, file] of fileArray.entries()) {
-      await uploadFileChunked(file, model, chunkSize, setProgress, combined_chunks, index, chunk_offset)
+      await uploadFileChunked(file, model, chunkSize, setProgress, combined_chunks, index, chunk_offset, signal)
       chunk_offset += Math.max(1, Math.ceil(file.size / chunkSize))
     }
 
@@ -2609,7 +2613,7 @@ export async function processFilesChunked(files, model, maxFileSize, maxTotalFil
       setProgress(null)
     }
     if (final_ref) {
-      const reply = await waitForRef(final_ref)
+      const reply = await waitForRef(final_ref, undefined, undefined, signal)
       if (reply?.status === "error") {
         // The server rejected the upload and already discarded it
         const error = new Error(reply.error)
@@ -2619,7 +2623,7 @@ export async function processFilesChunked(files, model, maxFileSize, maxTotalFil
     }
     return fileArray.length
   } catch (error) {
-    if (!error.rejected) {
+    if (!error.rejected && !signal?.aborted) {
       model.send_msg({status: "error", error: error.message, type: "status"})
     }
     throw error

@@ -249,6 +249,7 @@ export function render({model, view}) {
   const [file_data, setFileData] = React.useState([])
   const [pending_uploads, setPendingUploads] = model.useState("pending_uploads")
   const upload_ref = React.useRef(null)
+  const uploadController = React.useRef(null)
   const file_data_ref = React.useRef(file_data)
 
   // Keep ref and pending_uploads in sync with state
@@ -282,6 +283,15 @@ export function render({model, view}) {
         ))
       }
     }
+    const onUploadChange = () => {
+      if (model.enable_upload) { return }
+      uploadController.current?.abort()
+      uploadController.current = null
+      file_data_ref.current = []
+      setFileData([])
+      setProgress(undefined)
+      setIsDragOver(false)
+    }
     const onUpdateLayout = () => {
       model.footer_objects.map((object) => {
         apply_flex(view.get_child_view(object), "row")
@@ -291,12 +301,14 @@ export function render({model, view}) {
     // removed, release the waitForRef handlers that depend on it.
     const onRemove = () => { upload_ref.current = {status: "removed"} }
     model.on("msg:custom", onMsg)
+    model.on("enable_upload", onUploadChange)
     model.on("lifecycle:update_layout", onUpdateLayout)
     // Children mounting clear parent_style before this passive effect registers
     onUpdateLayout()
     model.on("remove", onRemove)
     return () => {
       model.off("msg:custom", onMsg)
+      model.off("enable_upload", onUploadChange)
       model.off("lifecycle:update_layout", onUpdateLayout)
       model.off("remove", onRemove)
     }
@@ -316,29 +328,39 @@ export function render({model, view}) {
     props = {rows}
   }
 
-  // Version that reads from ref (for use in msg:custom handler to avoid stale closure)
-  const syncFilesFromRef = async () => {
-    const currentFiles = file_data_ref.current
-    if (currentFiles.length) {
-      let validFiles = currentFiles
-      if (accept) {
-        validFiles = Array.from(currentFiles).filter(file => isFileAccepted(file, accept))
-      }
-      try {
-        await processFilesChunked(
-          validFiles,
-          model,
-          model.max_file_size,
-          model.max_total_file_size,
-          model.chunk_size || 10 * 1024 * 1024,
-          setProgress,
-          upload_ref
-        )
-      } catch (error) {
+  // The sync handler is registered once, so read the current policy from the model.
+  const canUpload = () => model.enable_upload && !model.disabled
+
+  const uploadFiles = async (files) => {
+    if (!canUpload()) { return false }
+    const validFiles = model.accept ? files.filter(file => isFileAccepted(file, model.accept)) : files
+    uploadController.current ??= new AbortController()
+    const {signal} = uploadController.current
+    setUploadError(null)
+    try {
+      await processFilesChunked(
+        validFiles,
+        model,
+        model.max_file_size,
+        model.max_total_file_size,
+        model.chunk_size || 10 * 1024 * 1024,
+        setProgress,
+        upload_ref,
+        signal
+      )
+      return true
+    } catch (error) {
+      if (!signal.aborted) {
         setProgress(undefined)
         setUploadError(error.message)
-        return
       }
+      return false
+    }
+  }
+
+  const syncFilesFromRef = async () => {
+    const files = file_data_ref.current
+    if (files.length && await uploadFiles(files)) {
       setFileData([])
       file_data_ref.current = []
       setProgress(undefined)
@@ -349,28 +371,8 @@ export function render({model, view}) {
     if (disabled || (editing && !(value_input ?? "").trim() && !file_data.length)) {
       return
     }
-    if (file_data.length) {
-      let validFiles = file_data
-      if (accept) {
-        validFiles = Array.from(file_data).filter(file => isFileAccepted(file, accept))
-      }
-      setUploadError(null)
-      try {
-        await processFilesChunked(
-          validFiles,
-          model,
-          model.max_file_size,
-          model.max_total_file_size,
-          model.chunk_size || 10 * 1024 * 1024,
-          setProgress,
-          upload_ref
-        )
-      } catch (error) {
-        // Keep the text and attachments so the message can be sent again
-        setProgress(undefined)
-        setUploadError(error.message)
-        return
-      }
+    if (file_data.length && !(await uploadFiles(file_data))) {
+      return
     }
     const previous = editing
     const requeue = editing?.id
@@ -464,7 +466,7 @@ export function render({model, view}) {
   const handleDragEnter = (e) => {
     e.preventDefault()
     e.stopPropagation()
-    if (e.dataTransfer.types && e.dataTransfer.types.includes("Files")) {
+    if (canUpload() && e.dataTransfer.types.includes("Files")) {
       setIsDragOver(true)
     }
   }
@@ -472,13 +474,15 @@ export function render({model, view}) {
   const handleDragLeave = (e) => {
     e.preventDefault()
     e.stopPropagation()
-    setIsDragOver(false)
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      setIsDragOver(false)
+    }
   }
 
   const handleDragOver = (e) => {
     e.preventDefault()
     e.stopPropagation()
-    if (e.dataTransfer.types && e.dataTransfer.types.includes("Files")) {
+    if (canUpload() && e.dataTransfer.types.includes("Files")) {
       e.dataTransfer.dropEffect = "copy"
     } else {
       e.dataTransfer.dropEffect = "none"
@@ -490,13 +494,13 @@ export function render({model, view}) {
     e.stopPropagation()
     setIsDragOver(false)
 
-    if (disabled) { return }
+    addFiles(e.dataTransfer.files)
+  }
 
-    const files = Array.from(e.dataTransfer.files)
-    let validFiles = files
-    if (accept) {
-      validFiles = files.filter(file => isFileAccepted(file, accept))
-    }
+  const addFiles = (selected) => {
+    if (!canUpload() || !selected?.length) { return }
+    const files = Array.from(selected)
+    const validFiles = accept ? files.filter(file => isFileAccepted(file, accept)) : files
     const newFiles = [...file_data, ...validFiles]
     setFileData(newFiles)
     file_data_ref.current = newFiles
@@ -733,18 +737,7 @@ export function render({model, view}) {
             type="file"
             multiple
             accept={accept}
-            onChange={(event) => {
-              if (event.target.files && event.target.files.length > 0) {
-                const files = Array.from(event.target.files)
-                let validFiles = files
-                if (accept) {
-                  validFiles = files.filter(file => isFileAccepted(file, accept))
-                }
-                const newFiles = [...file_data, ...validFiles]
-                setFileData(newFiles)
-                file_data_ref.current = newFiles
-              }
-            }}
+            onChange={(event) => addFiles(event.target.files)}
           />
         )}
         <OutlinedInput
