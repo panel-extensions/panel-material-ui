@@ -447,13 +447,17 @@ class Page(MaterialComponent, ResourceComponent):
         parent: Model | None = None, comm: Comm | None = None
     ) -> Model:
         self._watch_busy()
-        model = super()._get_model(doc, root, parent, comm)
-        served = bool(doc.session_context and doc.session_context.server_context)
-        if not served and model.data.site_url == "/":
+        return super()._get_model(doc, root, parent, comm)
+
+    def _get_properties(self, doc: Document | None) -> dict[str, t.Any]:
+        props = super()._get_properties(doc)
+        served = bool(doc and doc.session_context and doc.session_context.server_context)
+        if not served and self.site_url == "/":
             # Outside a server '/' resolves against the notebook or file that
             # embeds the page, so clicking it would navigate away from it.
-            model.data.site_url = ""
-        return model
+            # Changing the model once it exists would sync "" back to site_url.
+            props['data'].site_url = ""
+        return props
 
     def resolve_resources(
         self,

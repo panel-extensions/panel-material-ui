@@ -171,9 +171,13 @@ def test_page_site_url_links_default_only_when_served(site_url, served, expected
     """The default '/' points at whatever embeds the page (notebook, exported
     file) unless a Panel server serves it, so it is dropped there; explicit
     URLs are always kept."""
-    root = pmui.Page(title="Atlas", site_url=site_url).get_root(_document(served))
+    page = pmui.Page(title="Atlas", site_url=site_url)
+    doc = _document(served)
+    root = page.get_root(doc)
 
     assert root.data.site_url == expected
+    assert page.site_url == site_url
+    assert not doc.session_callbacks
 
 
 def test_page_busy_follows_state():
