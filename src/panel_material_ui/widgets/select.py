@@ -723,15 +723,47 @@ class ToggleGroup(_PnToggleGroup):
     """
 
     def __new__(cls, widget_type='button', behavior='check', **params):
+        widget_cls = cls._widget_class(widget_type, behavior)
+        if behavior == 'radio' and isinstance(params.get('value'), list):
+            raise ValueError(f'Radio buttons require a single value, found: {params["value"]}')
+        return widget_cls(**params)
+
+    @classmethod
+    def _widget_class(cls, widget_type: str, behavior: str) -> type[Widget]:
         if widget_type not in cls._widgets_type:
             raise ValueError(f'widget_type {widget_type!r} is not valid. Valid options are {cls._widgets_type}')
         if behavior not in cls._behaviors:
             raise ValueError(f'behavior {behavior!r} is not valid. Valid options are {cls._behaviors}')
         if behavior == 'check':
-            return (CheckButtonGroup if widget_type == 'button' else CheckBoxGroup)(**params)
-        if isinstance(params.get('value'), list):
-            raise ValueError(f'Radio buttons require a single value, found: {params["value"]}')
-        return (RadioButtonGroup if widget_type == 'button' else RadioBoxGroup)(**params)
+            return CheckButtonGroup if widget_type == 'button' else CheckBoxGroup
+        return RadioButtonGroup if widget_type == 'button' else RadioBoxGroup
+
+    @classmethod
+    def from_param(cls, parameter: param.Parameter, widget_type='button', behavior=None, **params) -> Widget:  # type: ignore[override]
+        """
+        Construct a toggle group from a Parameter and link the two
+        bi-directionally.
+
+        If no `behavior` is given it is inferred from the parameter,
+        `'check'` for `List` and `ListSelector` parameters and `'radio'`
+        otherwise.
+
+        Parameters
+        ----------
+        parameter: param.Parameter
+          A parameter to create the widget from.
+        widget_type: str
+          Either `'button'` (default) or `'box'`.
+        behavior: str | None
+          Either `'check'` or `'radio'`.
+
+        Returns
+        -------
+        Widget instance linked to the supplied parameter
+        """
+        if behavior is None:
+            behavior = 'check' if isinstance(parameter, (param.List, param.ListSelector)) else 'radio'
+        return cls._widget_class(widget_type, behavior).from_param(parameter, **params)
 
 
 class MultiSelect(MaterialMultiSelectBase):
