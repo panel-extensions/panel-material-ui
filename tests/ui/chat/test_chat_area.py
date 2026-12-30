@@ -189,6 +189,20 @@ def test_chat_area_transfer(page):
     assert widget.value_uploaded[file_name]['mime_type'] == "text/plain"
 
 
+def test_chat_area_sync_uploads_files_while_disabled(page):
+    widget = ChatAreaInput(enable_upload=True)
+    serve_component(page, widget)
+    page.locator('input[type="file"]').set_input_files({
+        "name": "note.txt", "mimeType": "text/plain", "buffer": b"note"
+    })
+    wait_until(lambda: widget.pending_uploads == 1, page)
+
+    widget.disabled = True
+    expect(page.locator("textarea").first).to_be_disabled()
+    widget.sync()
+    wait_until(lambda: "note.txt" in widget.value_uploaded, page)
+
+
 def test_chat_area_send_syncs_files(page):
     widget = ChatAreaInput()
     serve_component(page, widget)
