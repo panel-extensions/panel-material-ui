@@ -335,7 +335,7 @@ export function render({model, view}) {
     // sync() also works while the app has the input disabled
     if (!model.enable_upload) { return false }
     const validFiles = model.accept ? files.filter(file => isFileAccepted(file, model.accept)) : files
-    uploadController.current ??= new AbortController()
+    uploadController.current = uploadController.current ?? new AbortController()
     const {signal} = uploadController.current
     setUploadError(null)
     try {
