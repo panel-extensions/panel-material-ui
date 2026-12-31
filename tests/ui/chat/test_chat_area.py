@@ -11,6 +11,122 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.ui
 
 
+def _drag_file(textarea, event="drop"):
+    prevented = textarea.evaluate("""(el, event) => {
+        const dataTransfer = new DataTransfer()
+        dataTransfer.items.add(new File(["sample"], "probe.txt", {type: "text/plain"}))
+        const drag = new DragEvent(event, {dataTransfer, bubbles: true, cancelable: true})
+        el.dispatchEvent(drag)
+        return drag.defaultPrevented
+    }""", event)
+    assert prevented
+
+
+@pytest.mark.parametrize("sync", [False, True])
+def test_chat_area_ignores_drops_when_uploads_off(page, sync):
+    """Neither sending a caption nor explicit sync may transfer a hidden file."""
+    widget = ChatAreaInput(enable_upload=False)
+    frames, pending, sent = [], [], []
+    page.on("websocket", lambda ws: ws.on("framesent", lambda frame: frames.append(frame)))
+    widget.param.watch(lambda e: pending.append(e.new), "pending_uploads")
+    widget.param.watch(lambda e: sent.append(widget.value), "enter_pressed")
+    serve_component(page, widget)
+
+    textarea = page.get_by_role("textbox")
+    send = page.get_by_role("button", name="Send message")
+    _drag_file(textarea, "dragenter")
+    _drag_file(textarea, "dragover")
+    _drag_file(textarea)
+    _drag_file(textarea)
+    file_only_enabled = send.is_enabled()
+    if sync:
+        widget.sync()
+    textarea.fill("caption")
+    send.click()
+    wait_until(lambda: sent == ["caption"], page)
+
+    assert not [f for f in frames if isinstance(f, bytes) or "upload_event" in f or "probe.txt" in f]
+    assert not file_only_enabled
+    assert not pending
+    assert widget.value_uploaded == {}
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_chat_area_drag_across_children(page, theme):
+    """Keep the drop hint until the pointer leaves the entire input."""
+    page.emulate_media(color_scheme=theme)
+    widget = ChatAreaInput()
+    serve_component(page, widget)
+    textarea = page.get_by_role("textbox")
+    hint = page.get_by_text("Drop files to attach")
+    _drag_file(textarea, "dragenter")
+    expect(hint).to_be_visible()
+    attach = page.get_by_role("button", name="Attach files")
+    textarea.dispatch_event("dragleave", {"relatedTarget": attach.element_handle()})
+    expect(hint).to_be_visible()
+    attach.dispatch_event("dragleave")
+    expect(hint).to_have_count(0)
+
+    widget.enable_upload = False
+    expect(attach).to_have_count(0)
+    _drag_file(textarea, "dragenter")
+    expect(hint).to_have_count(0)
+
+
+def test_chat_area_turning_off_uploads_discards_files(page):
+    """Re-enabling uploads must not revive the staged file on sync or send."""
+    widget = ChatAreaInput()
+    serve_component(page, widget)
+    textarea = page.get_by_role("textbox")
+    textarea.fill("caption")
+    _drag_file(textarea)
+    wait_until(lambda: widget.pending_uploads == 1, page)
+    widget.enable_upload = False
+    wait_until(lambda: widget.pending_uploads == 0, page)
+    expect(textarea).to_have_value("caption")
+    widget.enable_upload = True
+    expect(page.get_by_role("button", name="Attach files")).to_be_visible()
+    widget.sync()
+    textarea.press("Enter")
+    expect(textarea).to_have_value("")
+    assert widget.value_uploaded == {}
+
+
+def test_chat_area_turning_off_uploads_stops_remaining_chunks(page):
+    """A read started before uploads were turned off must not send its bytes."""
+    widget = ChatAreaInput(chunk_size=3)
+    chunks = []
+    page.on("websocket", lambda ws: ws.on("framesent", lambda f: chunks.append(f) if isinstance(f, bytes) else None))
+    serve_component(page, widget)
+    textarea = page.get_by_role("textbox")
+    textarea.fill("caption")
+    _drag_file(textarea)
+    wait_until(lambda: widget.pending_uploads == 1, page)
+    page.evaluate("""() => {
+        const read = FileReader.prototype.readAsArrayBuffer
+        let reads = 0
+        FileReader.prototype.readAsArrayBuffer = function(blob) {
+            if (++reads !== 2) return read.call(this, blob)
+            window.resumeRead = () => new Promise(resolve => {
+                this.addEventListener('loadend', resolve)
+                read.call(this, blob)
+            })
+        }
+    }""")
+    textarea.press("Enter")
+    page.wait_for_function("!!window.resumeRead")
+    assert chunks == [b"sam"]
+    widget.enable_upload = False
+    expect(page.get_by_role("button", name="Attach files")).to_have_count(0)
+    page.evaluate("window.resumeRead()")
+    expect(page.get_by_role("button", name="Send message")).to_be_enabled()
+    assert chunks == [b"sam"]
+    expect(textarea).to_have_value("caption")
+    assert widget.value_uploaded == {}
+    textarea.press("Enter")
+    expect(textarea).to_have_value("")
+
+
 def test_chat_area_pending_uploads(page):
     widget = ChatAreaInput()
     serve_component(page, widget)
@@ -71,6 +187,20 @@ def test_chat_area_transfer(page):
     # Verify content
     assert widget.value_uploaded[file_name]['value'] == file_content
     assert widget.value_uploaded[file_name]['mime_type'] == "text/plain"
+
+
+def test_chat_area_sync_uploads_files_while_disabled(page):
+    widget = ChatAreaInput(enable_upload=True)
+    serve_component(page, widget)
+    page.locator('input[type="file"]').set_input_files({
+        "name": "note.txt", "mimeType": "text/plain", "buffer": b"note"
+    })
+    wait_until(lambda: widget.pending_uploads == 1, page)
+
+    widget.disabled = True
+    expect(page.locator("textarea").first).to_be_disabled()
+    widget.sync()
+    wait_until(lambda: "note.txt" in widget.value_uploaded, page)
 
 
 def test_chat_area_send_syncs_files(page):

@@ -638,11 +638,35 @@ def test_chat_area_input_enforces_max_file_size_on_server():
     assert chat_input.value_uploaded == {}
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_chat_area_input_rejects_uploads_when_turned_off(enabled):
+    """Refuse new files and discard incomplete uploads before accepting more chunks."""
+    chat_input = ChatAreaInput(enable_upload=enabled, chunk_size=3)
+    replies = []
+    chat_input._send_msg = replies.append
+    chat_input._handle_msg({"type": "status", "status": "initializing"})
+    chunk = {
+        "type": "status", "status": "upload_event", "name": "probe.txt",
+        "total_chunks": 2, "mime_type": "text/plain",
+    }
+    chat_input._handle_msg(dict(chunk, chunk=1, data=b"sam"))
+    if enabled:
+        assert chat_input._upload_size == 3
+        chat_input.enable_upload = False
+    assert chat_input._upload_size == 0
+    chat_input._handle_msg(dict(chunk, chunk=2, data=b"ple"))
+    chat_input._handle_msg({"type": "status", "status": "finished"})
+    assert [reply["status"] for reply in replies] == ["error"]
+    assert chat_input.value_uploaded == {}
+    assert chat_input.views == []
+
+
 def test_chat_area_input_upload_policy_not_changed_by_client_sync():
-    chat_input = ChatAreaInput(max_file_size=4, max_total_file_size=8, chunk_size=2)
+    chat_input = ChatAreaInput(enable_upload=False, max_file_size=4, max_total_file_size=8, chunk_size=2)
     model = chat_input.get_root(Document())
 
-    model.data.update(max_file_size=10**12, max_total_file_size=10**12, chunk_size=1)
+    model.data.update(enable_upload=True, max_file_size=10**12, max_total_file_size=10**12, chunk_size=1)
+    assert not chat_input.enable_upload
     assert chat_input.max_file_size == 4
     assert chat_input.max_total_file_size == 8
     assert chat_input.chunk_size == 2

@@ -107,6 +107,8 @@ class ChatAreaInput(TextAreaInput, _FileUploadArea):
 
     _busy__ignore = ["value_input"]
 
+    _client_readonly = _FileUploadArea._client_readonly + ("enable_upload",)
+
     _rename = {"loading": "loading", "views": None, "value_uploaded": None, "footer_objects": "footer_objects"}
 
     def __init__(self, **params):
@@ -175,11 +177,18 @@ class ChatAreaInput(TextAreaInput, _FileUploadArea):
                     f"Use file extensions like '.csv,.json' or MIME types like 'text/csv,application/json'."
                 )
 
+    @param.depends("enable_upload", watch=True)
+    def _cancel_upload(self):
+        if not self.enable_upload:
+            self.views = []
+            if self._buffer or self._file_buffer:
+                self._reject_upload("File uploads are disabled.")
+
     def _handle_msg(self, msg) -> None:
         if msg['type'] == 'input':
             self._requeue_id = msg.get('requeue')
             try:
-                if msg["value"] == "" and msg["value"] == self.value and self.value_uploaded:
+                if msg["value"] == "" and msg["value"] == self.value and self.enable_upload and self.value_uploaded:
                     self.param.trigger("value")
                 else:
                     self.value = msg['value']
@@ -202,6 +211,9 @@ class ChatAreaInput(TextAreaInput, _FileUploadArea):
                     callback(msg)
                 except Exception:
                     pass
+        elif not self.enable_upload:
+            if msg["status"] == "initializing" or not self._upload_rejected:
+                self._reject_upload("File uploads are disabled.")
         else:
             _FileUploadArea._handle_msg(self, msg)
 
@@ -279,7 +291,8 @@ class ChatAreaInput(TextAreaInput, _FileUploadArea):
         >>> chat_area.param.watch(on_files_uploaded, 'value_uploaded')
         >>> chat_area.sync()
         """
-        self._send_msg({"type": "sync"})
+        if self.enable_upload:
+            self._send_msg({"type": "sync"})
 
     def focus(self):
         """Focus the input element."""
