@@ -18,6 +18,7 @@ pre-commit-run = "pre-commit run -a"
 [dependencies]
 python = ">=3.12"
 panel = ">=1.10.0"
+linkify-it-py = "<3" # 3.0 breaks markdown-it-py's linkify, which Panel's Markdown uses
 bokeh = ">=3.10.0"
 packaging = "*"
 watchfiles = "*"
